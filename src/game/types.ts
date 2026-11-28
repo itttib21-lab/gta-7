@@ -252,7 +252,7 @@ export interface MissionDef {
 
 export type TimePreset = 'dynamic' | 'dawn' | 'morning' | 'sunset' | 'night';
 
-export type GraphicsQuality = 'low' | 'medium' | 'high';
+export type GraphicsQuality = 'ultra_fps' | 'low' | 'medium' | 'high';
 export type CameraDistancePreset = 'close' | 'normal' | 'far';
 
 export interface GameSettings {
@@ -264,6 +264,7 @@ export interface GameSettings {
   muted: boolean;
   // Graphics & display
   graphicsQuality: GraphicsQuality;
+  autoFps: boolean;
   fov: number;
   screenShake: boolean;
   showMinimap: boolean;
@@ -284,16 +285,67 @@ export const DEFAULT_SETTINGS: GameSettings = {
   engineVolume: 75,
   muted: false,
   graphicsQuality: 'high',
+  autoFps: true,
   fov: 62,
   screenShake: true,
   showMinimap: true,
-  showFps: false,
+  showFps: true,
   mouseSensitivity: 100,
   invertY: false,
   cameraDistance: 'normal',
   autoSave: true,
   showControlsHint: true,
 };
+
+export type MpTransportMode = 'auto_ws' | 'local_tabs' | 'custom_ws';
+
+export interface MpRemotePlayerInfo {
+  id: string;
+  name: string;
+  protagonist: ProtagonistId;
+  outfit: OutfitStyleId;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  speed: number;
+  hp: number;
+  maxHp: number;
+  weapon: WeaponId;
+  aiming: boolean;
+  inVehicle: boolean;
+  vehicleType?: VehicleType;
+  vehicleColor?: number;
+  vehicleIsTaxi?: boolean;
+  vehicleNitro?: boolean;
+  district: string;
+  kills: number;
+  isHost?: boolean;
+}
+
+export interface MpChatMessage {
+  id: string;
+  sender: string;
+  text: string;
+  color: string;
+  time: string;
+  system?: boolean;
+}
+
+export interface MpHudSnapshot {
+  connected: boolean;
+  connecting: boolean;
+  mode: MpTransportMode;
+  roomCode: string;
+  playerName: string;
+  selfId: string;
+  isHost: boolean;
+  pvpEnabled: boolean;
+  pingMs: number;
+  players: MpRemotePlayerInfo[];
+  statusText: string;
+  customUrl: string;
+}
 
 export type GameMode =
   | 'menu'

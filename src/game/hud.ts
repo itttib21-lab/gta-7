@@ -23,6 +23,9 @@ import {
   GraphicsQuality,
   InteractiveBuildingDef,
   MissionDef,
+  MpChatMessage,
+  MpHudSnapshot,
+  MpTransportMode,
   OutfitStyleId,
   PostStoryMissionId,
   ProtagonistId,
@@ -73,6 +76,15 @@ export interface HudCallbacks {
   onExitInteriorRoom: () => void;
   onInteriorAction: (action: string, payload?: string) => string | void;
   onInteractButtonClick: () => void;
+  // Multiplayer Lobby & Chat
+  onOpenMultiplayer: () => void;
+  onCloseMultiplayer: () => void;
+  onMpConnect: (opts: { mode: MpTransportMode; roomCode: string; playerName: string; customUrl?: string }) => void;
+  onMpDisconnect: () => void;
+  onMpTogglePvp: (enabled: boolean) => void;
+  onMpTeleportToPlayer: (playerId: string) => void;
+  onMpStartRoomRace: () => void;
+  onMpSendChat: (text: string) => void;
 }
 
 const PORTRAITS: Record<CharacterId, { bg: string; accent: string; svg: string }> = {
@@ -205,13 +217,41 @@ export class HudManager {
   private minimapShellEl!: HTMLElement;
   private settingsModalEl!: HTMLElement;
   private settingsBodyEl!: HTMLElement;
+  private mpModalEl!: HTMLElement;
+  private mpBodyEl!: HTMLElement;
+  private mpHudBtnEl!: HTMLElement;
+  private mpChatBoxEl!: HTMLElement;
+  private mpChatLogEl!: HTMLElement;
+  private mpChatFormEl!: HTMLElement;
+  private mpChatInputEl!: HTMLInputElement;
 
   private activePhoneTab: 'missions' | 'empire' | 'shop' | 'city' | 'cheats' = 'missions';
   private activeSettingsTab: 'audio' | 'graphics' | 'controls' | 'gameplay' = 'audio';
   private currentSettings: GameSettings = { ...DEFAULT_SETTINGS };
   private currentRadioIndex = 1;
   private settingsOpen = false;
+  private mpOpen = false;
+  private chatInputOpen = false;
+  private mpDraftMode: MpTransportMode = 'auto_ws';
+  private mpDraftRoom = 'SANTA-VERA';
+  private mpDraftName = '';
+  private mpDraftCustomUrl = '';
+  private mpLastSnapshot: MpHudSnapshot | null = null;
+  private mpChatMessages: MpChatMessage[] = [];
   private confirmResetSave = false;
+
+  // Lightweight HUD DOM diff cache -> prevents 60Hz redundant innerHTML & layout thrashing!
+  private domCache = {
+    cash: '',
+    stars: '',
+    veraStatus: '',
+    district: '',
+    clock: '',
+    phase: '',
+    weaponKey: '',
+    heroKey: '',
+    interact: '',
+  };
   private lastCash = 0;
   private lastCompleted: Set<number> = new Set();
   private lastCompletedSideMissions: Set<PostStoryMissionId> = new Set();
@@ -276,17 +316,17 @@ export class HudManager {
               <span class="pill-tag">VERA NOIR</span>
               <span class="pill-city">САНТА-ВЕРА</span>
             </div>
+            <button id="btn-hud-mp" class="hud-mp-btn" type="button" title="Мультиплеер / Онлайн-комнаты [M]">🌐 Онлайн [M]</button>
             <button id="btn-hud-settings" class="hud-gear-btn" type="button" title="Настройки звука, графики и управления [O]">⚙ [O]</button>
             <div id="fps-counter" class="fps-badge hidden">60 FPS</div>
           </div>
           <div id="hud-key-hints" class="hud-key-hints">
             <span><b>Tab</b> Смартфон</span>
+            <span><b>M / Y</b> Онлайн / Чат</span>
             <span><b>O</b> Настройки</span>
             <span><b>E</b> Войти / Действие</span>
-            <span><b>T / V</b> Герой / Способность</span>
             <span><b>F</b> Угон / Авто</span>
-            <span><b>Пробел</b> Перекат / Дрифт</span>
-            <span><b>R</b> Перезарядка / Радио</span>
+            <span><b>H / L / C</b> Такси / Фары / Камера</span>
           </div>
         </div>
 
@@ -346,6 +386,21 @@ export class HudManager {
         </div>
 
         <div class="hud-bottom-left">
+          <div id="mp-chat-box" class="mp-chat-box hidden">
+            <div id="mp-chat-log" class="mp-chat-log"></div>
+            <div id="mp-chat-form" class="mp-chat-form hidden">
+              <div class="mp-quick-emotes">
+                <button type="button" class="mp-emote-btn" data-emote="👋 Привет!">👋</button>
+                <button type="button" class="mp-emote-btn" data-emote="🏎 Го на гонку!">🏎</button>
+                <button type="button" class="mp-emote-btn" data-emote="📍 Еду к тебе!">📍</button>
+                <button type="button" class="mp-emote-btn" data-emote="🔥 Красава!">🔥</button>
+              </div>
+              <div class="mp-chat-input-row">
+                <input id="mp-chat-input" class="mp-chat-input" type="text" maxlength="160" placeholder="Сообщение в чат [Enter — отправить, Esc — закрыть]..." />
+                <button id="btn-mp-chat-send" class="btn-mini btn-accent" type="button">➤</button>
+              </div>
+            </div>
+          </div>
           <div id="hero-switch-bar" class="hero-switch-bar"></div>
           <div class="minimap-shell">
             <canvas id="minimap-canvas" width="204" height="204"></canvas>
@@ -413,17 +468,18 @@ export class HudManager {
             <button id="btn-continue" class="btn-action btn-primary hidden">ПРОДОЛЖИТЬ СЮЖЕТ</button>
             <button id="btn-new-game" class="btn-action btn-primary">НАЧАТЬ СЮЖЕТ (С КАТСЦЕНОЙ)</button>
             <button id="btn-free-roam" class="btn-action btn-secondary">СВОБОДНАЯ ИГРА</button>
-            <button id="btn-menu-settings" class="btn-action btn-ghost">⚙ НАСТРОЙКИ</button>
+            <button id="btn-menu-mp" class="btn-action btn-mp">🌐 МУЛЬТИПЛЕЕР (ОНЛАЙН)</button>
+            <button id="btn-menu-settings" class="btn-action btn-ghost">⚙ НАСТРОЙКИ / FPS</button>
           </div>
           <div class="menu-controls-grid">
             <div><b>WASD</b> — Ходьба и вождение</div>
             <div><b>Мышь / Q E</b> — Камера и прицел</div>
             <div><b>E / G</b> — Здания (19), NPC, банкоматы, автоматы, скамейки</div>
             <div><b>H / L / C</b> — Гудок (Такси) • Фары/Неон • Смена камеры</div>
-            <div><b>F</b> — Угон (выкинуть водителя) / Прыжок на ходу</div>
-            <div><b>Пробел / X</b> — Перекат • Прыжок • Дрифт • Погружение</div>
-            <div><b>1 – 5 / ЛКМ / R</b> — Комбо-удары • Стрельба • Перезарядка</div>
-            <div><b>Tab / O</b> — Смартфон • Настройки звука и графики</div>
+            <div><b>M / Y</b> — Мультиплеер (Комнаты / PvP) • Онлайн-чат</div>
+            <div><b>F / Пробел</b> — Угон / Авто • Перекат • Дрифт</div>
+            <div><b>1 – 5 / ЛКМ / R</b> — Комбо • Стрельба • Перезарядка / Радио</div>
+            <div><b>Tab / O</b> — Смартфон • Настройки графики и FPS</div>
           </div>
         </div>
       </div>
@@ -435,13 +491,28 @@ export class HudManager {
           <h2 class="modal-title">ПАУЗА</h2>
           <div class="modal-buttons">
             <button id="btn-resume" class="btn-action btn-primary">ПРОДОЛЖИТЬ</button>
-            <button id="btn-pause-settings" class="btn-action btn-secondary">⚙ НАСТРОЙКИ (ЗВУК / ГРАФИКА / УПРАВЛЕНИЕ)</button>
+            <button id="btn-pause-mp" class="btn-action btn-mp">🌐 МУЛЬТИПЛЕЕР (ОНЛАЙН-КОМНАТЫ И ЧАТ)</button>
+            <button id="btn-pause-settings" class="btn-action btn-secondary">⚙ НАСТРОЙКИ (ЗВУК / ГРАФИКА / FPS)</button>
             <button id="btn-open-phone" class="btn-action btn-secondary">СМАРТФОН (СЮЖЕТ / БИЗНЕС / ПОГОДА / ЧИТЫ)</button>
             <button id="btn-to-menu" class="btn-action btn-ghost">ГЛАВНОЕ МЕНЮ</button>
           </div>
           <div class="pause-tips">
-            Подсказка: Жми <b>O</b> в любой момент для быстрой настройки звука, графики, FOV и чувствительности мыши!
+            Подсказка: <b>M</b> — онлайн-комнаты и телепорт к друзьям, <b>Y</b> — чат, <b>O</b> — настройки FPS и графики!
           </div>
+        </div>
+      </div>
+
+      <!-- MULTIPLAYER LOBBY MODAL -->
+      <div id="mp-modal" class="overlay-screen settings-modal hidden">
+        <div class="settings-shell mp-shell">
+          <div class="settings-header">
+            <div>
+              <div class="settings-kicker">VERA-NET • МУЛЬТИПЛЕЕР САНТА-ВЕРЫ</div>
+              <h2 class="settings-title">🌐 ОНЛАЙН-КОМНАТЫ</h2>
+            </div>
+            <button id="btn-close-mp" class="phone-close" type="button">✕</button>
+          </div>
+          <div id="mp-body" class="settings-body"></div>
         </div>
       </div>
 
@@ -564,6 +635,13 @@ export class HudManager {
     this.minimapShellEl = this.root.querySelector('.minimap-shell')!;
     this.settingsModalEl = this.root.querySelector('#settings-modal')!;
     this.settingsBodyEl = this.root.querySelector('#settings-body')!;
+    this.mpModalEl = this.root.querySelector('#mp-modal')!;
+    this.mpBodyEl = this.root.querySelector('#mp-body')!;
+    this.mpHudBtnEl = this.root.querySelector('#btn-hud-mp')!;
+    this.mpChatBoxEl = this.root.querySelector('#mp-chat-box')!;
+    this.mpChatLogEl = this.root.querySelector('#mp-chat-log')!;
+    this.mpChatFormEl = this.root.querySelector('#mp-chat-form')!;
+    this.mpChatInputEl = this.root.querySelector('#mp-chat-input')!;
 
     this.root.querySelector('#btn-new-game')!.addEventListener('click', () => this.cb.onStartNewGame());
     this.continueBtnEl.addEventListener('click', () => this.cb.onContinueGame());
@@ -572,6 +650,36 @@ export class HudManager {
     this.root.querySelector('#btn-open-phone')!.addEventListener('click', () => this.cb.onOpenPhone());
     this.root.querySelector('#btn-to-menu')!.addEventListener('click', () => this.cb.onReturnToMenu());
     this.root.querySelector('#btn-close-phone')!.addEventListener('click', () => this.cb.onResumeGame());
+
+    this.root.querySelector('#btn-menu-mp')!.addEventListener('click', () => this.cb.onOpenMultiplayer());
+    this.root.querySelector('#btn-pause-mp')!.addEventListener('click', () => this.cb.onOpenMultiplayer());
+    this.mpHudBtnEl.addEventListener('click', () => this.cb.onOpenMultiplayer());
+    this.root.querySelector('#btn-close-mp')!.addEventListener('click', () => this.cb.onCloseMultiplayer());
+
+    const submitChat = () => {
+      const txt = this.mpChatInputEl.value.trim();
+      if (txt) this.cb.onMpSendChat(txt);
+      this.mpChatInputEl.value = '';
+      this.closeChatInput();
+    };
+    this.root.querySelector('#btn-mp-chat-send')!.addEventListener('click', submitChat);
+    this.mpChatInputEl.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        submitChat();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        this.closeChatInput();
+      }
+    });
+    this.root.querySelectorAll('.mp-emote-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const em = (btn as HTMLElement).dataset.emote || '';
+        if (em) this.cb.onMpSendChat(em);
+        this.closeChatInput();
+      });
+    });
 
     this.root.querySelector('#btn-menu-settings')!.addEventListener('click', () => this.cb.onOpenSettings());
     this.root.querySelector('#btn-pause-settings')!.addEventListener('click', () => this.cb.onOpenSettings());
@@ -1091,26 +1199,39 @@ export class HudManager {
     this.lastInVehicle = data.inVehicle;
     this.lastWantedLevel = data.wantedLevel;
 
-    this.cashEl.textContent = `$${Math.floor(data.cash).toLocaleString('en-US').padStart(6, '0')}`;
-
-    if (data.wantedLevel >= 4) {
-      this.veraIdEl.textContent = 'СТАТУС: ОБЛАВА';
-      this.veraIdEl.className = 'hud-vera-id danger';
-    } else if (data.wantedLevel > 0) {
-      this.veraIdEl.textContent = 'СТАТУС: РОЗЫСК';
-      this.veraIdEl.className = 'hud-vera-id warn';
-    } else {
-      this.veraIdEl.textContent = 'СТАТУС: ЧИСТ';
-      this.veraIdEl.className = 'hud-vera-id clean';
+    const cashVal = Math.floor(data.cash);
+    const cashKey = `${cashVal}`;
+    if (cashKey !== this.domCache.cash) {
+      this.domCache.cash = cashKey;
+      this.cashEl.textContent = `$${cashVal.toLocaleString('en-US').padStart(6, '0')}`;
     }
 
-    let starsHtml = '';
-    for (let i = 1; i <= 5; i++) {
-      const lit = i <= data.wantedLevel;
-      const cls = lit ? (data.wantedCooling ? 'star lit cooling' : 'star lit active') : 'star';
-      starsHtml += `<span class="${cls}">★</span>`;
+    const veraKey = data.wantedLevel >= 4 ? 'd' : data.wantedLevel > 0 ? 'w' : 'c';
+    if (veraKey !== this.domCache.veraStatus) {
+      this.domCache.veraStatus = veraKey;
+      if (veraKey === 'd') {
+        this.veraIdEl.textContent = 'СТАТУС: ОБЛАВА';
+        this.veraIdEl.className = 'hud-vera-id danger';
+      } else if (veraKey === 'w') {
+        this.veraIdEl.textContent = 'СТАТУС: РОЗЫСК';
+        this.veraIdEl.className = 'hud-vera-id warn';
+      } else {
+        this.veraIdEl.textContent = 'СТАТУС: ЧИСТ';
+        this.veraIdEl.className = 'hud-vera-id clean';
+      }
     }
-    this.starsEl.innerHTML = starsHtml;
+
+    const starsKey = `${data.wantedLevel}|${data.wantedCooling ? 1 : 0}`;
+    if (starsKey !== this.domCache.stars) {
+      this.domCache.stars = starsKey;
+      let starsHtml = '';
+      for (let i = 1; i <= 5; i++) {
+        const lit = i <= data.wantedLevel;
+        const cls = lit ? (data.wantedCooling ? 'star lit cooling' : 'star lit active') : 'star';
+        starsHtml += `<span class="${cls}">★</span>`;
+      }
+      this.starsEl.innerHTML = starsHtml;
+    }
 
     // Smart Police / Realistic Wanted HUD Status Panel
     const wi = data.wantedInfo;
@@ -1160,37 +1281,55 @@ export class HudManager {
       this.policeDispatchEl.classList.add('hidden');
     }
 
-    this.timePhaseEl.textContent = data.timePhaseLabel;
-    this.clockEl.textContent = data.clock;
-    this.districtEl.textContent = data.districtName;
-    this.districtEl.style.color = data.districtAccent;
+    if (data.timePhaseLabel !== this.domCache.phase) {
+      this.domCache.phase = data.timePhaseLabel;
+      this.timePhaseEl.textContent = data.timePhaseLabel;
+    }
+    if (data.clock !== this.domCache.clock) {
+      this.domCache.clock = data.clock;
+      this.clockEl.textContent = data.clock;
+    }
+    const distKey = `${data.districtName}|${data.districtAccent}`;
+    if (distKey !== this.domCache.district) {
+      this.domCache.district = distKey;
+      this.districtEl.textContent = data.districtName;
+      this.districtEl.style.color = data.districtAccent;
+    }
 
     this.hpFillEl.style.width = `${Math.max(0, Math.min(100, (data.hp / data.maxHp) * 100))}%`;
     this.armorFillEl.style.width = `${Math.max(0, Math.min(100, (data.armor / data.maxArmor) * 100))}%`;
     this.specialFillEl.style.width = `${Math.max(0, Math.min(100, data.specialMeter))}%`;
 
     const hero = PROTAGONISTS[data.protagonist];
-    this.specialLabelEl.textContent = `[V] ${hero.abilityName}`;
-    this.specialLabelEl.style.color = hero.accent;
-    this.heroSwitchEl.querySelectorAll('.hero-chip').forEach((chip) => {
-      chip.classList.toggle('active', (chip as HTMLElement).dataset.hero === data.protagonist);
-    });
+    if (data.protagonist !== this.domCache.heroKey) {
+      this.domCache.heroKey = data.protagonist;
+      this.specialLabelEl.textContent = `[V] ${hero.abilityName}`;
+      this.specialLabelEl.style.color = hero.accent;
+      this.heroSwitchEl.querySelectorAll('.hero-chip').forEach((chip) => {
+        chip.classList.toggle('active', (chip as HTMLElement).dataset.hero === data.protagonist);
+      });
+    }
 
     this.abilityVignetteEl.style.opacity = data.specialActive ? '0.65' : '0';
     this.abilityVignetteEl.style.boxShadow = data.specialActive ? `inset 0 0 90px ${hero.accent}` : 'none';
 
-    const spec = WEAPONS[data.weapon];
-    this.weaponNameEl.textContent = spec.shortName;
-    this.weaponNameEl.style.color = spec.color;
-    this.weaponAmmoEl.textContent = data.weapon === 'fists' ? '∞' : `${data.ammo[data.weapon] ?? 0}`;
+    const ammoStr = data.weapon === 'fists' ? '∞' : `${data.ammo[data.weapon] ?? 0}`;
+    const weaponKey = `${data.weapon}|${ammoStr}|${data.unlockedWeapons.size}`;
+    if (weaponKey !== this.domCache.weaponKey) {
+      this.domCache.weaponKey = weaponKey;
+      const spec = WEAPONS[data.weapon];
+      this.weaponNameEl.textContent = spec.shortName;
+      this.weaponNameEl.style.color = spec.color;
+      this.weaponAmmoEl.textContent = ammoStr;
 
-    let slotsHtml = '';
-    for (const w of WEAPON_ORDER) {
-      const unlocked = data.unlockedWeapons.has(w);
-      const selected = w === data.weapon;
-      slotsHtml += `<span class="w-slot ${selected ? 'selected' : ''} ${unlocked ? '' : 'locked'}">${WEAPONS[w].slot}</span>`;
+      let slotsHtml = '';
+      for (const w of WEAPON_ORDER) {
+        const unlocked = data.unlockedWeapons.has(w);
+        const selected = w === data.weapon;
+        slotsHtml += `<span class="w-slot ${selected ? 'selected' : ''} ${unlocked ? '' : 'locked'}">${WEAPONS[w].slot}</span>`;
+      }
+      this.weaponSlotsEl.innerHTML = slotsHtml;
     }
-    this.weaponSlotsEl.innerHTML = slotsHtml;
 
     this.crosshairEl.classList.toggle('visible', data.showCrosshair);
     this.damageVignetteEl.style.opacity = `${Math.min(0.75, data.damageFlash * 1.4)}`;
@@ -1210,11 +1349,14 @@ export class HudManager {
       }
     }
 
-    if (data.interactPrompt) {
-      this.interactPromptEl.textContent = data.interactPrompt;
-      this.interactPromptEl.classList.remove('hidden');
-    } else {
-      this.interactPromptEl.classList.add('hidden');
+    if (data.interactPrompt !== this.domCache.interact) {
+      this.domCache.interact = data.interactPrompt;
+      if (data.interactPrompt) {
+        this.interactPromptEl.textContent = data.interactPrompt;
+        this.interactPromptEl.classList.remove('hidden');
+      } else {
+        this.interactPromptEl.classList.add('hidden');
+      }
     }
 
     if (data.missionHud.activeMission) {
@@ -1745,10 +1887,10 @@ export class HudManager {
     this.fpsBadgeEl.classList.toggle('hidden', !settings.showFps);
   }
 
-  public updateFps(fps: number): void {
+  public updateFps(fps: number, drawCalls?: number): void {
     if (!this.currentSettings.showFps) return;
     const rounded = Math.max(1, Math.round(fps));
-    this.fpsBadgeEl.textContent = `${rounded} FPS`;
+    this.fpsBadgeEl.textContent = drawCalls !== undefined ? `${rounded} FPS • ${drawCalls} DC` : `${rounded} FPS`;
     this.fpsBadgeEl.style.color = rounded >= 50 ? '#4ade80' : rounded >= 30 ? '#fbbf24' : '#f87171';
     this.fpsBadgeEl.style.borderColor =
       rounded >= 50 ? 'rgba(74,222,128,0.5)' : rounded >= 30 ? 'rgba(251,191,36,0.5)' : 'rgba(248,113,113,0.6)';
@@ -1836,7 +1978,8 @@ export class HudManager {
       `;
     } else if (this.activeSettingsTab === 'graphics') {
       const quals: { id: GraphicsQuality; label: string }[] = [
-        { id: 'low', label: 'Низкое (FPS+)' },
+        { id: 'ultra_fps', label: '⚡ Макс. FPS' },
+        { id: 'low', label: 'Низкое' },
         { id: 'medium', label: 'Среднее' },
         { id: 'high', label: 'Высокое HD' },
       ];
@@ -1844,7 +1987,7 @@ export class HudManager {
         <div class="setting-row">
           <div class="setting-info">
             <div class="setting-label">✨ Качество графики</div>
-            <div class="setting-desc">Управляет тенями, чёткостью (DPR) и дальностью прорисовки города</div>
+            <div class="setting-desc">«Макс. FPS» отключает тени, сжимает дальность и ускоряет рендер в 2–3×</div>
           </div>
           <div class="setting-control">
             <div class="seg-group">
@@ -1855,6 +1998,16 @@ export class HudManager {
                 )
                 .join('')}
             </div>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label">🚀 Умное авто-FPS (Динамическое разрешение)</div>
+            <div class="setting-desc">Автоматически снижает масштаб рендера при падении ниже 45 FPS и восстанавливает при 56+ FPS</div>
+          </div>
+          <div class="setting-control">
+            <button class="toggle-switch ${s.autoFps ? 'on' : ''}" data-toggle="autoFps" type="button"></button>
           </div>
         </div>
 
@@ -2059,5 +2212,299 @@ export class HudManager {
         this.renderSettingsContent();
       }
     });
+  }
+
+  // ==========================================
+  // MULTIPLAYER LOBBY MODAL & LIVE CHAT
+  // ==========================================
+
+  public openMultiplayer(snapshot: MpHudSnapshot): void {
+    this.mpLastSnapshot = snapshot;
+    if (!this.mpDraftName) this.mpDraftName = snapshot.playerName;
+    if (!this.mpDraftRoom) this.mpDraftRoom = snapshot.roomCode;
+    this.mpDraftMode = snapshot.mode;
+    this.mpDraftCustomUrl = snapshot.customUrl;
+    this.mpOpen = true;
+    this.mpModalEl.classList.remove('hidden');
+    this.renderMultiplayerContent();
+  }
+
+  public closeMultiplayer(): void {
+    this.mpOpen = false;
+    this.mpModalEl.classList.add('hidden');
+  }
+
+  public isMultiplayerOpen(): boolean {
+    return this.mpOpen;
+  }
+
+  public syncMultiplayer(snapshot: MpHudSnapshot): void {
+    this.mpLastSnapshot = snapshot;
+    const total = snapshot.players.length + 1;
+    if (snapshot.connected) {
+      this.mpHudBtnEl.textContent = `🟢 ${snapshot.roomCode} (${total}) • ${snapshot.pingMs}ms`;
+      this.mpHudBtnEl.classList.add('connected');
+      this.mpChatBoxEl.classList.remove('hidden');
+    } else if (snapshot.connecting) {
+      this.mpHudBtnEl.textContent = `🟡 Подключение...`;
+      this.mpHudBtnEl.classList.remove('connected');
+    } else {
+      this.mpHudBtnEl.textContent = `🌐 Онлайн [M]`;
+      this.mpHudBtnEl.classList.remove('connected');
+      this.mpChatBoxEl.classList.add('hidden');
+      this.closeChatInput();
+    }
+    if (this.mpOpen) {
+      this.renderMultiplayerContent();
+    }
+  }
+
+  public pushChatMessage(msg: MpChatMessage): void {
+    this.mpChatMessages.push(msg);
+    if (this.mpChatMessages.length > 24) {
+      this.mpChatMessages.shift();
+    }
+    this.mpChatBoxEl.classList.remove('hidden');
+    const visible = this.mpChatMessages.slice(-7);
+    this.mpChatLogEl.innerHTML = visible
+      .map(
+        (m) => `
+          <div class="mp-chat-line ${m.system ? 'system' : ''}">
+            <span class="mp-chat-time">${m.time}</span>
+            <span class="mp-chat-sender" style="color:${m.color}">${this.escapeHtml(m.sender)}:</span>
+            <span class="mp-chat-text">${this.escapeHtml(m.text)}</span>
+          </div>
+        `
+      )
+      .join('');
+    this.mpChatLogEl.scrollTop = this.mpChatLogEl.scrollHeight;
+  }
+
+  public openChatInput(): void {
+    if (!this.mpLastSnapshot?.connected) return;
+    this.chatInputOpen = true;
+    this.mpChatBoxEl.classList.remove('hidden');
+    this.mpChatFormEl.classList.remove('hidden');
+    setTimeout(() => this.mpChatInputEl.focus(), 10);
+  }
+
+  public closeChatInput(): void {
+    this.chatInputOpen = false;
+    this.mpChatFormEl.classList.add('hidden');
+    this.mpChatInputEl.blur();
+  }
+
+  public isChatInputOpen(): boolean {
+    return this.chatInputOpen;
+  }
+
+  private escapeHtml(str: string): string {
+    return str
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  private renderMultiplayerContent(): void {
+    const snap = this.mpLastSnapshot;
+    if (!snap) return;
+
+    const modeOptions: { id: MpTransportMode; label: string; desc: string }[] = [
+      { id: 'auto_ws', label: '🌐 Онлайн-сервер', desc: 'Общий сервер комнат (по ссылке игры)' },
+      { id: 'local_tabs', label: '🖥 Вкладки браузера', desc: 'Мгновенно без сервера — открой 2-ю вкладку!' },
+      { id: 'custom_ws', label: '🔌 Свой сервер', desc: 'Подключение по адресу ws:// или wss://' },
+    ];
+
+    const connectedHtml = snap.connected
+      ? `
+        <div class="mp-status-card connected">
+          <div>
+            <div class="mp-status-title">🟢 В СЕТИ • Комната: <b>${this.escapeHtml(snap.roomCode)}</b> ${snap.isHost ? '<span class="mp-host-badge">👑 ХОСТ</span>' : ''}</div>
+            <div class="mp-status-sub">Игроков: <b>${snap.players.length + 1} / 16</b> • Пинг: <b>${snap.pingMs} мс</b> • Режим: <b>${snap.pvpEnabled ? '⚔️ PvP' : '🕊 Мирный'}</b></div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button id="btn-mp-copy-room" class="btn-mini btn-muted" type="button">📋 Копировать код</button>
+            <button id="btn-mp-disconnect" class="btn-mini btn-danger" type="button">Отключиться</button>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label">⚔️ Режим PvP (перестрелки между игроками)</div>
+            <div class="setting-desc">При включении игроки могут наносить урон друг другу с лентой убийств</div>
+          </div>
+          <div class="setting-control">
+            <button id="btn-mp-pvp" class="toggle-switch ${snap.pvpEnabled ? 'on' : ''}" type="button"></button>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label">🏁 Онлайн-гонка для всей комнаты</div>
+            <div class="setting-desc">Запустит синхронный скоростной заезд через Даунтаун, Сол-Бич и Золотой Мост!</div>
+          </div>
+          <div class="setting-control">
+            <button id="btn-mp-room-race" class="btn-mini btn-accent" type="button">🏁 Вызвать на гонку</button>
+          </div>
+        </div>
+
+        <div class="city-label" style="margin-top:10px">Игроки в комнате «${this.escapeHtml(snap.roomCode)}» (${snap.players.length + 1})</div>
+        <div class="phone-list">
+          <div class="shop-row">
+            <div>
+              <div class="shop-name" style="color:#4ade80">${this.escapeHtml(snap.playerName)} <span style="font-size:11px;color:#94a3b8">(Вы${snap.isHost ? ' • 👑 Хост' : ''})</span></div>
+              <div class="shop-desc">Чат в игре: <b>[Y]</b> • Список комнаты: <b>[M]</b></div>
+            </div>
+            <span class="pm-badge-done">ОНЛАЙН</span>
+          </div>
+          ${
+            snap.players.length === 0
+              ? `<div class="mp-empty-hint">Пока в комнате никого нет. Отправь другу код <b>${this.escapeHtml(snap.roomCode)}</b> (или открой эту же игру в новой вкладке браузера), чтобы сразу увидеть его в 3D!</div>`
+              : snap.players
+                  .map(
+                    (p) => `
+                <div class="shop-row">
+                  <div>
+                    <div class="shop-name">${p.isHost ? '👑 ' : ''}${this.escapeHtml(p.name)} ${p.inVehicle ? '🚗' : '🚶'} <span style="font-size:11px;color:#38bdf8">HP ${Math.round(p.hp)}</span></div>
+                    <div class="shop-desc">Район: ${this.escapeHtml(p.district)} • Фрагов: ${p.kills}</div>
+                  </div>
+                  <button class="btn-mini btn-accent" data-mp-tp="${p.id}" type="button">📍 Телепорт</button>
+                </div>
+              `
+                  )
+                  .join('')
+          }
+        </div>
+      `
+      : `
+        <div class="mp-status-card">
+          <div>
+            <div class="mp-status-title">🌐 Подключение к мультиплееру Санта-Веры</div>
+            <div class="mp-status-sub">${this.escapeHtml(snap.statusText)} — синхронизация 3D-персонажей, авто, перестрелок PvP, гонок и чата!</div>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label">📡 Способ подключения</div>
+            <div class="setting-desc">${modeOptions.find((m) => m.id === this.mpDraftMode)?.desc || ''}</div>
+          </div>
+          <div class="setting-control">
+            <div class="seg-group">
+              ${modeOptions
+                .map(
+                  (m) =>
+                    `<button class="seg-btn ${this.mpDraftMode === m.id ? 'active' : ''}" data-mpmode="${m.id}" type="button">${m.label}</button>`
+                )
+                .join('')}
+            </div>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label">👤 Никнейм игрока</div>
+            <div class="setting-desc">Отображается над головой 3D-персонажа и в чате</div>
+          </div>
+          <div class="setting-control">
+            <input id="mp-input-name" class="mp-text-input" type="text" maxlength="18" value="${this.escapeHtml(this.mpDraftName || snap.playerName)}" placeholder="Ваш ник..." />
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label">🔑 Код комнаты</div>
+            <div class="setting-desc"><b>SANTA-VERA</b> — общее лобби, или создай приватный код для друзей</div>
+          </div>
+          <div class="setting-control" style="gap:6px">
+            <input id="mp-input-room" class="mp-text-input" style="width:140px;text-transform:uppercase" type="text" maxlength="16" value="${this.escapeHtml(this.mpDraftRoom || snap.roomCode)}" placeholder="SANTA-VERA" />
+            <button id="btn-mp-rand-room" class="btn-mini btn-muted" type="button" title="Создать случайный код">🎲</button>
+          </div>
+        </div>
+
+        ${
+          this.mpDraftMode === 'custom_ws'
+            ? `
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-label">🔌 Адрес WebSocket сервера</div>
+              <div class="setting-desc">Запусти <code>npm run server</code> и укажи ws://IP:8787/mp-ws</div>
+            </div>
+            <div class="setting-control">
+              <input id="mp-input-url" class="mp-text-input" style="width:230px" type="text" value="${this.escapeHtml(this.mpDraftCustomUrl)}" placeholder="wss://my-server.example/mp-ws" />
+            </div>
+          </div>
+        `
+            : ''
+        }
+
+        <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:14px">
+          <button id="btn-mp-quick-public" class="btn-action btn-secondary" style="padding:10px 18px;font-size:13px" type="button">🏙 Быстрый вход: SANTA-VERA</button>
+          <button id="btn-mp-connect" class="btn-action btn-mp" style="padding:10px 22px;font-size:13px" type="button">${snap.connecting ? '⏳ Подключение...' : '🚀 ВОЙТИ В КОМНАТУ'}</button>
+        </div>
+      `;
+
+    this.mpBodyEl.innerHTML = connectedHtml;
+
+    if (snap.connected) {
+      this.mpBodyEl.querySelector('#btn-mp-disconnect')?.addEventListener('click', () => this.cb.onMpDisconnect());
+      this.mpBodyEl.querySelector('#btn-mp-pvp')?.addEventListener('click', () => this.cb.onMpTogglePvp(!snap.pvpEnabled));
+      this.mpBodyEl.querySelector('#btn-mp-room-race')?.addEventListener('click', () => {
+        this.cb.onMpStartRoomRace();
+        this.cb.onCloseMultiplayer();
+      });
+      this.mpBodyEl.querySelector('#btn-mp-copy-room')?.addEventListener('click', () => {
+        navigator.clipboard?.writeText(snap.roomCode).catch(() => {});
+        this.showToast(`📋 Код комнаты «${snap.roomCode}» скопирован!`, '#38bdf8');
+      });
+      this.mpBodyEl.querySelectorAll<HTMLButtonElement>('[data-mp-tp]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.cb.onMpTeleportToPlayer(btn.dataset.mpTp!);
+          this.cb.onCloseMultiplayer();
+        });
+      });
+    } else {
+      const nameInput = this.mpBodyEl.querySelector<HTMLInputElement>('#mp-input-name');
+      const roomInput = this.mpBodyEl.querySelector<HTMLInputElement>('#mp-input-room');
+      const urlInput = this.mpBodyEl.querySelector<HTMLInputElement>('#mp-input-url');
+      nameInput?.addEventListener('input', () => {
+        this.mpDraftName = nameInput.value;
+      });
+      roomInput?.addEventListener('input', () => {
+        this.mpDraftRoom = roomInput.value.toUpperCase();
+      });
+      urlInput?.addEventListener('input', () => {
+        this.mpDraftCustomUrl = urlInput.value;
+      });
+
+      this.mpBodyEl.querySelectorAll<HTMLButtonElement>('[data-mpmode]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.mpDraftMode = btn.dataset.mpmode as MpTransportMode;
+          this.renderMultiplayerContent();
+        });
+      });
+      this.mpBodyEl.querySelector('#btn-mp-rand-room')?.addEventListener('click', () => {
+        this.mpDraftRoom = `VERA-${Math.floor(1000 + Math.random() * 9000)}`;
+        this.renderMultiplayerContent();
+      });
+      this.mpBodyEl.querySelector('#btn-mp-quick-public')?.addEventListener('click', () => {
+        this.mpDraftRoom = 'SANTA-VERA';
+        this.cb.onMpConnect({
+          mode: this.mpDraftMode,
+          roomCode: 'SANTA-VERA',
+          playerName: (nameInput?.value || this.mpDraftName || snap.playerName).trim(),
+          customUrl: urlInput?.value || this.mpDraftCustomUrl,
+        });
+      });
+      this.mpBodyEl.querySelector('#btn-mp-connect')?.addEventListener('click', () => {
+        this.cb.onMpConnect({
+          mode: this.mpDraftMode,
+          roomCode: (roomInput?.value || this.mpDraftRoom || 'SANTA-VERA').trim(),
+          playerName: (nameInput?.value || this.mpDraftName || snap.playerName).trim(),
+          customUrl: urlInput?.value || this.mpDraftCustomUrl,
+        });
+      });
+    }
   }
 }

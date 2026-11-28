@@ -2105,6 +2105,211 @@ body {
   color: #fff;
 }
 
+/* ==========================================
+   MULTIPLAYER UI, ONLINE PILL & LIVE CHAT
+   ========================================== */
+
+.btn-mp {
+  background: linear-gradient(135deg, #0ea5e9, #6366f1);
+  color: #fff;
+  border: 1px solid rgba(56, 189, 248, 0.65);
+  box-shadow: 0 6px 22px rgba(14, 165, 233, 0.35);
+}
+
+.btn-mp:hover {
+  filter: brightness(1.12);
+  transform: translateY(-1px);
+}
+
+.hud-mp-btn {
+  background: rgba(14, 24, 48, 0.88);
+  border: 1px solid rgba(56, 189, 248, 0.48);
+  color: #7dd3fc;
+  border-radius: 9px;
+  padding: 5px 10px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: all 0.16s ease;
+}
+
+.hud-mp-btn:hover {
+  background: rgba(14, 165, 233, 0.25);
+  color: #fff;
+}
+
+.hud-mp-btn.connected {
+  background: rgba(6, 78, 59, 0.85);
+  border-color: rgba(74, 222, 128, 0.65);
+  color: #86efac;
+}
+
+.mp-shell {
+  max-width: 680px;
+}
+
+.mp-status-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  background: rgba(15, 23, 42, 0.86);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+}
+
+.mp-status-card.connected {
+  border-color: rgba(74, 222, 128, 0.55);
+  background: rgba(6, 54, 42, 0.52);
+}
+
+.mp-status-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.mp-status-sub {
+  font-size: 12px;
+  color: #94a3b8;
+  margin-top: 3px;
+}
+
+.mp-host-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 2px 7px;
+  font-size: 10px;
+  font-weight: 900;
+  border-radius: 999px;
+  background: rgba(251, 191, 36, 0.22);
+  color: #fbbf24;
+  border: 1px solid rgba(251, 191, 36, 0.5);
+}
+
+.mp-text-input {
+  background: rgba(10, 15, 30, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.38);
+  border-radius: 8px;
+  padding: 7px 10px;
+  color: #f8fafc;
+  font-size: 13px;
+  font-weight: 700;
+  width: 185px;
+  outline: none;
+}
+
+.mp-text-input:focus {
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
+}
+
+.mp-empty-hint {
+  font-size: 12px;
+  color: #cbd5e1;
+  background: rgba(15, 23, 42, 0.6);
+  border: 1px dashed rgba(148, 163, 184, 0.3);
+  border-radius: 10px;
+  padding: 12px;
+  line-height: 1.45;
+}
+
+.mp-chat-box {
+  width: 280px;
+  margin-bottom: 6px;
+  pointer-events: auto;
+}
+
+.mp-chat-log {
+  background: rgba(8, 12, 24, 0.72);
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  border-radius: 10px;
+  padding: 7px 9px;
+  max-height: 130px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  backdrop-filter: blur(6px);
+}
+
+.mp-chat-line {
+  font-size: 11.5px;
+  line-height: 1.32;
+  color: #e2e8f0;
+  word-break: break-word;
+}
+
+.mp-chat-line.system {
+  color: #7dd3fc;
+  font-style: italic;
+}
+
+.mp-chat-time {
+  color: #64748b;
+  font-size: 10px;
+  margin-right: 4px;
+}
+
+.mp-chat-sender {
+  font-weight: 800;
+  margin-right: 4px;
+}
+
+.mp-chat-form {
+  margin-top: 5px;
+  background: rgba(10, 15, 30, 0.92);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  border-radius: 10px;
+  padding: 6px;
+}
+
+.mp-quick-emotes {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 5px;
+}
+
+.mp-emote-btn {
+  flex: 1;
+  background: rgba(30, 41, 59, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 6px;
+  padding: 3px 0;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.mp-emote-btn:hover {
+  background: rgba(56, 189, 248, 0.25);
+}
+
+.mp-chat-input-row {
+  display: flex;
+  gap: 5px;
+}
+
+.mp-chat-input {
+  flex: 1;
+  background: rgba(15, 23, 42, 0.95);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 7px;
+  color: #f8fafc;
+  font-size: 12px;
+  padding: 5px 8px;
+  outline: none;
+}
+
+.mp-chat-input:focus {
+  border-color: #38bdf8;
+}
+
+
 
 
 

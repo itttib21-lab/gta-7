@@ -11,8 +11,13 @@ import {
   STREET_INTERACTABLES,
   WORLD_BOUNDS,
 } from './constants';
+import {
+  optimizeStaticScene,
+  SceneOptimizationStats,
+  SpatialColliderGrid,
+} from './optimizer';
 import { FacadeStyle, TextureLibrary } from './textures';
-import { BoxCollider, BuildingFootprint, TimePreset, WeatherType } from './types';
+import { BoxCollider, BuildingFootprint, GraphicsQuality, TimePreset, WeatherType } from './types';
 
 export interface DestructibleProp {
   mesh: THREE.Group;
@@ -244,7 +249,7 @@ export class CityWorld {
   public timePreset: TimePreset = 'dynamic';
   public weather: WeatherType = 'clear';
 
-  // Reusable color helpers to avoid GC allocations per frame
+  // Reusable color & vector helpers to avoid GC allocations per frame
   private cZenith = new THREE.Color();
   private cHorizon = new THREE.Color();
   private cFog = new THREE.Color();
@@ -252,6 +257,15 @@ export class CityWorld {
   private cHemiSky = new THREE.Color();
   private cHemiGnd = new THREE.Color();
   private cTmp = new THREE.Color();
+  private tmpSunDir = new THREE.Vector3();
+  private tmpMoonDir = new THREE.Vector3();
+  private tmpRayOrigin = new THREE.Vector3();
+  private tmpRayDir = new THREE.Vector3();
+  private colliderGrid!: SpatialColliderGrid;
+  private queryBuf: BoxCollider[] = [];
+  private lightingAccum = 0;
+  private lastTrafficPhase = -1;
+  public optimizationStats!: SceneOptimizationStats;
 
   constructor(scene: THREE.Scene, private textures: TextureLibrary) {
     this.scene = scene;
@@ -267,6 +281,79 @@ export class CityWorld {
     this.buildLivingAmbience();
     this.buildRainSystem();
     this.applyTimeLighting();
+    this.buildOptimizationCaches();
+  }
+
+  private buildOptimizationCaches(): void {
+    // 1. O(1) Spatial Hash Grid over all static AABB colliders
+    this.colliderGrid = new SpatialColliderGrid(this.colliders, 72);
+
+    // 2. Protect ALL animated / interactive roots from static geometry merging
+    const protectedRoots = new Set<THREE.Object3D>();
+    const addRoot = (o?: THREE.Object3D) => {
+      if (o) protectedRoots.add(o);
+    };
+    addRoot(this.skyGroup);
+    addRoot(this.waterMesh);
+    addRoot(this.chopperGroup);
+    addRoot(this.chopperRotor);
+    addRoot(this.payNSprayRing);
+    addRoot(this.ferrisWheel);
+    addRoot(this.lighthouseBeam);
+    addRoot(this.veritasCrownRing);
+    addRoot(this.atcRadar);
+    addRoot(this.patrolHeli?.group);
+    addRoot(this.blimpGroup);
+    addRoot(this.beachVolleyball);
+    addRoot(this.rainLines);
+    for (const y of this.yachts) addRoot(y.group);
+    for (const p of this.portalRings) {
+      addRoot(p.ring);
+      addRoot(p.beacon);
+    }
+    for (const bc of this.briefcaseMeshes.values()) addRoot(bc);
+    for (const d of this.destructibles) addRoot(d.mesh);
+    for (const g of this.seagulls) addRoot(g.group);
+    for (const b of this.sailingBoats) addRoot(b.group);
+
+    // Preserve exact Material instances that mutate at runtime (day/night glow & traffic lights)
+    const dynamicMaterials = new Set<THREE.Material>();
+    for (const m of this.windowMaterials) dynamicMaterials.add(m);
+    if (this.lampBulbMat) dynamicMaterials.add(this.lampBulbMat);
+    for (const mx of this.trafficLightMatsX) {
+      dynamicMaterials.add(mx.red);
+      dynamicMaterials.add(mx.yellow);
+      dynamicMaterials.add(mx.green);
+    }
+    for (const mz of this.trafficLightMatsZ) {
+      dynamicMaterials.add(mz.red);
+      dynamicMaterials.add(mz.yellow);
+      dynamicMaterials.add(mz.green);
+    }
+
+    // Spatial 340m x 340m static geometry batching + material deduplication!
+    this.optimizationStats = optimizeStaticScene(this.scene, protectedRoots, dynamicMaterials, 340);
+  }
+
+  public setGraphicsProfile(quality: GraphicsQuality): void {
+    const shadowsEnabled = quality === 'medium' || quality === 'high';
+    this.sunLight.castShadow = shadowsEnabled;
+    const shadowExtent = quality === 'high' ? 112 : 84;
+    this.sunLight.shadow.camera.left = -shadowExtent;
+    this.sunLight.shadow.camera.right = shadowExtent;
+    this.sunLight.shadow.camera.top = shadowExtent;
+    this.sunLight.shadow.camera.bottom = -shadowExtent;
+    this.sunLight.shadow.camera.updateProjectionMatrix();
+
+    const targetSize = quality === 'high' ? 1024 : 512;
+    if (this.sunLight.shadow.mapSize.width !== targetSize) {
+      this.sunLight.shadow.mapSize.width = targetSize;
+      this.sunLight.shadow.mapSize.height = targetSize;
+      if (this.sunLight.shadow.map) {
+        this.sunLight.shadow.map.dispose();
+        (this.sunLight.shadow as unknown as { map: THREE.WebGLRenderTarget | null }).map = null;
+      }
+    }
   }
 
   private setupLightingAndSky(): void {
@@ -282,11 +369,11 @@ export class CityWorld {
     this.sunLight = new THREE.DirectionalLight(0xfff5db, 2.0);
     this.sunLight.position.set(140, 140, 80);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.width = 2048;
-    this.sunLight.shadow.mapSize.height = 2048;
+    this.sunLight.shadow.mapSize.width = 1024;
+    this.sunLight.shadow.mapSize.height = 1024;
     this.sunLight.shadow.camera.near = 10;
-    this.sunLight.shadow.camera.far = 420;
-    const d = 132;
+    this.sunLight.shadow.camera.far = 380;
+    const d = 112;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
@@ -3582,30 +3669,34 @@ export class CityWorld {
       // Smooth continuous 24h cycle (~12 minutes per full Santa Vera day!)
       this.timeOfDay = (this.timeOfDay + dt * 0.034) % 24;
     }
-    this.applyTimeLighting();
+    this.lightingAccum += dt;
+    if (this.lightingAccum >= 0.085) {
+      this.lightingAccum = 0;
+      this.applyTimeLighting();
+    }
 
     // Keep Sky Dome, Sun, Moon & Stars centered around the camera/player
     this.skyGroup.position.set(focusX, 0, focusZ);
 
-    // True solar/lunar celestial arc across the sky!
+    // True solar/lunar celestial arc across the sky (zero per-frame allocations!)
     const solarAngle = ((this.timeOfDay - 6) / 24) * Math.PI * 2;
     const sunDirX = Math.cos(solarAngle);
     const sunDirY = Math.sin(solarAngle);
     const sunDirZ = 0.28;
-    const sunDir = new THREE.Vector3(sunDirX, sunDirY, sunDirZ).normalize();
+    this.tmpSunDir.set(sunDirX, sunDirY, sunDirZ).normalize();
 
-    this.sunMesh.position.copy(sunDir).multiplyScalar(510);
+    this.sunMesh.position.copy(this.tmpSunDir).multiplyScalar(510);
     this.sunMesh.visible = sunDirY > -0.12 && this.weather !== 'storm';
 
-    const moonDir = sunDir.clone().negate();
-    this.moonMesh.position.copy(moonDir).multiplyScalar(500);
-    this.moonMesh.visible = moonDir.y > -0.05;
+    this.tmpMoonDir.copy(this.tmpSunDir).negate();
+    this.moonMesh.position.copy(this.tmpMoonDir).multiplyScalar(500);
+    this.moonMesh.visible = this.tmpMoonDir.y > -0.05;
 
-    this.skyMat.uniforms.uSunDir.value.copy(sunDir);
+    this.skyMat.uniforms.uSunDir.value.copy(this.tmpSunDir);
     this.starField.rotation.y = elapsed * 0.004;
 
     // Directional shadow light follows the Sun by day, Moon by night!
-    const activeLightDir = sunDirY > 0.05 ? sunDir : moonDir;
+    const activeLightDir = sunDirY > 0.05 ? this.tmpSunDir : this.tmpMoonDir;
     const clampedY = Math.max(0.24, activeLightDir.y);
     this.sunLight.position.set(
       focusX + activeLightDir.x * 160,
@@ -3652,22 +3743,26 @@ export class CityWorld {
       p.beacon.position.y = 2.25 + Math.sin(elapsed * 2.8 + i) * 0.28;
     }
 
-    // Living Ambience: Traffic Lights, Patrolling Helicopter, Neon Blimp, Seagulls, Sailing Boats & Volleyball!
+    // Living Ambience: Traffic Lights (cached phase — only mutates materials 4x per 24s!)
     this.trafficCycle = (this.trafficCycle + dt) % 24;
     const tc = this.trafficCycle;
-    const xGreen = tc < 10.5;
-    const xYellow = tc >= 10.5 && tc < 12.0;
-    const zGreen = tc >= 12.0 && tc < 22.5;
-    const zYellow = tc >= 22.5;
-    for (const mx of this.trafficLightMatsX) {
-      mx.green.color.setHex(xGreen ? 0x22c55e : 0x0b2614);
-      mx.yellow.color.setHex(xYellow ? 0xfacc15 : 0x2e2505);
-      mx.red.color.setHex(!xGreen && !xYellow ? 0xef4444 : 0x2e0b0b);
-    }
-    for (const mz of this.trafficLightMatsZ) {
-      mz.green.color.setHex(zGreen ? 0x22c55e : 0x0b2614);
-      mz.yellow.color.setHex(zYellow ? 0xfacc15 : 0x2e2505);
-      mz.red.color.setHex(!zGreen && !zYellow ? 0xef4444 : 0x2e0b0b);
+    const trafficPhase = tc < 10.5 ? 0 : tc < 12.0 ? 1 : tc < 22.5 ? 2 : 3;
+    if (trafficPhase !== this.lastTrafficPhase) {
+      this.lastTrafficPhase = trafficPhase;
+      const xGreen = trafficPhase === 0;
+      const xYellow = trafficPhase === 1;
+      const zGreen = trafficPhase === 2;
+      const zYellow = trafficPhase === 3;
+      for (const mx of this.trafficLightMatsX) {
+        mx.green.color.setHex(xGreen ? 0x22c55e : 0x0b2614);
+        mx.yellow.color.setHex(xYellow ? 0xfacc15 : 0x2e2505);
+        mx.red.color.setHex(!xGreen && !xYellow ? 0xef4444 : 0x2e0b0b);
+      }
+      for (const mz of this.trafficLightMatsZ) {
+        mz.green.color.setHex(zGreen ? 0x22c55e : 0x0b2614);
+        mz.yellow.color.setHex(zYellow ? 0xfacc15 : 0x2e2505);
+        mz.red.color.setHex(!zGreen && !zYellow ? 0xef4444 : 0x2e0b0b);
+      }
     }
 
     if (this.patrolHeli) {
@@ -3885,7 +3980,12 @@ export class CityWorld {
       normalZ = -1;
     }
 
-    for (const box of this.colliders) {
+    const candidates = this.colliderGrid
+      ? (this.colliderGrid.queryCircle(outX, outZ, radius + 1.5, this.queryBuf), this.queryBuf)
+      : this.colliders;
+
+    for (let i = 0; i < candidates.length; i++) {
+      const box = candidates[i];
       if (altitude > box.height + 0.6) continue;
 
       const closestX = Math.max(box.minX, Math.min(outX, box.maxX));
@@ -3974,9 +4074,9 @@ export class CityWorld {
     const dz = z2 - z1;
     const dist = Math.hypot(dx, dy, dz);
     if (dist < 1.2) return true;
-    const origin = new THREE.Vector3(x1, y1, z1);
-    const dir = new THREE.Vector3(dx / dist, dy / dist, dz / dist);
-    const hitDist = this.raycastColliders(origin, dir, dist);
+    this.tmpRayOrigin.set(x1, y1, z1);
+    this.tmpRayDir.set(dx / dist, dy / dist, dz / dist);
+    const hitDist = this.raycastColliders(this.tmpRayOrigin, this.tmpRayDir, dist);
     return hitDist >= dist - 0.85;
   }
 

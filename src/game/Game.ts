@@ -35,6 +35,7 @@ import { HudManager } from './hud';
 import { InteriorManager } from './interiors';
 import { MinimapRenderer } from './minimap';
 import { MissionHost, MissionManager } from './missions';
+import { LocalPlayerNetSnapshot, MultiplayerManager } from './multiplayer';
 import {
   CharacterAppearance,
   createPursuitHelicopterMesh,
@@ -52,6 +53,7 @@ import {
   InteractiveBuildingDef,
   MinimapBlip,
   MissionDef,
+  MpTransportMode,
   OutfitStyleId,
   PoliceVisionCone,
   PostStoryMissionDef,
@@ -90,6 +92,7 @@ export class Game {
   private missions: MissionManager;
   private cutscenes: CutsceneManager;
   private interiors: InteriorManager;
+  private mp: MultiplayerManager;
   private hud: HudManager;
   private minimap: MinimapRenderer;
   private player: PlayerController;
@@ -116,6 +119,21 @@ export class Game {
   private settingsPausedPlay = false;
   private fpsFrames = 0;
   private fpsAccum = 0;
+  private autoFpsAccum = 0;
+  private autoFpsFrames = 0;
+  private dynamicDprScale = 1.0;
+  private minimapAccum = 0;
+  private frameCounter = 0;
+  private actorCullDist = 135;
+  private vehCullDist = 215;
+
+  // Multiplayer runtime state (PvP attacker tracking + synchronized online room race!)
+  private lastAttackerMp: { id: string; name: string; timer: number } | null = null;
+  private mpRaceActive = false;
+  private mpRaceName = '';
+  private mpRaceCheckpoints: { x: number; z: number }[] = [];
+  private mpRaceIdx = 0;
+  private mpRaceElapsed = 0;
   private cash = 900;
   private ownedBusinesses: Set<string> = new Set();
   private ownedOutfits: Set<OutfitStyleId> = new Set(['default']);
@@ -239,17 +257,21 @@ export class Game {
   private lastFrameTime = performance.now();
 
   constructor(private mountEl: HTMLElement, private uiEl: HTMLElement) {
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance',
+      stencil: false,
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.65));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
     this.mountEl.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.25, 1650);
+    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.25, 1480);
 
     const textures = createTextureLibrary();
     this.world = new CityWorld(this.scene, textures);
@@ -258,6 +280,40 @@ export class Game {
     this.missions = new MissionManager();
     this.cutscenes = new CutsceneManager(this.scene);
     this.interiors = new InteriorManager(this.scene);
+    this.mp = new MultiplayerManager(this.scene, {
+      onChat: (msg) => this.hud.pushChatMessage(msg),
+      onToast: (text, color) => this.hud.showToast(text, color),
+      onRemoteFire: (from, to, weapon) => {
+        this.particles.spawnBulletTracer(from, to, 0x38bdf8);
+        const d = Math.hypot(from.x - this.player.x, from.z - this.player.z);
+        if (d < 85) this.audio.playWeaponSound(weapon, Math.max(0.15, 1 - d / 85));
+      },
+      onRemoteHorn: (x, z) => {
+        const d = Math.hypot(x - this.player.x, z - this.player.z);
+        if (d < 60) this.audio.playCarHorn();
+      },
+      onRemoteExplosion: (x, y, z, scale) => {
+        this.particles.spawnExplosion(x, y, z, scale);
+        const d = Math.hypot(x - this.player.x, z - this.player.z);
+        if (d < 120) this.audio.playExplosion(Math.max(0.2, 1 - d / 120));
+      },
+      onReceiveDamage: (fromId, fromName, damage) => {
+        if (this.mode !== 'playing' || !this.player.alive) return;
+        this.lastAttackerMp = { id: fromId, name: fromName, timer: 6.0 };
+        this.damagePlayer(damage);
+        this.hud.showToast(`⚔️ ${fromName} попал по вам (-${Math.round(damage)} HP)!`, '#f43f5e');
+      },
+      onWorldSync: (timeOfDay, weather) => {
+        this.world.setTimeOfDay(timeOfDay);
+        if (this.world.weather !== weather) this.world.setWeather(weather);
+      },
+      onRaceChallenge: (starterName, routeName, checkpoints) => {
+        this.acceptMultiplayerRace(starterName, routeName, checkpoints);
+      },
+      onStateChange: () => {
+        this.hud.syncMultiplayer(this.mp.getHudSnapshot());
+      },
+    });
 
     for (let i = 0; i < 6; i++) {
       this.beacons.push(this.particles.createBeacon());
@@ -342,12 +398,21 @@ export class Game {
       onExitInteriorRoom: () => this.exitBuildingRoom(),
       onInteriorAction: (action, payload) => this.handleInteriorAction(action, payload),
       onInteractButtonClick: () => this.handleContextualInteract(),
+      onOpenMultiplayer: () => this.openMultiplayerPanel(),
+      onCloseMultiplayer: () => this.closeMultiplayerPanel(),
+      onMpConnect: (opts) => this.connectMultiplayer(opts),
+      onMpDisconnect: () => this.mp.disconnect(),
+      onMpTogglePvp: (enabled) => this.mp.setPvpEnabled(enabled),
+      onMpTeleportToPlayer: (playerId) => this.teleportToRemotePlayer(playerId),
+      onMpStartRoomRace: () => this.launchMultiplayerRoomRace(),
+      onMpSendChat: (text) => this.mp.sendChat(text),
     });
 
     this.minimap = new MinimapRenderer(this.hud.minimapCanvas);
     this.loadSettings();
     this.applySettings();
     this.hud.setHasSave(this.hasSavedData());
+    this.hud.syncMultiplayer(this.mp.getHudSnapshot());
 
     this.populateOpenWorld();
     this.bindInputs();
@@ -1386,6 +1451,7 @@ export class Game {
   private stopSideActivities(): void {
     this.streetRaceActive = false;
     this.vigilanteActive = false;
+    this.mpRaceActive = false;
     this.taxiJob = null;
     if (this.vigilanteTargetCar) {
       this.scene.remove(this.vigilanteTargetCar.rig.root);
@@ -2275,6 +2341,16 @@ export class Game {
       }
 
       if (code === 'Escape') {
+        if (this.hud.isChatInputOpen()) {
+          e.preventDefault();
+          this.hud.closeChatInput();
+          return;
+        }
+        if (this.hud.isMultiplayerOpen()) {
+          e.preventDefault();
+          this.closeMultiplayerPanel();
+          return;
+        }
         if (this.hud.isSettingsOpen()) {
           e.preventDefault();
           this.closeSettingsPanel();
@@ -2286,17 +2362,46 @@ export class Game {
         return;
       }
 
+      if (this.hud.isChatInputOpen()) return;
+
+      if (code === 'KeyM' && (this.mode === 'playing' || this.mode === 'paused' || this.mode === 'menu' || this.mode === 'phone')) {
+        if (!this.hud.isSettingsOpen()) {
+          e.preventDefault();
+          if (this.hud.isMultiplayerOpen()) {
+            this.closeMultiplayerPanel();
+          } else {
+            this.openMultiplayerPanel();
+          }
+          return;
+        }
+      }
+
       if (code === 'KeyO' && (this.mode === 'playing' || this.mode === 'paused' || this.mode === 'menu' || this.mode === 'phone')) {
-        e.preventDefault();
-        if (this.hud.isSettingsOpen()) {
-          this.closeSettingsPanel();
+        if (!this.hud.isMultiplayerOpen()) {
+          e.preventDefault();
+          if (this.hud.isSettingsOpen()) {
+            this.closeSettingsPanel();
+          } else {
+            this.openSettingsPanel();
+          }
+          return;
+        }
+      }
+
+      if (this.hud.isSettingsOpen() || this.hud.isMultiplayerOpen()) return;
+
+      if (code === 'KeyY' && this.mode === 'playing') {
+        if (this.mp.isConnected()) {
+          e.preventDefault();
+          this.keys.clear();
+          this.exitPointerLock();
+          this.hud.openChatInput();
         } else {
-          this.openSettingsPanel();
+          e.preventDefault();
+          this.openMultiplayerPanel();
         }
         return;
       }
-
-      if (this.hud.isSettingsOpen()) return;
 
       if (this.mode !== 'playing') return;
       this.audio.unlock();
@@ -2463,6 +2568,7 @@ export class Game {
     }
 
     const isShowCar = pv?.type === 'sports' || pv?.type === 'hovercar';
+    this.mp.sendHorn(this.player.x, this.player.z, isShowCar);
     let reacted = 0;
     for (const a of this.actors) {
       if (!a.alive || a.role !== 'civilian') continue;
@@ -3027,7 +3133,20 @@ export class Game {
       }
     }
 
+    // Multiplayer PvP raycast against online players!
+    const mpHit = this.mp.raycastRemotePlayers(muzzle, camDir, bestDist);
+    if (mpHit) {
+      bestDist = mpHit.dist;
+      hitPoint.copy(mpHit.hitPoint);
+      this.particles.spawnBulletTracer(muzzle, hitPoint, 0xffe484);
+      this.mp.sendFire(muzzle, hitPoint, this.player.weapon);
+      this.mp.sendHit(mpHit.id, spec.damage, this.player.weapon);
+      this.particles.spawnBurst(hitPoint.x, hitPoint.y, hitPoint.z, 0xf43f5e, 6, 6, 0.4, 9, 0.3);
+      return;
+    }
+
     this.particles.spawnBulletTracer(muzzle, hitPoint, 0xffe484);
+    this.mp.sendFire(muzzle, hitPoint, this.player.weapon);
 
     if (hitType === 'actor' && hitActorRef) {
       this.hitActor(hitActorRef, spec.damage);
@@ -3084,6 +3203,7 @@ export class Game {
 
   private triggerExplosion(x: number, z: number, scale = 1.0): void {
     this.particles.spawnExplosion(x, 0.3, z, scale);
+    this.mp.sendExplosion(x, 0.3, z, scale);
     const dPlayer = Math.hypot(x - this.player.x, z - this.player.z);
     this.audio.playExplosion(Math.max(0.2, 1 - dPlayer / 130));
     this.screenShake = Math.max(this.screenShake, Math.max(0.15, (1 - dPlayer / 75) * 0.9 * scale));
@@ -3137,6 +3257,10 @@ export class Game {
   }
 
   private triggerWasted(): void {
+    if (this.lastAttackerMp && this.lastAttackerMp.timer > 0) {
+      this.mp.sendKilled(this.lastAttackerMp.id, this.lastAttackerMp.name);
+      this.lastAttackerMp = null;
+    }
     this.carjackState = null;
     this.mode = 'wasted';
     this.bannerTimer = 3.8;
@@ -3282,15 +3406,43 @@ export class Game {
     this.lastFrameTime = now;
     const dt = Math.min(0.05, Math.max(0.001, rawDt));
     this.elapsed += dt;
+    this.frameCounter++;
 
-    // Live FPS readout when enabled in Graphics settings
-    if (this.settings.showFps && rawDt > 0.0005 && rawDt < 1) {
+    if (this.lastAttackerMp) {
+      this.lastAttackerMp.timer -= dt;
+      if (this.lastAttackerMp.timer <= 0) this.lastAttackerMp = null;
+    }
+
+    // Live FPS + WebGL Draw Calls readout + Smart Auto-FPS Dynamic Resolution Scaler!
+    if (rawDt > 0.0005 && rawDt < 1) {
       this.fpsFrames++;
       this.fpsAccum += rawDt;
       if (this.fpsAccum >= 0.35) {
-        this.hud.updateFps(this.fpsFrames / this.fpsAccum);
+        const curFps = this.fpsFrames / this.fpsAccum;
+        if (this.settings.showFps) {
+          this.hud.updateFps(curFps, this.renderer.info.render.calls);
+        }
         this.fpsFrames = 0;
         this.fpsAccum = 0;
+      }
+
+      if (this.settings.autoFps && this.mode === 'playing') {
+        this.autoFpsFrames++;
+        this.autoFpsAccum += rawDt;
+        if (this.autoFpsAccum >= 1.6) {
+          const avgFps = this.autoFpsFrames / this.autoFpsAccum;
+          this.autoFpsFrames = 0;
+          this.autoFpsAccum = 0;
+          let changed = false;
+          if (avgFps < 44 && this.dynamicDprScale > 0.62) {
+            this.dynamicDprScale = Math.max(0.62, this.dynamicDprScale - 0.12);
+            changed = true;
+          } else if (avgFps >= 56 && this.dynamicDprScale < 1.0) {
+            this.dynamicDprScale = Math.min(1.0, this.dynamicDprScale + 0.08);
+            changed = true;
+          }
+          if (changed) this.applyEffectivePixelRatio();
+        }
       }
     }
 
@@ -3315,11 +3467,15 @@ export class Game {
 
     if (
       this.hud.isSettingsOpen() ||
+      this.hud.isMultiplayerOpen() ||
       this.mode === 'paused' ||
       this.mode === 'phone' ||
       this.mode === 'interior' ||
       this.mode === 'ending'
     ) {
+      if (this.mp.isConnected()) {
+        this.mp.update(dt, this.elapsed, this.buildLocalNetSnapshot(), this.world.timeOfDay, this.world.weather);
+      }
       this.world.update(dt * 0.15, this.elapsed, this.player.x, this.player.z);
       this.audio.update(dt, false, 0, false, false, 0, true);
       this.renderer.render(this.scene, this.camera);
@@ -3467,8 +3623,13 @@ export class Game {
 
       this.missions.update(worldDt, this.createMissionHost());
       this.updateSideActivities(worldDt);
+      this.updateMpRace(worldDt);
       this.updateBeaconsAndMissionTriggers();
       this.updateLivingCityEvents(worldDt);
+    }
+
+    if (this.mp.isConnected()) {
+      this.mp.update(realDt, this.elapsed, this.buildLocalNetSnapshot(), this.world.timeOfDay, this.world.weather);
     }
 
     this.updateDialogue(realDt);
@@ -3490,7 +3651,7 @@ export class Game {
       false
     );
 
-    this.updateHudAndMinimap();
+    this.updateHudAndMinimap(realDt);
   }
 
   private updateLivingCityEvents(dt: number): void {
@@ -3803,15 +3964,43 @@ export class Game {
     const goalVx = this.player.vehicle ? this.player.vehicle.vx : 0;
     const goalVz = this.player.vehicle ? this.player.vehicle.vz : 0;
 
-    for (const v of this.vehicles) {
+    const vehCullSq = this.vehCullDist * this.vehCullDist;
+    const px = insideRoom ? this.interiors.returnPos.x : this.player.x;
+    const pz = insideRoom ? this.interiors.returnPos.z : this.player.z;
+
+    for (let vi = 0; vi < this.vehicles.length; vi++) {
+      const v = this.vehicles[vi];
       const effectiveNight =
         v === this.player.vehicle && this.customHeadlightsForced !== null
           ? this.customHeadlightsForced
             ? 1.0
             : 0.0
           : this.world.nightFactor;
+      if (v === this.player.vehicle) {
+        v.rig.root.visible = true;
+        v.setNightFactor(effectiveNight);
+        continue;
+      }
+
+      const dSq = (v.x - px) * (v.x - px) + (v.z - pz) * (v.z - pz);
+      const isImportant =
+        v.role === 'police' ||
+        v.role === 'mission_target' ||
+        v.role === 'mission_ally' ||
+        v.role === 'syndicate_chase' ||
+        v.role === 'boss' ||
+        v.role === 'vigilante_target';
+
+      // Distance-based GPU visibility culling & AI LOD throttling for far-away traffic/parked cars!
+      if (!isImportant && dSq > vehCullSq) {
+        if (v.rig.root.visible) v.rig.root.visible = false;
+        if (v.role === 'traffic' && (vi + this.frameCounter) % 3 === 0) {
+          v.updateTrafficAI(dt * 3, this.world, this.particles, this.vehicles, this.player.x, this.player.z);
+        }
+        continue;
+      }
+      if (!v.rig.root.visible) v.rig.root.visible = true;
       v.setNightFactor(effectiveNight);
-      if (v === this.player.vehicle) continue;
 
       // Freeze traffic/police vehicle AI while player is actively yanking open its door!
       if (this.carjackState && this.carjackState.vehicle === v) {
@@ -3943,8 +4132,23 @@ export class Game {
       lethalAllowed: this.policeLethalAuthorized || this.wantedLevel >= 2,
     };
 
+    const actorCullSq = this.actorCullDist * this.actorCullDist;
+    const actorLodSq = (this.actorCullDist * 0.62) * (this.actorCullDist * 0.62);
+
     for (let i = this.actors.length - 1; i >= 0; i--) {
       const a = this.actors[i];
+      if (a.role === 'civilian' && a.alive) {
+        const dSq = (a.x - this.player.x) * (a.x - this.player.x) + (a.z - this.player.z) * (a.z - this.player.z);
+        if (dSq > actorCullSq) {
+          if (a.rig.root.visible) a.rig.root.visible = false;
+          continue;
+        }
+        if (!a.rig.root.visible) a.rig.root.visible = true;
+        // Distant civilians update animation & pathing at half rate for extra FPS!
+        if (dSq > actorLodSq && (i + this.frameCounter) % 2 !== 0) {
+          continue;
+        }
+      }
       a.update(
         dt,
         this.world,
@@ -4544,6 +4748,9 @@ export class Game {
           }
         }
       }
+    } else if (this.mpRaceActive) {
+      const cp = this.mpRaceCheckpoints[this.mpRaceIdx];
+      if (cp) this.beacons[0].setPosition(cp.x, cp.z, 0x05d9e8, 6.2);
     } else if (this.taxiJob) {
       this.beacons[0].setPosition(this.taxiJob.destX, this.taxiJob.destZ, 0xfacc15, 6.0);
     } else if (this.streetRaceActive) {
@@ -4666,7 +4873,7 @@ export class Game {
     this.camera.lookAt(this.camLook);
   }
 
-  private updateHudAndMinimap(): void {
+  private updateHudAndMinimap(dt = 0.016): void {
     const insideRoom = this.interiors.isInside();
     const activeBld = this.interiors.activeBuilding;
     const mapX = insideRoom ? this.interiors.returnPos.x : this.player.x;
@@ -4728,6 +4935,9 @@ export class Game {
       sideActivityText = this.activeSideMission.objectiveText;
       sideActivitySub = this.activeSideMission.subText;
       sideTimer = this.activeSideMission.timer;
+    } else if (this.mpRaceActive) {
+      sideActivityText = `🏁 Онлайн-гонка: ${this.mpRaceName} (${this.mpRaceIdx} / ${this.mpRaceCheckpoints.length})`;
+      sideActivitySub = `Время: ${this.mpRaceElapsed.toFixed(1)}с • Приз победителю: +$3,000!`;
     } else if (this.taxiJob) {
       sideActivityText = `🚕 Такси Санта-Вера → «${this.taxiJob.destName}»`;
       sideActivitySub = `Тариф: $${this.taxiJob.fare} + чаевые за скорость • Серия: ${this.taxiJob.streak}`;
@@ -4808,6 +5018,12 @@ export class Game {
       showCrosshair: !pv && !insideRoom && !this.sittingBench && this.player.weapon !== 'fists',
     });
 
+    // Throttle 2D Canvas minimap rendering to 25 Hz (saves ~60% 2D canvas draw time with silky-smooth radar!)
+    if (!this.settings.showMinimap) return;
+    this.minimapAccum += dt;
+    if (this.minimapAccum < 0.04) return;
+    this.minimapAccum = 0;
+
     const blips: MinimapBlip[] = [];
     let primaryTarget: { x: number; z: number; color: string } | null = null;
 
@@ -4880,6 +5096,12 @@ export class Game {
           }
         }
       }
+    } else if (this.mpRaceActive) {
+      const cp = this.mpRaceCheckpoints[this.mpRaceIdx];
+      if (cp) {
+        blips.push({ x: cp.x, z: cp.z, color: '#05d9e8', size: 6.2, shape: 'diamond', pulse: true });
+        primaryTarget = { x: cp.x, z: cp.z, color: '#05d9e8' };
+      }
     } else if (this.taxiJob) {
       blips.push({ x: this.taxiJob.destX, z: this.taxiJob.destZ, color: '#facc15', size: 6, shape: 'diamond', pulse: true });
       primaryTarget = { x: this.taxiJob.destX, z: this.taxiJob.destZ, color: '#facc15' };
@@ -4919,6 +5141,20 @@ export class Game {
       if (this.collectedBriefcases.has(bc.id)) continue;
       if (Math.hypot(bc.x - mapX, bc.z - mapZ) < 220) {
         blips.push({ x: bc.x, z: bc.z, color: '#fbbf24', size: 3.3, shape: 'diamond', pulse: true });
+      }
+    }
+
+    // Online Multiplayer players on radar!
+    if (this.mp.isConnected()) {
+      for (const rp of this.mp.getRemotePlayersList()) {
+        blips.push({
+          x: rp.x,
+          z: rp.z,
+          color: rp.isHost ? '#fbbf24' : '#05d9e8',
+          size: 5.4,
+          shape: 'star',
+          pulse: true,
+        });
       }
     }
 
@@ -5003,6 +5239,22 @@ export class Game {
     }
   }
 
+  private getBaseTargetDpr(): number {
+    const q = this.settings.graphicsQuality;
+    const maxDpr = window.devicePixelRatio || 1;
+    if (q === 'ultra_fps') return Math.min(maxDpr, 0.72);
+    if (q === 'low') return Math.min(maxDpr, 0.85);
+    if (q === 'medium') return Math.min(maxDpr, 1.2);
+    return Math.min(maxDpr, 1.6);
+  }
+
+  private applyEffectivePixelRatio(): void {
+    const scale = this.settings.autoFps ? this.dynamicDprScale : 1.0;
+    const dpr = Math.max(0.55, this.getBaseTargetDpr() * scale);
+    this.renderer.setPixelRatio(dpr);
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+  }
+
   private applySettings(rerenderUi = false): void {
     // 1. Audio mixer buses
     this.audio.applyAudioSettings({
@@ -5013,20 +5265,23 @@ export class Game {
       muted: this.settings.muted,
     });
 
-    // 2. Renderer quality & shadows & draw distance
+    // 2. Renderer quality, shadows, entity culling distances, particle budget & draw distance
     const q = this.settings.graphicsQuality;
-    const maxDpr = window.devicePixelRatio || 1;
-    const dpr = q === 'low' ? Math.min(maxDpr, 0.85) : q === 'medium' ? Math.min(maxDpr, 1.3) : Math.min(maxDpr, 2);
-    this.renderer.setPixelRatio(dpr);
-    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    if (!this.settings.autoFps) this.dynamicDprScale = 1.0;
+    this.applyEffectivePixelRatio();
 
-    const shadowsOn = q !== 'low';
+    const shadowsOn = q === 'medium' || q === 'high';
     if (this.renderer.shadowMap.enabled !== shadowsOn) {
       this.renderer.shadowMap.enabled = shadowsOn;
       this.renderer.shadowMap.needsUpdate = true;
     }
+    this.world.setGraphicsProfile(q);
 
-    this.camera.far = q === 'low' ? 880 : q === 'medium' ? 1250 : 1650;
+    this.actorCullDist = q === 'ultra_fps' ? 75 : q === 'low' ? 94 : q === 'medium' ? 115 : 135;
+    this.vehCullDist = q === 'ultra_fps' ? 130 : q === 'low' ? 155 : q === 'medium' ? 185 : 220;
+    this.particles.setMaxParticles(q === 'ultra_fps' ? 65 : q === 'low' ? 95 : q === 'medium' ? 140 : 180);
+
+    this.camera.far = q === 'ultra_fps' ? 660 : q === 'low' ? 880 : q === 'medium' ? 1180 : 1480;
     this.camera.fov = this.settings.fov;
     this.camera.updateProjectionMatrix();
 
@@ -5056,6 +5311,161 @@ export class Game {
     this.audio.playUiClick();
     this.hud.closeSettings();
     this.settingsPausedPlay = false;
+  }
+
+  // ==========================================
+  // MULTIPLAYER CONTROLLER & SYNCHRONIZED ROOM RACE
+  // ==========================================
+
+  private openMultiplayerPanel(): void {
+    this.audio.unlock();
+    this.audio.playUiClick();
+    if (this.mode === 'playing') {
+      this.keys.clear();
+      this.mouseDown = false;
+      this.exitPointerLock();
+    }
+    this.hud.openMultiplayer(this.mp.getHudSnapshot());
+  }
+
+  private closeMultiplayerPanel(): void {
+    this.audio.playUiClick();
+    this.hud.closeMultiplayer();
+  }
+
+  private buildLocalNetSnapshot(): LocalPlayerNetSnapshot {
+    const pv = this.player.vehicle;
+    const inside = this.interiors.isInside();
+    const rx = inside ? this.interiors.returnPos.x : this.player.x;
+    const rz = inside ? this.interiors.returnPos.z : this.player.z;
+    const onFootMoving =
+      this.keys.has('KeyW') || this.keys.has('KeyS') || this.keys.has('KeyA') || this.keys.has('KeyD');
+    const onFootSpeed = onFootMoving ? (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? 8.8 : 5.4) : 0;
+    return {
+      protagonist: this.player.protagonist,
+      outfit: this.player.activeOutfit,
+      x: Number(rx.toFixed(2)),
+      y: Number((inside ? 0 : this.player.y).toFixed(2)),
+      z: Number(rz.toFixed(2)),
+      yaw: Number((pv ? pv.yaw : this.player.yaw).toFixed(3)),
+      speed: Number((pv ? pv.speed : onFootSpeed).toFixed(2)),
+      hp: Math.round(this.player.hp),
+      maxHp: this.player.maxHp,
+      weapon: this.player.weapon,
+      aiming: this.mouseDown && !pv && this.player.weapon !== 'fists',
+      inVehicle: !!pv,
+      vehicleType: pv?.type,
+      vehicleColor: pv?.colorHex,
+      vehicleIsTaxi: pv?.isTaxi,
+      vehicleNitro: pv?.isNitroActive,
+      district: getDistrictAt(rx, rz).name,
+    };
+  }
+
+  private connectMultiplayer(opts: {
+    mode: MpTransportMode;
+    roomCode: string;
+    playerName: string;
+    customUrl?: string;
+  }): void {
+    this.audio.unlock();
+    this.audio.playUiClick();
+    // If launched from the Main Menu, drop straight into Free Roam Santa Vera so player is immediately in-world!
+    if (this.mode === 'menu') {
+      this.startFreeRoam();
+    }
+    this.mp.connect(opts, this.buildLocalNetSnapshot());
+    this.hud.closeMultiplayer();
+  }
+
+  private teleportToRemotePlayer(playerId: string): void {
+    const pos = this.mp.getRemotePlayerPosition(playerId);
+    if (!pos) {
+      this.hud.showToast('Игрок не найден в комнате', '#f59e0b');
+      return;
+    }
+    this.forceExitInteriorImmediate();
+    this.sittingBench = null;
+    const tx = pos.x + 3.5;
+    const tz = pos.z + 3.5;
+    if (this.player.vehicle) {
+      this.player.vehicle.x = tx;
+      this.player.vehicle.z = tz;
+      this.player.vehicle.y = Math.max(0, pos.y);
+      this.player.vehicle.speed = 0;
+    } else {
+      this.player.x = tx;
+      this.player.z = tz;
+      this.player.y = Math.max(0, pos.y);
+    }
+    this.audio.playCheckpoint();
+    this.hud.showToast(`📍 Вы телепортировались к игроку ${pos.name}!`, '#38bdf8');
+  }
+
+  private launchMultiplayerRoomRace(): void {
+    if (!this.mp.isConnected()) return;
+    const checkpoints = [
+      { x: 105, z: -35 },
+      { x: 214, z: -140 },
+      { x: 356, z: -140 },
+      { x: 515, z: -215 },
+      { x: 468, z: -140 },
+      { x: 214, z: 35 },
+      { x: 0, z: 0 },
+    ];
+    this.mp.startRoomRace('Гран-при Санта-Вера (Онлайн)', checkpoints);
+  }
+
+  private acceptMultiplayerRace(
+    starterName: string,
+    routeName: string,
+    checkpoints: { x: number; z: number }[]
+  ): void {
+    if (checkpoints.length === 0) return;
+    this.forceExitInteriorImmediate();
+    this.sittingBench = null;
+    this.missions.abortMission(this.createMissionHost());
+    this.stopSideActivities();
+
+    this.mpRaceActive = true;
+    this.mpRaceName = routeName;
+    this.mpRaceCheckpoints = checkpoints;
+    this.mpRaceIdx = 0;
+    this.mpRaceElapsed = 0;
+
+    if (!this.player.vehicle || this.player.vehicle.spec.isAquatic) {
+      const car = this.spawnVehicle(
+        'sports',
+        this.player.x + 2,
+        this.player.z + 2,
+        this.player.yaw,
+        'parked',
+        0x05d9e8
+      );
+      this.player.enterVehicle(car);
+      this.camYaw = car.yaw;
+    }
+    this.audio.playCheckpoint();
+    this.hud.showToast(`🏁 ${starterName} начал онлайн-гонку «${routeName}»! Мчись к голубому маяку!`, '#05d9e8');
+  }
+
+  private updateMpRace(dt: number): void {
+    if (!this.mpRaceActive) return;
+    this.mpRaceElapsed += dt;
+    const cp = this.mpRaceCheckpoints[this.mpRaceIdx];
+    if (cp && Math.hypot(this.player.x - cp.x, this.player.z - cp.z) < 13.5) {
+      this.audio.playCheckpoint();
+      this.mpRaceIdx++;
+      if (this.mpRaceIdx >= this.mpRaceCheckpoints.length) {
+        const finalSec = this.mpRaceElapsed;
+        this.mpRaceActive = false;
+        this.cash += 3000;
+        this.audio.playMissionComplete();
+        this.mp.sendRaceFinish(finalSec);
+        this.hud.showToast(`🏆 ФИНИШ ОНЛАЙН-ГОНКИ за ${finalSec.toFixed(1)}с! Приз +$3,000!`, '#fbbf24');
+        this.saveProgress();
+      }
+    }
   }
 
   private resetSettings(): void {

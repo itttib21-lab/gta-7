@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { VEHICLE_SPECS } from './constants';
+import { mergeGroupMeshesByMaterial } from './optimizer';
 import { VehicleType, WeaponId } from './types';
 
 export type CharacterAppearance =
@@ -95,15 +96,19 @@ const CIV_SHIRTS = [0xec4899, 0x06b6d4, 0xf59e0b, 0x10b981, 0x6366f1, 0xf43f5e, 
 const CIV_PANTS = [0x1e293b, 0x334155, 0x3f3f46, 0x1e3a5f, 0x44403c];
 const SKIN_TONES = [0xf2c9a0, 0xe0ac7e, 0xc68652, 0xf6d5b8];
 
+const SHARED_WEAPON_MATS = {
+  darkMetal: new THREE.MeshStandardMaterial({ color: 0x1b212a, roughness: 0.3, metalness: 0.82 }),
+  gunSteel: new THREE.MeshStandardMaterial({ color: 0x3b4656, roughness: 0.28, metalness: 0.88 }),
+  polymerMat: new THREE.MeshStandardMaterial({ color: 0x14171d, roughness: 0.68, metalness: 0.2 }),
+  woodMat: new THREE.MeshStandardMaterial({ color: 0x7c4521, roughness: 0.62, metalness: 0.08 }),
+  brassMat: new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.25, metalness: 0.9 }),
+  grenadeMat: new THREE.MeshStandardMaterial({ color: 0x365938, roughness: 0.52, metalness: 0.35 }),
+  sightCyan: new THREE.MeshBasicMaterial({ color: 0x38bdf8 }),
+  sightRed: new THREE.MeshBasicMaterial({ color: 0xff3b5c }),
+};
+
 function makeWeaponMeshes(): Partial<Record<WeaponId, THREE.Group>> {
-  const darkMetal = new THREE.MeshStandardMaterial({ color: 0x1b212a, roughness: 0.3, metalness: 0.82 });
-  const gunSteel = new THREE.MeshStandardMaterial({ color: 0x3b4656, roughness: 0.28, metalness: 0.88 });
-  const polymerMat = new THREE.MeshStandardMaterial({ color: 0x14171d, roughness: 0.68, metalness: 0.2 });
-  const woodMat = new THREE.MeshStandardMaterial({ color: 0x7c4521, roughness: 0.62, metalness: 0.08 });
-  const brassMat = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.25, metalness: 0.9 });
-  const grenadeMat = new THREE.MeshStandardMaterial({ color: 0x365938, roughness: 0.52, metalness: 0.35 });
-  const sightCyan = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
-  const sightRed = new THREE.MeshBasicMaterial({ color: 0xff3b5c });
+  const { darkMetal, gunSteel, polymerMat, woodMat, brassMat, grenadeMat, sightCyan, sightRed } = SHARED_WEAPON_MATS;
 
   // === 1. ПИСТОЛЕТ «СОКОЛ-9» (Tactical 9mm Semiautomatic) ===
   const pistol = new THREE.Group();
@@ -1094,6 +1099,29 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
     pantsMat.color.setHex(defaultPants);
   };
 
+  // Optimize articulated character draw calls (~55 meshes -> ~13 meshes) while keeping ALL joints & outfit materials live!
+  if (appearance === 'civilian') {
+    root.traverse((o) => {
+      if (o instanceof THREE.Mesh) o.castShadow = false;
+    });
+  }
+  const charDynMats = new Set<THREE.Material>([torsoMat, accentMat, pantsMat]);
+  const bodySkip = new Set<THREE.Object3D>([head, leftArm, rightArm, leftLeg, rightLeg]);
+  mergeGroupMeshesByMaterial(body, bodySkip, charDynMats);
+  mergeGroupMeshesByMaterial(head, undefined, charDynMats);
+  mergeGroupMeshesByMaterial(leftArm, undefined, charDynMats);
+  mergeGroupMeshesByMaterial(rightArm, new Set<THREE.Object3D>([weaponMount]), charDynMats);
+  mergeGroupMeshesByMaterial(leftLeg, undefined, charDynMats);
+  mergeGroupMeshesByMaterial(rightLeg, undefined, charDynMats);
+  for (const wMesh of Object.values(weaponMeshes)) {
+    if (wMesh) {
+      const wasVis = wMesh.visible;
+      wMesh.visible = true;
+      mergeGroupMeshesByMaterial(wMesh);
+      wMesh.visible = wasVis;
+    }
+  }
+
   return {
     root,
     body,
@@ -1476,6 +1504,18 @@ export function createVehicleMesh(type: VehicleType, colorHex?: number, isTaxi =
 
     driverDoorPivot.add(doorPanel, doorGlass, doorHandle);
     bodyGroup.add(driverDoorPivot);
+  }
+
+  // Optimize vehicle draw calls (~38 meshes -> ~9 meshes) while keeping doors, wheels, headlights, sirens & paint live!
+  const vehDynMats = new Set<THREE.Material>([...paintMaterials, ...headlights, ...brakeLights]);
+  const vehSkip = new Set<THREE.Object3D>();
+  if (driverDoorPivot) vehSkip.add(driverDoorPivot);
+  if (redLightMesh) vehSkip.add(redLightMesh);
+  if (blueLightMesh) vehSkip.add(blueLightMesh);
+  if (underglow) vehSkip.add(underglow);
+  mergeGroupMeshesByMaterial(bodyGroup, vehSkip, vehDynMats);
+  for (const wh of wheels) {
+    mergeGroupMeshesByMaterial(wh, undefined, vehDynMats);
   }
 
   return {
