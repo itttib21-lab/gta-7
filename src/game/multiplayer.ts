@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OUTFIT_STYLES } from './constants';
 import { MqttWsClient } from './mqtt-ws';
+import { P2PRtcMesh, RtcSignalPayload } from './p2p-rtc';
 import { CharacterRig, createCharacterMesh, createVehicleMesh, VehicleRig } from './models';
 import {
   MpChatMessage,
@@ -20,8 +21,12 @@ export interface LocalPlayerNetSnapshot {
   x: number;
   y: number;
   z: number;
+  vx: number;
+  vz: number;
   yaw: number;
   speed: number;
+  steer: number;
+  braking: boolean;
   hp: number;
   maxHp: number;
   weapon: WeaponId;
@@ -60,17 +65,26 @@ interface RemotePlayerEntity {
   maxHp: number;
   district: string;
 
-  // Target & interpolated transform
+  // Rendered transform
   x: number;
   y: number;
   z: number;
   yaw: number;
   speed: number;
+  steer: number;
+
+  // Authoritative latest snapshot + velocity for Dead Reckoning extrapolation
   tx: number;
   ty: number;
   tz: number;
+  tvx: number;
+  tvz: number;
   tyaw: number;
   tspeed: number;
+  tsteer: number;
+  braking: boolean;
+  lastSeq: number;
+  lastPacketMs: number;
 
   // Vehicle sync
   inVehicle: boolean;
@@ -111,6 +125,7 @@ export class MultiplayerManager {
   private ws: WebSocket | null = null;
   private bc: BroadcastChannel | null = null;
   private mqtt: MqttWsClient | null = null;
+  private rtc: P2PRtcMesh | null = null;
   private cloudTopic = '';
   private selfJoinedAt = 0;
   private peerJoinedAt = new Map<string, number>();
@@ -129,7 +144,15 @@ export class MultiplayerManager {
   private pingMs = 0;
   private statusText = 'Не подключено';
 
+  private outSeq = 1;
   private sendAccum = 0;
+  private cloudFallbackAccum = 0;
+  private metaSyncAccum = 0;
+  private lastMetaKey = '';
+  private lastSentX = 99999;
+  private lastSentZ = 99999;
+  private lastSentYaw = 99999;
+  private idleHeartbeatAccum = 0;
   private pingAccum = 0;
   private worldSyncAccum = 0;
   private localTabHeartbeatAccum = 0;
@@ -205,6 +228,14 @@ export class MultiplayerManager {
   }
 
   public getHudSnapshot(): MpHudSnapshot {
+    const p2pCount = this.rtc ? this.rtc.getDirectPeerCount() : 0;
+    const directPing = this.rtc ? this.rtc.getAverageDirectPing() : null;
+    const effectivePing = directPing !== null ? directPing : this.pingMs;
+
+    let transportLabel = '🌐 Сервер';
+    if (this.mode === 'local_tabs') transportLabel = '🖥 Вкладки';
+    else if (this.mode === 'quick_cloud') transportLabel = p2pCount > 0 ? '⚡ P2P' : '☁️ Облако';
+
     return {
       connected: this.connected,
       connecting: this.connecting,
@@ -214,7 +245,9 @@ export class MultiplayerManager {
       selfId: this.selfId,
       isHost: this.isHost,
       pvpEnabled: this.pvpEnabled,
-      pingMs: this.pingMs,
+      pingMs: effectivePing,
+      p2pDirectCount: p2pCount,
+      transportLabel,
       players: this.getRemotePlayersList(),
       statusText: this.statusText,
       customUrl: this.customUrl,
@@ -349,13 +382,52 @@ export class MultiplayerManager {
     this.selfColor = palette[Math.floor(Math.random() * palette.length)];
     this.selfJoinedAt = Date.now();
     this.peerJoinedAt.clear();
+    this.lastMetaKey = '';
+    this.outSeq = 1;
     this.cloudTopic = `vera-noir-gta7/v1/r/${this.roomCode}`;
     this.connecting = true;
     this.connected = false;
     this.isHost = true;
     this.pingMs = 0;
-    this.statusText = `Подключение к облаку • ${this.roomCode}...`;
+    this.statusText = `Поиск самого быстрого сервера • ${this.roomCode}...`;
     this.cb.onStateChange();
+
+    // Direct Computer-to-Computer WebRTC UDP Mesh!
+    // Automatically upgrades every cloud peer to 30 Hz direct UDP (1-35ms real ping!)
+    const rtc = new P2PRtcMesh(this.selfId, {
+      sendSignal: (targetId, signal) => {
+        if (!this.mqtt || !this.connected || !this.cloudTopic) return;
+        this.mqtt.publish(
+          this.cloudTopic,
+          JSON.stringify({
+            type: 'rtc_sig',
+            senderId: this.selfId,
+            targetId,
+            signal,
+          })
+        );
+      },
+      onPeerMessage: (peerId, payload) => {
+        let msg: Record<string, unknown>;
+        try {
+          msg = JSON.parse(payload);
+        } catch {
+          return;
+        }
+        if (!msg) return;
+        if (msg.t === 'p') {
+          this.applyCompactKinematics(peerId, msg);
+          return;
+        }
+        if (!msg.senderId) msg.senderId = peerId;
+        this.handleLocalTabMessage(msg);
+      },
+      onStatusChange: () => {
+        if (this.rtc !== rtc) return;
+        this.cb.onStateChange();
+      },
+    });
+    this.rtc = rtc;
 
     const client = new MqttWsClient({
       clientId: `vn_${this.selfId}`,
@@ -364,25 +436,29 @@ export class MultiplayerManager {
         this.statusText = st;
         this.cb.onStateChange();
       },
-      onConnect: () => {
+      onConnect: (_brokerUrl, connectMs) => {
         if (this.mqtt !== client) return;
         this.connected = true;
         this.connecting = false;
-        this.statusText = `⚡ Облако • Комната ${this.roomCode}`;
+        this.pingMs = Math.max(5, Math.round(connectMs * 0.5));
+        this.statusText = `⚡ Облако + P2P • Комната ${this.roomCode}`;
         client.subscribe(this.cloudTopic);
 
         // Announce presence & measure real RTT ping
-        this.sendRaw({
+        this.sendReliableBroadcast({
           type: 'tab_hello',
           name: this.playerName,
           color: this.selfColor,
           joinedAt: this.selfJoinedAt,
           state: this.lastLocalState || initialState,
         });
-        this.sendRaw({ type: 'cloud_ping', ts: performance.now() });
+        this.mqtt.publish(
+          this.cloudTopic,
+          JSON.stringify({ type: 'cloud_ping', senderId: this.selfId, ts: performance.now() })
+        );
 
         this.pushSystemChat(
-          `⚡ Вы в облачной комнате «${this.roomCode}»! Скажите другу код ${this.roomCode} — сервер не нужен!`
+          `⚡ Комната «${this.roomCode}» готова! При подключении друга автоматически включится прямой P2P UDP-канал с минимальным пингом.`
         );
         this.cb.onToast(`⚡ Быстрый онлайн: комната «${this.roomCode}» активна!`, '#05d9e8');
         this.cb.onStateChange();
@@ -396,18 +472,46 @@ export class MultiplayerManager {
           return;
         }
         if (!msg) return;
-        if (msg.type === 'cloud_ping' && msg.senderId === this.selfId) {
-          this.pingMs = Math.max(1, Math.round(performance.now() - Number(msg.ts || 0)));
-          this.cb.onStateChange();
+
+        // Compact kinematic packet via cloud fallback
+        if (msg.t === 'p') {
+          const sid = String(msg.s || '');
+          if (!sid || sid === this.selfId) return;
+          this.rtc?.ensurePeer(sid);
+          this.applyCompactKinematics(sid, msg);
           return;
         }
+
+        if (msg.type === 'cloud_ping' && msg.senderId === this.selfId) {
+          const rtt = Math.max(1, Math.round(performance.now() - Number(msg.ts || 0)));
+          // Smooth EMA filter prevents one random broker hiccup from spiking UI ping
+          this.pingMs = this.pingMs > 0 ? Math.round(this.pingMs * 0.65 + rtt * 0.35) : rtt;
+          if (!this.rtc || this.rtc.getDirectPeerCount() === 0) {
+            this.cb.onStateChange();
+          }
+          return;
+        }
+
         if (msg.senderId === this.selfId) return;
+
+        // WebRTC SDP/ICE signaling packet targeted at us
+        if (msg.type === 'rtc_sig') {
+          if (msg.targetId === this.selfId && msg.signal) {
+            this.rtc?.handleSignal(String(msg.senderId || ''), msg.signal as RtcSignalPayload);
+          }
+          return;
+        }
+
         this.handleLocalTabMessage(msg);
       },
       onDisconnect: (reason) => {
         if (this.mqtt !== client) return;
         const wasConnected = this.connected;
         this.mqtt = null;
+        if (this.rtc) {
+          this.rtc.dispose();
+          this.rtc = null;
+        }
         this.connected = false;
         this.connecting = false;
         this.isHost = false;
@@ -493,6 +597,15 @@ export class MultiplayerManager {
         // ignore
       }
     }
+    if (this.rtc) {
+      const r = this.rtc;
+      this.rtc = null;
+      try {
+        r.dispose();
+      } catch {
+        // ignore
+      }
+    }
     if (this.mqtt) {
       const m = this.mqtt;
       this.mqtt = null;
@@ -518,6 +631,7 @@ export class MultiplayerManager {
       this.bc = null;
     }
     this.peerJoinedAt.clear();
+    this.lastMetaKey = '';
     const was = this.connected;
     this.connected = false;
     this.connecting = false;
@@ -534,22 +648,71 @@ export class MultiplayerManager {
     return this.bc !== null || this.mqtt !== null;
   }
 
-  private sendRaw(payload: Record<string, unknown>): void {
+  /** Reliable broadcast: prefers direct WebRTC reliable channel for all covered peers, falls back to cloud/WS/BC */
+  private sendReliableBroadcast(payload: Record<string, unknown>): void {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(payload));
-    } else if (this.mqtt && this.connected && this.cloudTopic) {
-      this.mqtt.publish(
-        this.cloudTopic,
-        JSON.stringify({
-          ...payload,
-          senderId: this.selfId,
-          senderName: this.playerName,
-          senderColor: this.selfColor,
-        })
-      );
-    } else if (this.bc && this.connected) {
-      this.bc.postMessage({ ...payload, senderId: this.selfId, senderName: this.playerName, senderColor: this.selfColor });
+      return;
     }
+    const wrapped = {
+      ...payload,
+      senderId: this.selfId,
+      senderName: this.playerName,
+      senderColor: this.selfColor,
+    };
+    if (this.bc && this.connected) {
+      this.bc.postMessage(wrapped);
+      return;
+    }
+    if (this.mqtt && this.connected && this.cloudTopic) {
+      const serialized = JSON.stringify(wrapped);
+      const peerIds = Array.from(this.remotes.keys());
+      const allDirect =
+        payload.type !== 'tab_hello' &&
+        payload.type !== 'tab_ack' &&
+        this.rtc !== null &&
+        this.rtc.sendReliable(serialized, peerIds);
+      if (!allDirect) {
+        this.mqtt.publish(this.cloudTopic, serialized, false);
+      }
+    }
+  }
+
+  private sendRaw(payload: Record<string, unknown>): void {
+    this.sendReliableBroadcast(payload);
+  }
+
+  /** Compact ~55-byte kinematic array: [seq, x, y, z, yaw, vx, vz, speed, steer, flags] */
+  private buildCompactKinematics(st: LocalPlayerNetSnapshot): string {
+    const seq = this.outSeq++;
+    const flags =
+      (st.inVehicle ? 1 : 0) |
+      (st.aiming ? 2 : 0) |
+      (st.braking ? 4 : 0) |
+      (st.vehicleNitro ? 8 : 0);
+    return JSON.stringify({
+      t: 'p',
+      s: this.selfId,
+      q: seq,
+      d: [
+        Math.round(st.x * 50) / 50,
+        Math.round(st.y * 50) / 50,
+        Math.round(st.z * 50) / 50,
+        Math.round(st.yaw * 1000) / 1000,
+        Math.round(st.vx * 20) / 20,
+        Math.round(st.vz * 20) / 20,
+        Math.round(st.speed * 20) / 20,
+        Math.round(st.steer * 100) / 100,
+        flags,
+      ],
+    });
+  }
+
+  private sendSlowMetaIfNeeded(st: LocalPlayerNetSnapshot, force = false): void {
+    const key = `${st.protagonist}|${st.outfit}|${st.weapon}|${st.hp}|${st.inVehicle ? 1 : 0}|${st.vehicleType ?? ''}|${st.vehicleColor ?? 0}|${st.vehicleIsTaxi ? 1 : 0}|${st.district}`;
+    if (!force && key === this.lastMetaKey) return;
+    this.lastMetaKey = key;
+    this.sendReliableBroadcast({ type: 'state', state: st });
   }
 
   public sendChat(text: string): void {
@@ -671,31 +834,88 @@ export class MultiplayerManager {
     this.lastLocalState = localState;
 
     if (this.connected) {
-      // 20 Hz state snapshots on local/WS server, 14 Hz on public cloud relay (ultra-light bandwidth + silky 60 FPS interp!)
-      const sendInterval = this.mqtt ? 0.072 : 0.05;
-      this.sendAccum += dt;
-      if (this.sendAccum >= sendInterval) {
-        this.sendAccum = 0;
-        this.sendRaw({ type: 'state', state: localState });
-      }
+      const moved =
+        Math.abs(localState.x - this.lastSentX) > 0.025 ||
+        Math.abs(localState.z - this.lastSentZ) > 0.025 ||
+        Math.abs(localState.yaw - this.lastSentYaw) > 0.012 ||
+        Math.abs(localState.speed) > 0.08;
 
-      // Ping measurement every 4s over WebSocket or Cloud MQTT echo
-      if ((this.ws && this.ws.readyState === WebSocket.OPEN) || this.mqtt) {
-        this.pingAccum += dt;
-        if (this.pingAccum >= 4.0) {
-          this.pingAccum = 0;
-          if (this.mqtt) {
-            this.sendRaw({ type: 'cloud_ping', ts: performance.now() });
-          } else {
+      if (this.mqtt) {
+        // Hybrid Quick Cloud + Direct WebRTC UDP Mesh!
+        const peerIds = Array.from(this.remotes.keys());
+        const hasPeers = peerIds.length > 0;
+        const p2pDirectCount = this.rtc ? this.rtc.getDirectPeerCount() : 0;
+
+        // 1. Metadata sync ONLY when outfit/weapon/vehicle/hp changes or every 2.8s keepalive
+        this.metaSyncAccum += dt;
+        const forceMeta = this.metaSyncAccum >= 2.8;
+        if (forceMeta) this.metaSyncAccum = 0;
+        this.sendSlowMetaIfNeeded(localState, forceMeta);
+
+        // 2. Fast compact ~55-byte kinematic updates:
+        //    - 30 Hz directly over UDP WebRTC to P2P peers!
+        //    - 10 Hz over cloud relay ONLY if some peer isn't on direct P2P yet (and throttled when idle!)
+        this.sendAccum += dt;
+        this.cloudFallbackAccum += dt;
+        this.idleHeartbeatAccum += dt;
+
+        const fastTickDue = moved ? this.sendAccum >= 0.033 : this.idleHeartbeatAccum >= 0.65;
+        if (fastTickDue && hasPeers) {
+          this.sendAccum = 0;
+          if (!moved) this.idleHeartbeatAccum = 0;
+          this.lastSentX = localState.x;
+          this.lastSentZ = localState.z;
+          this.lastSentYaw = localState.yaw;
+
+          const compactPayload = this.buildCompactKinematics(localState);
+          const allDirect = this.rtc !== null && this.rtc.sendFast(compactPayload, peerIds);
+
+          // Only touch cloud broker if not every peer is on direct P2P yet (at max 10 Hz + anti-bufferbloat!)
+          if (!allDirect && this.cloudTopic && (this.cloudFallbackAccum >= 0.095 || !moved)) {
+            this.cloudFallbackAccum = 0;
+            this.mqtt.publish(this.cloudTopic, compactPayload, true);
+          }
+        }
+
+        // Cloud ping ONLY when not on direct P2P (direct P2P pings directly over UDP every 2s!)
+        if (p2pDirectCount === 0 && this.cloudTopic) {
+          this.pingAccum += dt;
+          if (this.pingAccum >= 4.5) {
+            this.pingAccum = 0;
+            this.mqtt.publish(
+              this.cloudTopic,
+              JSON.stringify({ type: 'cloud_ping', senderId: this.selfId, ts: performance.now() }),
+              true
+            );
+          }
+        }
+      } else {
+        // Dedicated WebSocket server / Local BroadcastChannel: 25 Hz crisp sync!
+        this.sendAccum += dt;
+        this.idleHeartbeatAccum += dt;
+        const wsDue = moved ? this.sendAccum >= 0.04 : this.idleHeartbeatAccum >= 0.5;
+        if (wsDue) {
+          this.sendAccum = 0;
+          if (!moved) this.idleHeartbeatAccum = 0;
+          this.lastSentX = localState.x;
+          this.lastSentZ = localState.z;
+          this.lastSentYaw = localState.yaw;
+          this.sendRaw({ type: 'state', state: localState });
+        }
+
+        if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+          this.pingAccum += dt;
+          if (this.pingAccum >= 3.0) {
+            this.pingAccum = 0;
             this.sendRaw({ type: 'ping', ts: performance.now() });
           }
         }
       }
 
-      // Host syncs world clock & weather every 3.5s
+      // Host syncs world clock & weather every 4s
       if (this.isHost) {
         this.worldSyncAccum += dt;
-        if (this.worldSyncAccum >= 3.5) {
+        if (this.worldSyncAccum >= 4.0) {
           this.worldSyncAccum = 0;
           this.sendRaw({ type: 'world_sync', timeOfDay, weather });
         }
@@ -709,8 +929,9 @@ export class MultiplayerManager {
           const now = Date.now();
           let removedAny = false;
           for (const [id, r] of this.remotes.entries()) {
-            if (now - r.lastSeenAt > 9500) {
+            if (now - r.lastSeenAt > 11000) {
               this.removeRemoteEntity(id);
+              this.rtc?.removePeer(id);
               this.peerJoinedAt.delete(id);
               removedAny = true;
             }
@@ -723,34 +944,53 @@ export class MultiplayerManager {
       }
     }
 
-    // Smooth 60+ FPS interpolation & animation for all visible remote players
-    const posAlpha = 1 - Math.exp(-14 * dt);
-    const rotAlpha = 1 - Math.exp(-16 * dt);
+    // AAA Dead-Reckoning + Velocity-Extrapolated 60/120 FPS Interpolation!
+    const nowPerf = performance.now();
+    const rotAlpha = 1 - Math.exp(-18 * dt);
+    const spdAlpha = 1 - Math.exp(-14 * dt);
 
     for (const r of this.remotes.values()) {
-      const distJump = Math.hypot(r.tx - r.x, r.tz - r.z);
-      if (distJump > 42) {
+      // Project authoritative target forward by velocity (clamped to 280ms so packet drops never overshoot!)
+      const ageSec = Math.min(0.28, Math.max(0, (nowPerf - r.lastPacketMs) / 1000));
+      const predX = r.tx + r.tvx * ageSec;
+      const predZ = r.tz + r.tvz * ageSec;
+
+      const distErr = Math.hypot(predX - r.x, predZ - r.z);
+      if (distErr > 38) {
         // Teleported — snap immediately
-        r.x = r.tx;
+        r.x = predX;
         r.y = r.ty;
-        r.z = r.tz;
+        r.z = predZ;
         r.yaw = r.tyaw;
       } else {
-        r.x += (r.tx - r.x) * posAlpha;
+        // Adaptive convergence: silky smooth when close, brisk catch-up on large latency delta
+        const rate = distErr > 4.5 ? 24 : 17;
+        const posAlpha = 1 - Math.exp(-rate * dt);
+        r.x += (predX - r.x) * posAlpha;
         r.y += (r.ty - r.y) * posAlpha;
-        r.z += (r.tz - r.z) * posAlpha;
+        r.z += (predZ - r.z) * posAlpha;
         r.yaw = lerpAngle(r.yaw, r.tyaw, rotAlpha);
       }
-      r.speed += (r.tspeed - r.speed) * posAlpha;
+
+      const velMag = Math.hypot(r.tvx, r.tvz);
+      const targetAnimSpd = Math.abs(r.tspeed) > 0.15 ? r.tspeed : velMag;
+      r.speed += (targetAnimSpd - r.speed) * spdAlpha;
+      r.steer += (r.tsteer - r.steer) * rotAlpha;
 
       if (r.inVehicle && r.vehicleRig) {
         r.charRig.root.visible = false;
         r.vehicleRig.root.visible = true;
         r.vehicleRig.root.position.set(r.x, r.y, r.z);
         r.vehicleRig.root.rotation.y = r.yaw;
-        r.wheelSpin += r.speed * dt * 2.2;
+        r.wheelSpin += r.speed * dt * 2.3;
         for (const wh of r.vehicleRig.wheels) {
           wh.rotation.x = r.wheelSpin;
+        }
+        for (const fw of r.vehicleRig.frontWheels) {
+          fw.rotation.y = r.steer;
+        }
+        for (const bl of r.vehicleRig.brakeLights) {
+          bl.emissiveIntensity = r.braking ? 2.6 : 0.65;
         }
         r.nametagSprite.position.set(r.x, r.y + 3.05, r.z);
       } else {
@@ -936,8 +1176,9 @@ export class MultiplayerManager {
         state: msg.state,
       });
       this.recomputePeerHost();
+      this.rtc?.ensurePeer(senderId);
       // Reply with our own presence so both players immediately see each other
-      this.sendRaw({
+      this.sendReliableBroadcast({
         type: 'tab_ack',
         name: this.playerName,
         color: this.selfColor,
@@ -962,6 +1203,7 @@ export class MultiplayerManager {
         state: msg.state,
       });
       this.recomputePeerHost();
+      this.rtc?.ensurePeer(senderId);
       if (!existed) {
         this.pushSystemChat(`🟢 ${senderName} уже в комнате!`);
         this.cb.onStateChange();
@@ -970,10 +1212,17 @@ export class MultiplayerManager {
     }
     if (t === 'tab_bye') {
       this.removeRemoteEntity(senderId);
+      this.rtc?.removePeer(senderId);
       this.peerJoinedAt.delete(senderId);
       this.recomputePeerHost();
       this.pushSystemChat(`🔴 ${senderName} вышел из комнаты.`);
       this.cb.onStateChange();
+      return;
+    }
+    if (t === 'world_sync') {
+      if (!this.isHost && typeof msg.timeOfDay === 'number') {
+        this.cb.onWorldSync(msg.timeOfDay, (msg.weather as WeatherType) || 'clear');
+      }
       return;
     }
     if (t === 'state' && msg.state) {
@@ -988,8 +1237,10 @@ export class MultiplayerManager {
           state: msg.state,
         });
         this.recomputePeerHost();
+        this.rtc?.ensurePeer(senderId);
         this.cb.onStateChange();
       } else {
+        this.rtc?.ensurePeer(senderId);
         this.applyRemoteState(senderId, msg.state as LocalPlayerNetSnapshot);
       }
       return;
@@ -1056,6 +1307,38 @@ export class MultiplayerManager {
     }
   }
 
+  /** Applies compact ~55-byte kinematic UDP/cloud frame with sequence-number ordering & velocity! */
+  private applyCompactKinematics(id: string, msg: Record<string, unknown>): void {
+    const r = this.remotes.get(id);
+    if (!r) return;
+    const d = msg.d as number[];
+    if (!Array.isArray(d) || d.length < 9) return;
+
+    const seq = Number(msg.q) || 0;
+    // Reject out-of-order stale UDP packets (allow wraparound or reconnect reset if gap > 2000)
+    if (seq > 0 && seq <= r.lastSeq && r.lastSeq - seq < 2000) {
+      return;
+    }
+    if (seq > 0) r.lastSeq = seq;
+
+    r.lastSeenAt = Date.now();
+    r.lastPacketMs = performance.now();
+    r.tx = d[0];
+    r.ty = d[1];
+    r.tz = d[2];
+    r.tyaw = d[3];
+    r.tvx = d[4];
+    r.tvz = d[5];
+    r.tspeed = d[6];
+    r.tsteer = d[7];
+
+    const flags = d[8] | 0;
+    r.inVehicle = (flags & 1) !== 0;
+    r.aiming = (flags & 2) !== 0;
+    r.braking = (flags & 4) !== 0;
+    r.vehicleNitro = (flags & 8) !== 0;
+  }
+
   private upsertRemoteFromPacket(p: Record<string, unknown>): void {
     const id = String(p.id || '');
     if (!id || id === this.selfId) return;
@@ -1086,11 +1369,18 @@ export class MultiplayerManager {
         z: st?.z ?? 84,
         yaw: st?.yaw ?? 0,
         speed: st?.speed ?? 0,
+        steer: st?.steer ?? 0,
         tx: st?.x ?? -58,
         ty: st?.y ?? 0,
         tz: st?.z ?? 84,
+        tvx: st?.vx ?? 0,
+        tvz: st?.vz ?? 0,
         tyaw: st?.yaw ?? 0,
         tspeed: st?.speed ?? 0,
+        tsteer: st?.steer ?? 0,
+        braking: !!st?.braking,
+        lastSeq: 0,
+        lastPacketMs: performance.now(),
         inVehicle: !!st?.inVehicle,
         vehicleType: st?.vehicleType,
         vehicleColor: st?.vehicleColor,
@@ -1115,12 +1405,23 @@ export class MultiplayerManager {
   private applyRemoteState(id: string, st: LocalPlayerNetSnapshot): void {
     const r = this.remotes.get(id);
     if (!r) return;
+    const nowPerf = performance.now();
+    const dtEst = Math.max(0.025, Math.min(0.4, (nowPerf - r.lastPacketMs) / 1000));
+
+    // Estimate velocity automatically if caller sent a legacy snapshot without vx/vz
+    const hasVel = typeof st.vx === 'number' && typeof st.vz === 'number';
+    r.tvx = hasVel ? st.vx : (st.x - r.tx) / dtEst;
+    r.tvz = hasVel ? st.vz : (st.z - r.tz) / dtEst;
+
     r.lastSeenAt = Date.now();
+    r.lastPacketMs = nowPerf;
     r.tx = st.x;
     r.ty = st.y;
     r.tz = st.z;
     r.tyaw = st.yaw;
     r.tspeed = st.speed;
+    r.tsteer = typeof st.steer === 'number' ? st.steer : 0;
+    r.braking = !!st.braking;
     r.hp = st.hp;
     r.maxHp = st.maxHp || 100;
     r.aiming = !!st.aiming;

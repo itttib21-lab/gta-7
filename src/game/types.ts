@@ -342,6 +342,8 @@ export interface MpHudSnapshot {
   isHost: boolean;
   pvpEnabled: boolean;
   pingMs: number;
+  p2pDirectCount: number;
+  transportLabel: string;
   players: MpRemotePlayerInfo[];
   statusText: string;
   customUrl: string;

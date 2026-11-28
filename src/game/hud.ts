@@ -2242,7 +2242,8 @@ export class HudManager {
     this.mpLastSnapshot = snapshot;
     const total = snapshot.players.length + 1;
     if (snapshot.connected) {
-      this.mpHudBtnEl.textContent = `🟢 ${snapshot.roomCode} (${total}) • ${snapshot.pingMs}ms`;
+      const pingText = snapshot.pingMs > 0 ? `${snapshot.pingMs}ms` : '...';
+      this.mpHudBtnEl.textContent = `${snapshot.transportLabel} ${snapshot.roomCode} (${total}) • ${pingText}`;
       this.mpHudBtnEl.classList.add('connected');
       this.mpChatBoxEl.classList.remove('hidden');
     } else if (snapshot.connecting) {
@@ -2327,8 +2328,8 @@ export class HudManager {
       ? `
         <div class="mp-status-card connected">
           <div>
-            <div class="mp-status-title">🟢 В СЕТИ • Комната: <b>${this.escapeHtml(snap.roomCode)}</b> ${snap.isHost ? '<span class="mp-host-badge">👑 ХОСТ</span>' : ''}</div>
-            <div class="mp-status-sub">Игроков: <b>${snap.players.length + 1} / 16</b> • Пинг: <b>${snap.pingMs} мс</b> • Режим: <b>${snap.pvpEnabled ? '⚔️ PvP' : '🕊 Мирный'}</b></div>
+            <div class="mp-status-title">🟢 В СЕТИ • Комната: <b>${this.escapeHtml(snap.roomCode)}</b> ${snap.isHost ? '<span class="mp-host-badge">👑 ХОСТ</span>' : ''} ${snap.p2pDirectCount > 0 ? '<span class="mp-host-badge" style="background:rgba(74,222,128,.2);border-color:rgba(74,222,128,.6);color:#4ade80">⚡ P2P UDP</span>' : ''}</div>
+            <div class="mp-status-sub">Канал: <b>${this.escapeHtml(snap.transportLabel)}</b> • Игроков: <b>${snap.players.length + 1} / 16</b> • Пинг: <b>${snap.pingMs} мс</b> • Режим: <b>${snap.pvpEnabled ? '⚔️ PvP' : '🕊 Мирный'}</b></div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             ${

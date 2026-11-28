@@ -1,15 +1,14 @@
 /**
  * Lightweight, zero-dependency OASIS MQTT 3.1.1 over WebSocket client
- * for Zero-Server P2P/Cloud room multiplayer in VERA NOIR: Санта-Вера.
+ * with PARALLEL fastest-broker racing & TCP backpressure protection.
  *
- * Works identically from file:// (VERA_NOIR_PLAY.html), GitHub Pages (https://),
- * and local dev servers (http://), behind routers/CGNAT/mobile networks.
+ * Used for Zero-Server room discovery + WebRTC P2P signaling (+ compact fallback).
  */
 
 export const DEFAULT_PUBLIC_MQTT_BROKERS: readonly string[] = [
-  'wss://broker.emqx.io:8084/mqtt',
   'wss://broker.hivemq.com:8884/mqtt',
   'wss://mqtt.eclipseprojects.io/mqtt',
+  'wss://broker.emqx.io:8084/mqtt',
 ];
 
 const encoder = new TextEncoder();
@@ -55,8 +54,8 @@ export function buildConnectPacket(clientId: string, keepAliveSec = 25): Uint8Ar
   const protoName = encodeUtf8String('MQTT');
   const varHeader = new Uint8Array(protoName.length + 4);
   varHeader.set(protoName, 0);
-  varHeader[protoName.length] = 0x04; // Protocol Level 4 = MQTT 3.1.1
-  varHeader[protoName.length + 1] = 0x02; // Connect Flags: Clean Session = 1
+  varHeader[protoName.length] = 0x04; // MQTT 3.1.1
+  varHeader[protoName.length + 1] = 0x02; // Clean Session
   varHeader[protoName.length + 2] = (keepAliveSec >> 8) & 0xff;
   varHeader[protoName.length + 3] = keepAliveSec & 0xff;
 
@@ -67,7 +66,7 @@ export function buildConnectPacket(clientId: string, keepAliveSec = 25): Uint8Ar
 export function buildSubscribePacket(packetId: number, topic: string): Uint8Array {
   const pid = new Uint8Array([(packetId >> 8) & 0xff, packetId & 0xff]);
   const topicBytes = encodeUtf8String(topic);
-  const qos = new Uint8Array([0x00]); // QoS 0
+  const qos = new Uint8Array([0x00]);
   return buildPacket(0x82, [pid, topicBytes, qos]);
 }
 
@@ -90,7 +89,7 @@ export interface MqttWsOptions {
   clientId?: string;
   connectTimeoutMs?: number;
   keepAliveSec?: number;
-  onConnect: (brokerUrl: string) => void;
+  onConnect: (brokerUrl: string, connectMs: number) => void;
   onMessage: (topic: string, payload: string) => void;
   onStatus?: (status: string) => void;
   onDisconnect: (reason: string) => void;
@@ -98,13 +97,13 @@ export interface MqttWsOptions {
 
 export class MqttWsClient {
   private brokers: readonly string[];
-  private brokerIdx = 0;
   private clientId: string;
   private connectTimeoutMs: number;
   private keepAliveSec: number;
   private opts: MqttWsOptions;
 
   private ws: WebSocket | null = null;
+  private raceSockets: WebSocket[] = [];
   private connected = false;
   private closedByUser = false;
   private packetIdCounter = 1;
@@ -119,18 +118,183 @@ export class MqttWsClient {
     this.clientId =
       opts.clientId ||
       `vn_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
-    this.connectTimeoutMs = opts.connectTimeoutMs ?? 4800;
+    this.connectTimeoutMs = opts.connectTimeoutMs ?? 6000;
     this.keepAliveSec = opts.keepAliveSec ?? 25;
   }
 
+  /** Races all brokers in parallel — lowest-latency CONNACK wins immediately! */
   public connect(): void {
     this.closedByUser = false;
-    this.brokerIdx = 0;
-    this.tryNextBroker();
+    this.clearTimers();
+    this.closeRaceSockets();
+    this.rxBuf = new Uint8Array(0);
+    this.opts.onStatus?.('Поиск самого быстрого сервера...');
+
+    const startTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    let failedCount = 0;
+    const total = this.brokers.length;
+    let winnerChosen = false;
+
+    const markFailure = () => {
+      failedCount++;
+      if (!winnerChosen && !this.closedByUser && failedCount >= total) {
+        this.clearTimers();
+        this.opts.onDisconnect('Облачные серверы недоступны (проверь интернет)');
+      }
+    };
+
+    this.connectTimer = setTimeout(() => {
+      if (!winnerChosen && !this.closedByUser) {
+        this.closeRaceSockets();
+        this.opts.onDisconnect('Таймаут подключения к облаку');
+      }
+    }, this.connectTimeoutMs);
+
+    for (let i = 0; i < this.brokers.length; i++) {
+      const url = this.brokers[i];
+      let ws: WebSocket;
+      try {
+        ws = new WebSocket(url, 'mqtt');
+        ws.binaryType = 'arraybuffer';
+      } catch {
+        markFailure();
+        continue;
+      }
+
+      this.raceSockets.push(ws);
+      let candidateFailed = false;
+      let candidateRx = new Uint8Array(0);
+
+      const failCandidate = () => {
+        if (candidateFailed || winnerChosen || this.closedByUser) return;
+        candidateFailed = true;
+        try {
+          ws.close();
+        } catch {
+          // ignore
+        }
+        markFailure();
+      };
+
+      ws.onopen = () => {
+        if (winnerChosen || this.closedByUser) {
+          try {
+            ws.close();
+          } catch {
+            // ignore
+          }
+          return;
+        }
+        try {
+          // Unique per-candidate clientId prevents race collision on same broker
+          ws.send(buildConnectPacket(`${this.clientId}_${i}`, this.keepAliveSec));
+        } catch {
+          failCandidate();
+        }
+      };
+
+      ws.onmessage = (ev: MessageEvent) => {
+        if (this.closedByUser) return;
+        const onBytes = (chunk: Uint8Array) => {
+          if (winnerChosen) {
+            if (this.ws === ws) {
+              this.appendAndParse(chunk);
+            }
+            return;
+          }
+
+          // Check CONNACK for this race candidate
+          const merged = new Uint8Array(candidateRx.length + chunk.length);
+          merged.set(candidateRx, 0);
+          merged.set(chunk, candidateRx.length);
+          candidateRx = merged;
+
+          if (candidateRx.length >= 4 && ((candidateRx[0] >> 4) & 0x0f) === 2) {
+            const returnCode = candidateRx[3];
+            if (returnCode === 0x00) {
+              // WE HAVE A FASTEST WINNER!
+              winnerChosen = true;
+              this.ws = ws;
+              this.connected = true;
+              this.clearTimers();
+
+              // Close all slower race candidates immediately
+              for (const other of this.raceSockets) {
+                if (other !== ws) {
+                  try {
+                    other.close();
+                  } catch {
+                    // ignore
+                  }
+                }
+              }
+              this.raceSockets = [];
+
+              // Subscribe all pending topics
+              for (const t of this.pendingTopics) {
+                ws.send(buildSubscribePacket(this.nextPacketId(), t));
+              }
+
+              // Keepalive pings
+              this.pingTimer = setInterval(() => {
+                if (this.isConnected() && this.ws) {
+                  try {
+                    this.ws.send(buildPingReqPacket());
+                  } catch {
+                    // ignore
+                  }
+                }
+              }, Math.max(10000, (this.keepAliveSec - 6) * 1000));
+
+              const elapsedMs = Math.max(
+                1,
+                Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startTime)
+              );
+              this.opts.onConnect(url, elapsedMs);
+
+              // Process any trailing bytes that arrived right after CONNACK
+              if (candidateRx.length > 4) {
+                this.appendAndParse(candidateRx.subarray(4));
+              }
+            } else {
+              failCandidate();
+            }
+          }
+        };
+
+        if (ev.data instanceof ArrayBuffer) {
+          onBytes(new Uint8Array(ev.data));
+        } else if (ArrayBuffer.isView(ev.data)) {
+          onBytes(new Uint8Array(ev.data.buffer, ev.data.byteOffset, ev.data.byteLength));
+        } else if (typeof Blob !== 'undefined' && ev.data instanceof Blob) {
+          ev.data.arrayBuffer().then((buf) => onBytes(new Uint8Array(buf)));
+        }
+      };
+
+      ws.onerror = () => {
+        if (!winnerChosen) failCandidate();
+      };
+
+      ws.onclose = () => {
+        if (!winnerChosen) {
+          failCandidate();
+        } else if (this.ws === ws && !this.closedByUser) {
+          this.clearTimers();
+          this.ws = null;
+          this.connected = false;
+          this.opts.onDisconnect('Соединение с облаком прервано');
+        }
+      };
+    }
   }
 
   public isConnected(): boolean {
     return this.connected && this.ws !== null && this.ws.readyState === WebSocket.OPEN;
+  }
+
+  /** Prevents TCP send-queue bufferbloat from causing multi-second ping spikes */
+  public getBufferedAmount(): number {
+    return this.ws ? this.ws.bufferedAmount || 0 : 0;
   }
 
   public subscribe(topic: string): void {
@@ -143,18 +307,23 @@ export class MqttWsClient {
     }
   }
 
-  public publish(topic: string, payload: string): void {
-    if (!this.isConnected() || !this.ws) return;
+  public publish(topic: string, payload: string, allowDropOnCongestion = false): boolean {
+    if (!this.isConnected() || !this.ws) return false;
+    if (allowDropOnCongestion && (this.ws.bufferedAmount || 0) > 2048) {
+      return false;
+    }
     try {
       this.ws.send(buildPublishPacket(topic, payload));
+      return true;
     } catch {
-      // ignore transient send errors
+      return false;
     }
   }
 
   public disconnect(): void {
     this.closedByUser = true;
     this.clearTimers();
+    this.closeRaceSockets();
     if (this.ws) {
       try {
         if (this.ws.readyState === WebSocket.OPEN) {
@@ -168,6 +337,17 @@ export class MqttWsClient {
     }
     this.connected = false;
     this.rxBuf = new Uint8Array(0);
+  }
+
+  private closeRaceSockets(): void {
+    for (const s of this.raceSockets) {
+      try {
+        s.close();
+      } catch {
+        // ignore
+      }
+    }
+    this.raceSockets = [];
   }
 
   private nextPacketId(): number {
@@ -186,107 +366,7 @@ export class MqttWsClient {
     }
   }
 
-  private tryNextBroker(): void {
-    if (this.closedByUser) return;
-    this.clearTimers();
-    this.rxBuf = new Uint8Array(0);
-
-    if (this.brokerIdx >= this.brokers.length) {
-      this.connected = false;
-      this.opts.onDisconnect('Все публичные реле-серверы недоступны (проверь интернет)');
-      return;
-    }
-
-    const url = this.brokers[this.brokerIdx];
-    const attemptNum = this.brokerIdx + 1;
-    this.opts.onStatus?.(`Подключение к облаку (${attemptNum}/${this.brokers.length})...`);
-
-    let ws: WebSocket;
-    try {
-      ws = new WebSocket(url, 'mqtt');
-      ws.binaryType = 'arraybuffer';
-    } catch {
-      this.brokerIdx++;
-      this.tryNextBroker();
-      return;
-    }
-
-    this.ws = ws;
-    let settled = false;
-
-    const failAndFallback = () => {
-      if (settled || this.closedByUser || this.ws !== ws) return;
-      settled = true;
-      this.clearTimers();
-      try {
-        ws.close();
-      } catch {
-        // ignore
-      }
-      this.ws = null;
-      this.connected = false;
-      this.brokerIdx++;
-      this.tryNextBroker();
-    };
-
-    this.connectTimer = setTimeout(() => {
-      if (!this.connected) {
-        failAndFallback();
-      }
-    }, this.connectTimeoutMs);
-
-    ws.onopen = () => {
-      if (this.ws !== ws || this.closedByUser) return;
-      try {
-        ws.send(buildConnectPacket(this.clientId, this.keepAliveSec));
-      } catch {
-        failAndFallback();
-      }
-    };
-
-    ws.onmessage = (ev: MessageEvent) => {
-      if (this.ws !== ws || this.closedByUser) return;
-      const handleBytes = (chunk: Uint8Array) => {
-        this.appendAndParse(chunk, url, () => {
-          settled = true;
-        }, failAndFallback);
-      };
-
-      if (ev.data instanceof ArrayBuffer) {
-        handleBytes(new Uint8Array(ev.data));
-      } else if (ArrayBuffer.isView(ev.data)) {
-        handleBytes(new Uint8Array(ev.data.buffer, ev.data.byteOffset, ev.data.byteLength));
-      } else if (typeof Blob !== 'undefined' && ev.data instanceof Blob) {
-        ev.data.arrayBuffer().then((buf) => handleBytes(new Uint8Array(buf)));
-      }
-    };
-
-    ws.onerror = () => {
-      if (!this.connected) {
-        failAndFallback();
-      }
-    };
-
-    ws.onclose = () => {
-      if (this.ws !== ws) return;
-      this.clearTimers();
-      this.ws = null;
-      if (this.closedByUser) return;
-      if (!this.connected) {
-        failAndFallback();
-      } else {
-        this.connected = false;
-        this.opts.onDisconnect('Соединение с облачным сервером прервано');
-      }
-    };
-  }
-
-  private appendAndParse(
-    chunk: Uint8Array,
-    brokerUrl: string,
-    markSettled: () => void,
-    onConnectReject: () => void
-  ): void {
+  private appendAndParse(chunk: Uint8Array): void {
     const merged = new Uint8Array(this.rxBuf.length + chunk.length);
     merged.set(this.rxBuf, 0);
     merged.set(chunk, this.rxBuf.length);
@@ -296,7 +376,6 @@ export class MqttWsClient {
       const header = this.rxBuf[0];
       const packetType = (header >> 4) & 0x0f;
 
-      // Decode Variable-Length Remaining Length
       let multiplier = 1;
       let remLen = 0;
       let pos = 1;
@@ -311,7 +390,6 @@ export class MqttWsClient {
         }
         multiplier *= 128;
         if (pos > 4) {
-          // Malformed header — reset buffer
           this.rxBuf = new Uint8Array(0);
           return;
         }
@@ -324,35 +402,7 @@ export class MqttWsClient {
       const body = this.rxBuf.subarray(pos, totalLen);
       this.rxBuf = this.rxBuf.subarray(totalLen);
 
-      if (packetType === 2) {
-        // CONNACK
-        const returnCode = body.length >= 2 ? body[1] : 0xff;
-        if (returnCode === 0x00) {
-          markSettled();
-          if (this.connectTimer) {
-            clearTimeout(this.connectTimer);
-            this.connectTimer = null;
-          }
-          this.connected = true;
-          for (const t of this.pendingTopics) {
-            this.ws?.send(buildSubscribePacket(this.nextPacketId(), t));
-          }
-          this.pingTimer = setInterval(() => {
-            if (this.isConnected() && this.ws) {
-              try {
-                this.ws.send(buildPingReqPacket());
-              } catch {
-                // ignore
-              }
-            }
-          }, Math.max(10000, (this.keepAliveSec - 6) * 1000));
-          this.opts.onConnect(brokerUrl);
-        } else {
-          onConnectReject();
-          return;
-        }
-      } else if (packetType === 3) {
-        // PUBLISH
+      if (packetType === 3) {
         if (body.length < 2) continue;
         const topicLen = (body[0] << 8) | body[1];
         const qos = (header >> 1) & 0x03;
@@ -362,7 +412,6 @@ export class MqttWsClient {
         const payload = decoder.decode(body.subarray(payloadStart));
         this.opts.onMessage(topic, payload);
       }
-      // packetType === 9 (SUBACK) & packetType === 13 (PINGRESP) acknowledged silently
     }
   }
 }

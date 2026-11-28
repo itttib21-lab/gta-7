@@ -134,6 +134,11 @@ export class Game {
   private mpRaceCheckpoints: { x: number; z: number }[] = [];
   private mpRaceIdx = 0;
   private mpRaceElapsed = 0;
+  private lastNetPosX = 0;
+  private lastNetPosZ = 0;
+  private lastNetPosMs = 0;
+  private netVelX = 0;
+  private netVelZ = 0;
   private cash = 900;
   private ownedBusinesses: Set<string> = new Set();
   private ownedOutfits: Set<OutfitStyleId> = new Set(['default']);
@@ -5362,14 +5367,44 @@ export class Game {
     const onFootMoving =
       this.keys.has('KeyW') || this.keys.has('KeyS') || this.keys.has('KeyA') || this.keys.has('KeyD');
     const onFootSpeed = onFootMoving ? (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? 8.8 : 5.4) : 0;
+
+    // Accurate world-space velocity (m/s) for AAA Dead-Reckoning extrapolation on remote screens!
+    const nowMs = performance.now();
+    if (this.lastNetPosMs > 0) {
+      const dtSec = (nowMs - this.lastNetPosMs) / 1000;
+      if (dtSec >= 0.008 && dtSec < 0.35) {
+        const rawVx = (rx - this.lastNetPosX) / dtSec;
+        const rawVz = (rz - this.lastNetPosZ) / dtSec;
+        if (Math.hypot(rawVx, rawVz) < 95) {
+          this.netVelX = this.netVelX * 0.35 + rawVx * 0.65;
+          this.netVelZ = this.netVelZ * 0.35 + rawVz * 0.65;
+        } else {
+          this.netVelX = 0;
+          this.netVelZ = 0;
+        }
+      } else if (dtSec >= 0.35) {
+        this.netVelX = 0;
+        this.netVelZ = 0;
+      }
+    }
+    this.lastNetPosX = rx;
+    this.lastNetPosZ = rz;
+    this.lastNetPosMs = nowMs;
+
+    const braking = !!pv && (this.keys.has('KeyS') || this.keys.has('ArrowDown') || this.keys.has('Space'));
+
     return {
       protagonist: this.player.protagonist,
       outfit: this.player.activeOutfit,
       x: Number(rx.toFixed(2)),
       y: Number((inside ? 0 : this.player.y).toFixed(2)),
       z: Number(rz.toFixed(2)),
+      vx: Number(this.netVelX.toFixed(2)),
+      vz: Number(this.netVelZ.toFixed(2)),
       yaw: Number((pv ? pv.yaw : this.player.yaw).toFixed(3)),
       speed: Number((pv ? pv.speed : onFootSpeed).toFixed(2)),
+      steer: Number((pv ? pv.steerAngle : 0).toFixed(2)),
+      braking,
       hp: Math.round(this.player.hp),
       maxHp: this.player.maxHp,
       weapon: this.player.weapon,
