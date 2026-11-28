@@ -275,7 +275,7 @@ body {
   transition: width 0.12s ease;
 }
 
-/* TOP RIGHT CLASSIC GTA STATS */
+/* TOP RIGHT HUD STATS */
 .hud-top-right {
   position: absolute;
   top: 16px;
@@ -714,7 +714,7 @@ body {
   margin-top: 22px;
 }
 
-.btn-gta {
+.btn-action {
   border: none;
   border-radius: 11px;
   padding: 13px 22px;
@@ -725,7 +725,7 @@ body {
   transition: transform 0.12s ease, box-shadow 0.15s ease, filter 0.15s ease;
 }
 
-.btn-gta:hover {
+.btn-action:hover {
   transform: translateY(-2px);
   filter: brightness(1.08);
 }
@@ -1186,7 +1186,7 @@ body {
   }
 }
 
-/* ==================== GTA VII NEXT-GEN HUD EXTENSIONS ==================== */
+/* ==================== VERA NOIR NEXT-GEN HUD EXTENSIONS ==================== */
 #ability-vignette {
   position: fixed;
   inset: 0;

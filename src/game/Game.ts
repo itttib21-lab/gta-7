@@ -57,7 +57,7 @@ import {
 import { normalizeAngle, Vehicle, VehicleRole } from './vehicles';
 import { CityWorld } from './world';
 
-const SAVE_KEY = 'gta7_santa_vera_save_v3';
+const SAVE_KEY = 'vera_noir_santa_vera_save_v3';
 
 const BARTENDER_RUMORS = [
   'Говорят, в самом центре парка стоит экспериментальный летающий «Вера-Аэро X1» — жми Пробел, чтобы взлететь выше Torre Veritas!',

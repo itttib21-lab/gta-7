@@ -482,7 +482,7 @@ export class Vehicle {
   }
 
   /**
-   * Smart GTA-Grade Police / SWAT Vehicle AI:
+   * Smart Tactical Police / SWAT Vehicle AI:
    * - Road-grid aware navigation around buildings when LOS is blocked
    * - Predictive velocity-lead intercept & lateral flank/PIT offset during active chase
    * - Search-grid sweeping around Last Known Position (LKP) during 'searching' phase

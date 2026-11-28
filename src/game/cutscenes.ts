@@ -47,7 +47,7 @@ export const CUTSCENES: Record<string, CutsceneDef> = {
         lookStart: [315, 6, 0],
         lookEnd: [250, 12, 0],
         fov: 54,
-        titleCard: 'GTA VII: САНТА-ВЕРА',
+        titleCard: 'VERA NOIR: САНТА-ВЕРА',
         titleSub: '«Всё продаётся. Даже твоя тень»',
         subtitle: 'Санта-Вера. Солнечный океан, золотые пляжи и миллионы в офшорных башнях — если смотреть издалека.',
         speaker: 'mateo',

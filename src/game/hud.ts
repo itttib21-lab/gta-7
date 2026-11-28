@@ -241,7 +241,7 @@ export class HudManager {
       <div id="hud-layer" class="hidden">
         <div class="hud-top-left">
           <div class="hud-brand-pill">
-            <span class="pill-tag">GTA VII</span>
+            <span class="pill-tag">VERA NOIR</span>
             <span class="pill-city">САНТА-ВЕРА</span>
           </div>
           <div class="hud-key-hints">
@@ -366,7 +366,7 @@ export class HudManager {
         <div class="menu-backdrop-grad"></div>
         <div class="menu-card">
           <div class="logo-kicker">OPEN-WORLD 3D ACTION • THREE.JS • MEGA-MAP 7×7</div>
-          <h1 class="game-logo">GTA <span>VII</span></h1>
+          <h1 class="game-logo">VERA <span>NOIR</span></h1>
           <div class="game-subtitle">САНТА-ВЕРА • БОЛЬШАЯ КАРТА, КАТСЦЕНЫ И МЕДЛЕННЫЙ СЮЖЕТ</div>
           <p class="menu-story-lead">
             Огромный мегаполис на 49 кварталов с широким пляжем <b>Сол-Бич</b>, колесом обозрения, яхт-мариной и
@@ -375,9 +375,9 @@ export class HudManager {
             автосалон, казино, кафе, банк) и <b>неспешный 10-миссионный сюжет</b> в трёх актах!
           </p>
           <div class="menu-actions">
-            <button id="btn-continue" class="btn-gta btn-primary hidden">ПРОДОЛЖИТЬ СЮЖЕТ</button>
-            <button id="btn-new-game" class="btn-gta btn-primary">НАЧАТЬ СЮЖЕТ (С КАТСЦЕНОЙ)</button>
-            <button id="btn-free-roam" class="btn-gta btn-secondary">СВОБОДНАЯ ИГРА</button>
+            <button id="btn-continue" class="btn-action btn-primary hidden">ПРОДОЛЖИТЬ СЮЖЕТ</button>
+            <button id="btn-new-game" class="btn-action btn-primary">НАЧАТЬ СЮЖЕТ (С КАТСЦЕНОЙ)</button>
+            <button id="btn-free-roam" class="btn-action btn-secondary">СВОБОДНАЯ ИГРА</button>
           </div>
           <div class="menu-controls-grid">
             <div><b>WASD</b> — Ходьба / Вождение / Полёт</div>
@@ -398,9 +398,9 @@ export class HudManager {
           <div class="modal-kicker">САНТА-ВЕРА • VERA-OS</div>
           <h2 class="modal-title">ПАУЗА</h2>
           <div class="modal-buttons">
-            <button id="btn-resume" class="btn-gta btn-primary">ПРОДОЛЖИТЬ</button>
-            <button id="btn-open-phone" class="btn-gta btn-secondary">СМАРТФОН (СЮЖЕТ / БИЗНЕС / ПОГОДА / ЧИТЫ)</button>
-            <button id="btn-to-menu" class="btn-gta btn-ghost">ГЛАВНОЕ МЕНЮ</button>
+            <button id="btn-resume" class="btn-action btn-primary">ПРОДОЛЖИТЬ</button>
+            <button id="btn-open-phone" class="btn-action btn-secondary">СМАРТФОН (СЮЖЕТ / БИЗНЕС / ПОГОДА / ЧИТЫ)</button>
+            <button id="btn-to-menu" class="btn-action btn-ghost">ГЛАВНОЕ МЕНЮ</button>
           </div>
           <div class="pause-tips">
             Подсказка: Цветные светящиеся кольца перед магазинами, казино, кафе, автосалоном, бутиком и квартирой —
@@ -1231,14 +1231,14 @@ export class HudManager {
     } else if (kind === 'ending') {
       this.bannerOverlayEl.innerHTML = `
         <div class="banner-card ending">
-          <div class="banner-kicker">ФИНАЛ СЮЖЕТА • GTA VII: САНТА-ВЕРА</div>
+          <div class="banner-kicker">ФИНАЛ СЮЖЕТА • VERA NOIR: САНТА-ВЕРА</div>
           <div class="banner-big">РАССВЕТ НАД САНТА-ВЕРОЙ!</div>
           <p class="banner-ending-text">
             Пройдены все 10 миссий и 3 акта истории. Ураган «Кассандра» стих, Синдикат и ошейник VERA-ID пали.
             Весь мегаполис, 13 интерактивных зданий, пляж Сол-Бич, Маяк и небо открыты для свободной жизни!
           </p>
           <div class="banner-reward">+$30,000 • СВОБОДНАЯ ИГРА ОТКРЫТА</div>
-          <button id="btn-continue-freeroam" class="btn-gta btn-primary" style="margin-top:18px">ПРОДОЛЖИТЬ В САНТА-ВЕРЕ</button>
+          <button id="btn-continue-freeroam" class="btn-action btn-primary" style="margin-top:18px">ПРОДОЛЖИТЬ В САНТА-ВЕРЕ</button>
         </div>
       `;
       this.bannerOverlayEl.querySelector('#btn-continue-freeroam')?.addEventListener('click', () => {
@@ -1509,7 +1509,7 @@ export class HudManager {
         { code: 'HURRICANE', title: 'CASSANDRA', desc: 'Переключить тропический ураган «Кассандра» с молниями' },
       ];
       this.phoneBodyEl.innerHTML = `
-        <div class="cheat-intro">Чит-коды GTA VII — тестируй полёты, ураган и хаос в Санта-Вере:</div>
+        <div class="cheat-intro">Чит-коды VERA NOIR — тестируй полёты, ураган и хаос в Санта-Вере:</div>
         <div class="phone-list">
           ${cheats
             .map(

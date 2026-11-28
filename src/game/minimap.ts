@@ -130,7 +130,7 @@ export class MinimapRenderer {
       ctx.restore();
     }
 
-    // Smart Police GTA-Style Vision Cones & Helicopter Searchlight Zones
+    // Smart Police Directional Vision Cones & Helicopter Searchlight Zones
     if (wantedLevel > 0 && visionCones.length > 0) {
       for (const cone of visionCones) {
         const cx = toX(cone.x);
