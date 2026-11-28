@@ -12,9 +12,13 @@ import {
 import { CutsceneHudSnapshot } from './cutscenes';
 import { MissionHudState } from './missions';
 import {
+  CameraDistancePreset,
   CharacterId,
+  DEFAULT_SETTINGS,
   DialogueLine,
   GameMode,
+  GameSettings,
+  GraphicsQuality,
   InteractiveBuildingDef,
   MissionDef,
   OutfitStyleId,
@@ -32,6 +36,13 @@ export interface HudCallbacks {
   onStartFreeRoam: () => void;
   onResumeGame: () => void;
   onOpenPhone: () => void;
+  onOpenSettings: () => void;
+  onCloseSettings: () => void;
+  onUpdateSettings: (partial: Partial<GameSettings>) => void;
+  onResetSettings: () => void;
+  onResetSaveData: () => void;
+  onSelectRadioStation: (index: number) => void;
+  onTestSound: (channel: 'sfx' | 'music' | 'engine') => void;
   onStartMission: (id: number) => void;
   onAbortMission: () => void;
   onSelectProtagonist: (id: ProtagonistId) => void;
@@ -183,8 +194,18 @@ export class HudManager {
   private phoneModalEl!: HTMLElement;
   private phoneBodyEl!: HTMLElement;
   private bannerOverlayEl!: HTMLElement;
+  private fpsBadgeEl!: HTMLElement;
+  private hudKeyHintsEl!: HTMLElement;
+  private minimapShellEl!: HTMLElement;
+  private settingsModalEl!: HTMLElement;
+  private settingsBodyEl!: HTMLElement;
 
   private activePhoneTab: 'missions' | 'empire' | 'shop' | 'city' | 'cheats' = 'missions';
+  private activeSettingsTab: 'audio' | 'graphics' | 'controls' | 'gameplay' = 'audio';
+  private currentSettings: GameSettings = { ...DEFAULT_SETTINGS };
+  private currentRadioIndex = 1;
+  private settingsOpen = false;
+  private confirmResetSave = false;
   private lastCash = 0;
   private lastCompleted: Set<number> = new Set();
   private lastUnlocked: Set<WeaponId> = new Set();
@@ -240,18 +261,22 @@ export class HudManager {
       <!-- IN-GAME HUD -->
       <div id="hud-layer" class="hidden">
         <div class="hud-top-left">
-          <div class="hud-brand-pill">
-            <span class="pill-tag">VERA NOIR</span>
-            <span class="pill-city">САНТА-ВЕРА</span>
+          <div class="hud-top-bar-row">
+            <div class="hud-brand-pill">
+              <span class="pill-tag">VERA NOIR</span>
+              <span class="pill-city">САНТА-ВЕРА</span>
+            </div>
+            <button id="btn-hud-settings" class="hud-gear-btn" type="button" title="Настройки звука, графики и управления [O]">⚙ [O]</button>
+            <div id="fps-counter" class="fps-badge hidden">60 FPS</div>
           </div>
-          <div class="hud-key-hints">
+          <div id="hud-key-hints" class="hud-key-hints">
             <span><b>Tab</b> Смартфон</span>
+            <span><b>O</b> Настройки</span>
             <span><b>E</b> Войти / Действие</span>
             <span><b>T / V</b> Герой / Способность</span>
-            <span><b>F</b> Авто</span>
-            <span><b>H</b> Сигнал</span>
-            <span><b>B</b> Патруль</span>
-            <span><b>R</b> Радио</span>
+            <span><b>F</b> Угон / Авто</span>
+            <span><b>Пробел</b> Перекат / Дрифт</span>
+            <span><b>R</b> Перезарядка / Радио</span>
           </div>
         </div>
 
@@ -378,6 +403,7 @@ export class HudManager {
             <button id="btn-continue" class="btn-action btn-primary hidden">ПРОДОЛЖИТЬ СЮЖЕТ</button>
             <button id="btn-new-game" class="btn-action btn-primary">НАЧАТЬ СЮЖЕТ (С КАТСЦЕНОЙ)</button>
             <button id="btn-free-roam" class="btn-action btn-secondary">СВОБОДНАЯ ИГРА</button>
+            <button id="btn-menu-settings" class="btn-action btn-ghost">⚙ НАСТРОЙКИ</button>
           </div>
           <div class="menu-controls-grid">
             <div><b>WASD</b> — Ходьба / Вождение / Полёт</div>
@@ -387,7 +413,7 @@ export class HudManager {
             <div><b>F</b> — Угон (выкинуть водителя) / Прыжок на ходу</div>
             <div><b>Пробел / X</b> — Перекат • Прыжок • Дрифт • Полёт</div>
             <div><b>1 – 5 / ЛКМ / R</b> — Комбо-удары • Стрельба • Перезарядка</div>
-            <div><b>Tab / P</b> — Смартфон (10 миссий, Погода, Время)</div>
+            <div><b>Tab / O</b> — Смартфон • Настройки звука и графики</div>
           </div>
         </div>
       </div>
@@ -399,12 +425,36 @@ export class HudManager {
           <h2 class="modal-title">ПАУЗА</h2>
           <div class="modal-buttons">
             <button id="btn-resume" class="btn-action btn-primary">ПРОДОЛЖИТЬ</button>
+            <button id="btn-pause-settings" class="btn-action btn-secondary">⚙ НАСТРОЙКИ (ЗВУК / ГРАФИКА / УПРАВЛЕНИЕ)</button>
             <button id="btn-open-phone" class="btn-action btn-secondary">СМАРТФОН (СЮЖЕТ / БИЗНЕС / ПОГОДА / ЧИТЫ)</button>
             <button id="btn-to-menu" class="btn-action btn-ghost">ГЛАВНОЕ МЕНЮ</button>
           </div>
           <div class="pause-tips">
-            Подсказка: Цветные светящиеся кольца перед магазинами, казино, кафе, автосалоном, бутиком и квартирой —
-            это <b>интерактивные здания</b>! Подходи к ним и жми <b>E</b> (или <b>G</b>). В своей квартире можно поспать (+8 часов).
+            Подсказка: Жми <b>O</b> в любой момент для быстрой настройки звука, графики, FOV и чувствительности мыши!
+          </div>
+        </div>
+      </div>
+
+      <!-- SETTINGS MODAL (AUDIO, GRAPHICS, CONTROLS, GAMEPLAY) -->
+      <div id="settings-modal" class="overlay-screen settings-modal hidden">
+        <div class="settings-shell">
+          <div class="settings-header">
+            <div>
+              <div class="settings-kicker">VERA-OS • СИСТЕМНАЯ ПАНЕЛЬ</div>
+              <h2 class="settings-title">⚙ НАСТРОЙКИ ИГРЫ</h2>
+            </div>
+            <button id="btn-close-settings" class="phone-close" type="button">✕</button>
+          </div>
+          <div class="settings-tabs">
+            <button class="settings-tab active" data-stab="audio" type="button">🔊 Звук</button>
+            <button class="settings-tab" data-stab="graphics" type="button">🖥 Графика</button>
+            <button class="settings-tab" data-stab="controls" type="button">🎮 Камера</button>
+            <button class="settings-tab" data-stab="gameplay" type="button">⚡ Игра</button>
+          </div>
+          <div id="settings-body" class="settings-body"></div>
+          <div class="settings-footer">
+            <button id="btn-settings-reset" class="btn-mini btn-muted" type="button">↺ Сбросить настройки</button>
+            <button id="btn-settings-done" class="btn-mini btn-accent" type="button">✓ Готово [Esc]</button>
           </div>
         </div>
       </div>
@@ -499,6 +549,11 @@ export class HudManager {
     this.phoneModalEl = this.root.querySelector('#phone-modal')!;
     this.phoneBodyEl = this.root.querySelector('#phone-body')!;
     this.bannerOverlayEl = this.root.querySelector('#banner-overlay')!;
+    this.fpsBadgeEl = this.root.querySelector('#fps-counter')!;
+    this.hudKeyHintsEl = this.root.querySelector('#hud-key-hints')!;
+    this.minimapShellEl = this.root.querySelector('.minimap-shell')!;
+    this.settingsModalEl = this.root.querySelector('#settings-modal')!;
+    this.settingsBodyEl = this.root.querySelector('#settings-body')!;
 
     this.root.querySelector('#btn-new-game')!.addEventListener('click', () => this.cb.onStartNewGame());
     this.continueBtnEl.addEventListener('click', () => this.cb.onContinueGame());
@@ -507,6 +562,26 @@ export class HudManager {
     this.root.querySelector('#btn-open-phone')!.addEventListener('click', () => this.cb.onOpenPhone());
     this.root.querySelector('#btn-to-menu')!.addEventListener('click', () => this.cb.onReturnToMenu());
     this.root.querySelector('#btn-close-phone')!.addEventListener('click', () => this.cb.onResumeGame());
+
+    this.root.querySelector('#btn-menu-settings')!.addEventListener('click', () => this.cb.onOpenSettings());
+    this.root.querySelector('#btn-pause-settings')!.addEventListener('click', () => this.cb.onOpenSettings());
+    this.root.querySelector('#btn-hud-settings')!.addEventListener('click', () => this.cb.onOpenSettings());
+    this.root.querySelector('#btn-close-settings')!.addEventListener('click', () => this.cb.onCloseSettings());
+    this.root.querySelector('#btn-settings-done')!.addEventListener('click', () => this.cb.onCloseSettings());
+    this.root.querySelector('#btn-settings-reset')!.addEventListener('click', () => {
+      this.confirmResetSave = false;
+      this.cb.onResetSettings();
+    });
+
+    this.root.querySelectorAll('.settings-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tab = (btn as HTMLElement).dataset.stab as 'audio' | 'graphics' | 'controls' | 'gameplay';
+        this.activeSettingsTab = tab;
+        this.confirmResetSave = false;
+        this.root.querySelectorAll('.settings-tab').forEach((b) => b.classList.toggle('active', b === btn));
+        this.renderSettingsContent();
+      });
+    });
 
     this.root.querySelector('#btn-cs-next')!.addEventListener('click', () => this.cb.onCutsceneNext());
     this.root.querySelector('#btn-cs-skip')!.addEventListener('click', () => this.cb.onCutsceneSkip());
@@ -1461,10 +1536,11 @@ export class HudManager {
           </div>
         </div>
         <div class="city-section">
-          <div class="city-label">Звук и Авторадио (${RADIO_STATIONS.length - 1} станции)</div>
+          <div class="city-label">Звук, Авторадио (${RADIO_STATIONS.length - 1} станции) и Настройки</div>
           <div class="preset-grid">
             <button class="btn-mini btn-muted" id="btn-phone-mute">${this.lastMuted ? '🔇 Включить звук' : '🔊 Выключить звук'}</button>
             <button class="btn-mini btn-muted" id="btn-phone-radio">♫ Переключить радио</button>
+            <button class="btn-mini btn-accent" id="btn-phone-settings">⚙ Микшер звука и Графика</button>
           </div>
         </div>
       `;
@@ -1494,6 +1570,9 @@ export class HudManager {
       });
       this.phoneBodyEl.querySelector('#btn-phone-radio')?.addEventListener('click', () => {
         this.cb.onCycleRadio();
+      });
+      this.phoneBodyEl.querySelector('#btn-phone-settings')?.addEventListener('click', () => {
+        this.cb.onOpenSettings();
       });
     } else if (this.activePhoneTab === 'cheats') {
       const cheats: {
@@ -1539,5 +1618,360 @@ export class HudManager {
         });
       });
     }
+  }
+
+  // ==========================================
+  // SETTINGS MODAL (AUDIO, GRAPHICS, CAMERA, GAMEPLAY)
+  // ==========================================
+
+  public openSettings(settings: GameSettings, radioStationIdx: number): void {
+    this.currentSettings = { ...settings };
+    this.currentRadioIndex = radioStationIdx;
+    this.settingsOpen = true;
+    this.confirmResetSave = false;
+    this.settingsModalEl.classList.remove('hidden');
+    this.renderSettingsContent();
+  }
+
+  public closeSettings(): void {
+    this.settingsOpen = false;
+    this.confirmResetSave = false;
+    this.settingsModalEl.classList.add('hidden');
+  }
+
+  public isSettingsOpen(): boolean {
+    return this.settingsOpen;
+  }
+
+  public syncSettings(settings: GameSettings, radioStationIdx: number, rerender = false): void {
+    this.currentSettings = { ...settings };
+    this.currentRadioIndex = radioStationIdx;
+    this.lastMuted = settings.muted;
+    this.applyHudSettings(settings);
+    if (this.settingsOpen && rerender) {
+      this.renderSettingsContent();
+    }
+  }
+
+  public applyHudSettings(settings: GameSettings): void {
+    this.minimapShellEl.classList.toggle('hidden', !settings.showMinimap);
+    this.hudKeyHintsEl.classList.toggle('hidden', !settings.showControlsHint);
+    this.fpsBadgeEl.classList.toggle('hidden', !settings.showFps);
+  }
+
+  public updateFps(fps: number): void {
+    if (!this.currentSettings.showFps) return;
+    const rounded = Math.max(1, Math.round(fps));
+    this.fpsBadgeEl.textContent = `${rounded} FPS`;
+    this.fpsBadgeEl.style.color = rounded >= 50 ? '#4ade80' : rounded >= 30 ? '#fbbf24' : '#f87171';
+    this.fpsBadgeEl.style.borderColor =
+      rounded >= 50 ? 'rgba(74,222,128,0.5)' : rounded >= 30 ? 'rgba(251,191,36,0.5)' : 'rgba(248,113,113,0.6)';
+  }
+
+  private renderSettingsContent(): void {
+    const s = this.currentSettings;
+
+    if (this.activeSettingsTab === 'audio') {
+      this.settingsBodyEl.innerHTML = `
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label">🔇 Выключить весь звук (Mute)</div>
+            <div class="setting-desc">Быстрая клавиша в игре — <b>[N]</b></div>
+          </div>
+          <div class="setting-control">
+            <button class="toggle-switch ${s.muted ? 'on' : ''}" data-toggle="muted" type="button" aria-label="Mute"></button>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label">🔊 Общая громкость</div>
+            <div class="setting-desc">Главный микшер всех звуков игры</div>
+          </div>
+          <div class="setting-control">
+            <input class="setting-slider" type="range" min="0" max="100" value="${s.masterVolume}" data-range="masterVolume" data-test="sfx" />
+            <span class="setting-val" data-val="masterVolume">${s.masterVolume}%</span>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label">💥 Эффекты (SFX)</div>
+            <div class="setting-desc">Выстрелы, двери авто, удары, перезарядка, рация полиции</div>
+          </div>
+          <div class="setting-control">
+            <input class="setting-slider" type="range" min="0" max="100" value="${s.sfxVolume}" data-range="sfxVolume" data-test="sfx" />
+            <span class="setting-val" data-val="sfxVolume">${s.sfxVolume}%</span>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label">♫ Радио и музыка</div>
+            <div class="setting-desc">Синтвейв, кибер-фанк и фонк в машинах и клубе</div>
+          </div>
+          <div class="setting-control">
+            <input class="setting-slider" type="range" min="0" max="100" value="${s.musicVolume}" data-range="musicVolume" data-test="music" />
+            <span class="setting-val" data-val="musicVolume">${s.musicVolume}%</span>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label">🏎 Двигатель, дрифт и сирены</div>
+            <div class="setting-desc">Обороты мотора, визг шин и сирены патрулей</div>
+          </div>
+          <div class="setting-control">
+            <input class="setting-slider" type="range" min="0" max="100" value="${s.engineVolume}" data-range="engineVolume" data-test="engine" />
+            <span class="setting-val" data-val="engineVolume">${s.engineVolume}%</span>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label">📻 Авторадио по умолчанию</div>
+            <div class="setting-desc">Переключение в машине клавишей <b>[R]</b></div>
+          </div>
+          <div class="setting-control">
+            <div class="seg-group">
+              ${RADIO_STATIONS.map(
+                (st, idx) =>
+                  `<button class="seg-btn ${this.currentRadioIndex === idx ? 'active' : ''}" data-radio="${idx}" type="button">${idx === 0 ? 'Выкл' : st.name.split(' ')[0]}</button>`
+              ).join('')}
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-test-row">
+          <button class="btn-mini btn-muted" data-test-btn="sfx" type="button">🔔 Тест SFX</button>
+          <button class="btn-mini btn-muted" data-test-btn="music" type="button">♫ Тест Радио</button>
+          <button class="btn-mini btn-muted" data-test-btn="engine" type="button">🏎 Тест Мотора</button>
+        </div>
+      `;
+    } else if (this.activeSettingsTab === 'graphics') {
+      const quals: { id: GraphicsQuality; label: string }[] = [
+        { id: 'low', label: 'Низкое (FPS+)' },
+        { id: 'medium', label: 'Среднее' },
+        { id: 'high', label: 'Высокое HD' },
+      ];
+      this.settingsBodyEl.innerHTML = `
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label">✨ Качество графики</div>
+            <div class="setting-desc">Управляет тенями, чёткостью (DPR) и дальностью прорисовки города</div>
+          </div>
+          <div class="setting-control">
+            <div class="seg-group">
+              ${quals
+                .map(
+                  (q) =>
+                    `<button class="seg-btn ${s.graphicsQuality === q.id ? 'active' : ''}" data-seg="graphicsQuality" data-segval="${q.id}" type="button">${q.label}</button>`
+                )
+                .join('')}
+            </div>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label">👁 Угол обзора (FOV)</div>
+            <div class="setting-desc">Базовый угол камеры (при нитро и полёте расширяется динамически)</div>
+          </div>
+          <div class="setting-control">
+            <input class="setting-slider" type="range" min="52" max="85" value="${s.fov}" data-range="fov" data-suffix="°" />
+            <span class="setting-val" data-val="fov">${s.fov}°</span>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label">💥 Тряска камеры</div>
+            <div class="setting-desc">Эффект отдачи, взрывов, столкновений и прыжков с трамплинов</div>
+          </div>
+          <div class="setting-control">
+            <button class="toggle-switch ${s.screenShake ? 'on' : ''}" data-toggle="screenShake" type="button"></button>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label">🗺 Показывать мини-карту и радар</div>
+            <div class="setting-desc">Отключите для чистого кинематографичного экрана</div>
+          </div>
+          <div class="setting-control">
+            <button class="toggle-switch ${s.showMinimap ? 'on' : ''}" data-toggle="showMinimap" type="button"></button>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label">📊 Счётчик FPS</div>
+            <div class="setting-desc">Показывать текущую частоту кадров в верхнем левом углу</div>
+          </div>
+          <div class="setting-control">
+            <button class="toggle-switch ${s.showFps ? 'on' : ''}" data-toggle="showFps" type="button"></button>
+          </div>
+        </div>
+      `;
+    } else if (this.activeSettingsTab === 'controls') {
+      const dists: { id: CameraDistancePreset; label: string }[] = [
+        { id: 'close', label: 'Близко' },
+        { id: 'normal', label: 'Обычно' },
+        { id: 'far', label: 'Далеко' },
+      ];
+      this.settingsBodyEl.innerHTML = `
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label">🖱 Чувствительность мыши</div>
+            <div class="setting-desc">Скорость вращения камеры в режиме обзора и прицеливания</div>
+          </div>
+          <div class="setting-control">
+            <input class="setting-slider" type="range" min="30" max="200" value="${s.mouseSensitivity}" data-range="mouseSensitivity" />
+            <span class="setting-val" data-val="mouseSensitivity">${s.mouseSensitivity}%</span>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label">↕ Инверсия оси Y (мышь)</div>
+            <div class="setting-desc">Инвертировать вертикальный наклон камеры</div>
+          </div>
+          <div class="setting-control">
+            <button class="toggle-switch ${s.invertY ? 'on' : ''}" data-toggle="invertY" type="button"></button>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label">🎥 Дистанция камеры</div>
+            <div class="setting-desc">Приближение или широкий обзор позади героя и автомобиля</div>
+          </div>
+          <div class="setting-control">
+            <div class="seg-group">
+              ${dists
+                .map(
+                  (d) =>
+                    `<button class="seg-btn ${s.cameraDistance === d.id ? 'active' : ''}" data-seg="cameraDistance" data-segval="${d.id}" type="button">${d.label}</button>`
+                )
+                .join('')}
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-keys-grid">
+          <div class="settings-key-item"><b>F</b> Угон / Выкинуть водителя / Прыжок на ходу</div>
+          <div class="settings-key-item"><b>Пробел</b> Боевой перекат / Прыжок / Дрифт</div>
+          <div class="settings-key-item"><b>R</b> Перезарядка (пешком) / Радио (в авто)</div>
+          <div class="settings-key-item"><b>E / G</b> Войти в 15 зданий / Взаимодействие</div>
+          <div class="settings-key-item"><b>T / V</b> Смена героя (3) / Способность</div>
+          <div class="settings-key-item"><b>Tab / O / N</b> Смартфон / Настройки / Mute</div>
+        </div>
+      `;
+    } else {
+      this.settingsBodyEl.innerHTML = `
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label">💾 Автосохранение прогресса</div>
+            <div class="setting-desc">Автоматически сохранять миссии, бизнес и деньги в браузере</div>
+          </div>
+          <div class="setting-control">
+            <button class="toggle-switch ${s.autoSave ? 'on' : ''}" data-toggle="autoSave" type="button"></button>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label">💡 Подсказки клавиш на экране</div>
+            <div class="setting-desc">Показывать компактную полоску горячих клавиш вверху слева</div>
+          </div>
+          <div class="setting-control">
+            <button class="toggle-switch ${s.showControlsHint ? 'on' : ''}" data-toggle="showControlsHint" type="button"></button>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label">🗑 Сбросить сохранение сюжета</div>
+            <div class="setting-desc">Удаляет сохранённые миссии, деньги и купленный бизнес (настройки останутся)</div>
+          </div>
+          <div class="setting-control">
+            <button id="btn-wipe-save" class="btn-danger-outline" type="button">
+              ${this.confirmResetSave ? '⚠ Подтвердить удаление' : 'Очистить сохранение'}
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    // Bind live range sliders (no DOM teardown while dragging!)
+    this.settingsBodyEl.querySelectorAll<HTMLInputElement>('[data-range]').forEach((input) => {
+      const key = input.dataset.range as keyof GameSettings;
+      const suffix = input.dataset.suffix ?? '%';
+      const testCh = input.dataset.test as 'sfx' | 'music' | 'engine' | undefined;
+      const valSpan = this.settingsBodyEl.querySelector(`[data-val="${key}"]`);
+      input.addEventListener('input', () => {
+        const num = Number(input.value);
+        (this.currentSettings as unknown as Record<string, unknown>)[key] = num;
+        if (valSpan) valSpan.textContent = `${num}${suffix}`;
+        this.cb.onUpdateSettings({ [key]: num } as Partial<GameSettings>);
+      });
+      if (testCh) {
+        input.addEventListener('change', () => {
+          this.cb.onTestSound(testCh);
+        });
+      }
+    });
+
+    // Bind boolean toggles
+    this.settingsBodyEl.querySelectorAll<HTMLButtonElement>('[data-toggle]').forEach((btn) => {
+      const key = btn.dataset.toggle as keyof GameSettings;
+      btn.addEventListener('click', () => {
+        const nextVal = !Boolean(this.currentSettings[key]);
+        (this.currentSettings as unknown as Record<string, unknown>)[key] = nextVal;
+        btn.classList.toggle('on', nextVal);
+        this.cb.onUpdateSettings({ [key]: nextVal } as Partial<GameSettings>);
+      });
+    });
+
+    // Bind segmented buttons
+    this.settingsBodyEl.querySelectorAll<HTMLButtonElement>('[data-seg]').forEach((btn) => {
+      const key = btn.dataset.seg as keyof GameSettings;
+      const val = btn.dataset.segval!;
+      btn.addEventListener('click', () => {
+        (this.currentSettings as unknown as Record<string, unknown>)[key] = val;
+        this.cb.onUpdateSettings({ [key]: val } as Partial<GameSettings>);
+        this.renderSettingsContent();
+      });
+    });
+
+    // Bind radio station direct selector
+    this.settingsBodyEl.querySelectorAll<HTMLButtonElement>('[data-radio]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.radio);
+        this.currentRadioIndex = idx;
+        this.cb.onSelectRadioStation(idx);
+        this.renderSettingsContent();
+      });
+    });
+
+    // Bind sound test buttons
+    this.settingsBodyEl.querySelectorAll<HTMLButtonElement>('[data-test-btn]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const ch = btn.dataset.testBtn as 'sfx' | 'music' | 'engine';
+        this.cb.onTestSound(ch);
+      });
+    });
+
+    // Bind two-click save wipe button
+    this.settingsBodyEl.querySelector('#btn-wipe-save')?.addEventListener('click', () => {
+      if (!this.confirmResetSave) {
+        this.confirmResetSave = true;
+        this.renderSettingsContent();
+      } else {
+        this.confirmResetSave = false;
+        this.cb.onResetSaveData();
+        this.renderSettingsContent();
+      }
+    });
   }
 }

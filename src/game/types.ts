@@ -229,6 +229,49 @@ export interface MissionDef {
 
 export type TimePreset = 'dynamic' | 'dawn' | 'morning' | 'sunset' | 'night';
 
+export type GraphicsQuality = 'low' | 'medium' | 'high';
+export type CameraDistancePreset = 'close' | 'normal' | 'far';
+
+export interface GameSettings {
+  // Audio mixer (0..100)
+  masterVolume: number;
+  sfxVolume: number;
+  musicVolume: number;
+  engineVolume: number;
+  muted: boolean;
+  // Graphics & display
+  graphicsQuality: GraphicsQuality;
+  fov: number;
+  screenShake: boolean;
+  showMinimap: boolean;
+  showFps: boolean;
+  // Controls & camera
+  mouseSensitivity: number;
+  invertY: boolean;
+  cameraDistance: CameraDistancePreset;
+  // Gameplay & HUD
+  autoSave: boolean;
+  showControlsHint: boolean;
+}
+
+export const DEFAULT_SETTINGS: GameSettings = {
+  masterVolume: 80,
+  sfxVolume: 85,
+  musicVolume: 60,
+  engineVolume: 75,
+  muted: false,
+  graphicsQuality: 'high',
+  fov: 62,
+  screenShake: true,
+  showMinimap: true,
+  showFps: false,
+  mouseSensitivity: 100,
+  invertY: false,
+  cameraDistance: 'normal',
+  autoSave: true,
+  showControlsHint: true,
+};
+
 export type GameMode =
   | 'menu'
   | 'playing'

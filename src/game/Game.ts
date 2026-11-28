@@ -40,8 +40,10 @@ import {
 import { ParticleSystem, WorldBeacon } from './particles';
 import { createTextureLibrary } from './textures';
 import {
+  DEFAULT_SETTINGS,
   DialogueLine,
   GameMode,
+  GameSettings,
   InteractiveBuildingDef,
   MinimapBlip,
   MissionDef,
@@ -59,6 +61,7 @@ import { normalizeAngle, Vehicle, VehicleRole } from './vehicles';
 import { CityWorld } from './world';
 
 const SAVE_KEY = 'vera_noir_santa_vera_save_v3';
+const SETTINGS_KEY = 'vera_noir_settings_v1';
 
 const BARTENDER_RUMORS = [
   'Говорят, в самом центре парка стоит экспериментальный летающий «Вера-Аэро X1» — жми Пробел, чтобы взлететь выше Torre Veritas!',
@@ -101,6 +104,10 @@ export class Game {
 
   // Game state & Santa Vera Economy
   private mode: GameMode = 'menu';
+  private settings: GameSettings = { ...DEFAULT_SETTINGS };
+  private settingsPausedPlay = false;
+  private fpsFrames = 0;
+  private fpsAccum = 0;
   private cash = 900;
   private ownedBusinesses: Set<string> = new Set();
   private ownedOutfits: Set<OutfitStyleId> = new Set(['default']);
@@ -222,6 +229,16 @@ export class Game {
         this.setMode('phone');
         this.audio.playUiClick();
       },
+      onOpenSettings: () => this.openSettingsPanel(),
+      onCloseSettings: () => this.closeSettingsPanel(),
+      onUpdateSettings: (partial) => this.updateSettings(partial),
+      onResetSettings: () => this.resetSettings(),
+      onResetSaveData: () => this.wipeSavedProgress(),
+      onSelectRadioStation: (idx) => {
+        const st = this.audio.setRadioStation(idx);
+        this.hud.showToast(`♫ Авторадио: ${st.name}`, st.accent);
+      },
+      onTestSound: (ch) => this.audio.playTestSound(ch),
       onStartMission: (id) => this.startMissionWithFastTravel(id),
       onAbortMission: () => {
         this.missions.abortMission(this.createMissionHost());
@@ -254,7 +271,7 @@ export class Game {
         this.hud.showToast(labels[weather], '#38bdf8');
       },
       onToggleMute: () => {
-        this.audio.setMuted(!this.audio.isMuted());
+        this.updateSettings({ muted: !this.settings.muted }, true);
       },
       onCycleRadio: () => {
         const st = this.audio.cycleRadio();
@@ -262,6 +279,8 @@ export class Game {
       },
       onTriggerCheat: (code) => this.applyCheat(code),
       onReturnToMenu: () => {
+        this.hud.closeSettings();
+        this.settingsPausedPlay = false;
         this.exitPointerLock();
         this.setMode('menu');
       },
@@ -277,6 +296,8 @@ export class Game {
     });
 
     this.minimap = new MinimapRenderer(this.hud.minimapCanvas);
+    this.loadSettings();
+    this.applySettings();
     this.hud.setHasSave(this.hasSavedData());
 
     this.populateOpenWorld();
@@ -1391,11 +1412,28 @@ export class Game {
       }
 
       if (code === 'Escape') {
+        if (this.hud.isSettingsOpen()) {
+          e.preventDefault();
+          this.closeSettingsPanel();
+          return;
+        }
         if (this.mode === 'phone') this.setMode('playing');
         else if (this.mode === 'playing') this.setMode('paused');
         else if (this.mode === 'paused') this.setMode('playing');
         return;
       }
+
+      if (code === 'KeyO' && (this.mode === 'playing' || this.mode === 'paused' || this.mode === 'menu' || this.mode === 'phone')) {
+        e.preventDefault();
+        if (this.hud.isSettingsOpen()) {
+          this.closeSettingsPanel();
+        } else {
+          this.openSettingsPanel();
+        }
+        return;
+      }
+
+      if (this.hud.isSettingsOpen()) return;
 
       if (this.mode !== 'playing') return;
       this.audio.unlock();
@@ -1446,8 +1484,8 @@ export class Game {
       } else if (code === 'KeyR' && !this.player.vehicle && !this.carjackState && this.player.alive) {
         this.triggerWeaponReload();
       } else if (code === 'KeyN') {
-        this.audio.setMuted(!this.audio.isMuted());
-        this.hud.showToast(this.audio.isMuted() ? 'Звук выключен' : 'Звук включён', '#94a3b8');
+        this.updateSettings({ muted: !this.settings.muted }, true);
+        this.hud.showToast(this.settings.muted ? '🔇 Звук выключен' : '🔊 Звук включён', '#94a3b8');
       } else if (code === 'Digit1') this.trySelectWeapon('fists');
       else if (code === 'Digit2') this.trySelectWeapon('pistol');
       else if (code === 'Digit3') this.trySelectWeapon('smg');
@@ -1490,17 +1528,19 @@ export class Game {
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
     window.addEventListener('mousemove', (e) => {
-      if (this.mode !== 'playing') return;
+      if (this.mode !== 'playing' || this.hud.isSettingsOpen()) return;
+      const sens = this.settings.mouseSensitivity / 100;
+      const ySign = this.settings.invertY ? -1 : 1;
       if (this.isPointerLocked) {
-        this.camYaw -= e.movementX * 0.0028;
-        this.camPitch = THREE.MathUtils.clamp(this.camPitch + e.movementY * 0.0022, -0.15, 0.78);
+        this.camYaw -= e.movementX * 0.0028 * sens;
+        this.camPitch = THREE.MathUtils.clamp(this.camPitch + e.movementY * 0.0022 * sens * ySign, -0.15, 0.78);
       } else if (this.isDraggingCamera) {
         const dx = e.clientX - this.lastMouseX;
         const dy = e.clientY - this.lastMouseY;
         this.lastMouseX = e.clientX;
         this.lastMouseY = e.clientY;
-        this.camYaw -= dx * 0.005;
-        this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * 0.004, -0.1, 0.78);
+        this.camYaw -= dx * 0.005 * sens;
+        this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * 0.004 * sens * ySign, -0.1, 0.78);
       }
     });
 
@@ -2338,6 +2378,17 @@ export class Game {
     const dt = Math.min(0.05, Math.max(0.001, rawDt));
     this.elapsed += dt;
 
+    // Live FPS readout when enabled in Graphics settings
+    if (this.settings.showFps && rawDt > 0.0005 && rawDt < 1) {
+      this.fpsFrames++;
+      this.fpsAccum += rawDt;
+      if (this.fpsAccum >= 0.35) {
+        this.hud.updateFps(this.fpsFrames / this.fpsAccum);
+        this.fpsFrames = 0;
+        this.fpsAccum = 0;
+      }
+    }
+
     if (this.mode === 'menu') {
       this.updateMenuOrbit(dt);
       this.world.update(dt, this.elapsed, 40, -10);
@@ -2357,7 +2408,13 @@ export class Game {
       return;
     }
 
-    if (this.mode === 'paused' || this.mode === 'phone' || this.mode === 'interior' || this.mode === 'ending') {
+    if (
+      this.hud.isSettingsOpen() ||
+      this.mode === 'paused' ||
+      this.mode === 'phone' ||
+      this.mode === 'interior' ||
+      this.mode === 'ending'
+    ) {
       this.world.update(dt * 0.15, this.elapsed, this.player.x, this.player.z);
       this.audio.update(dt, false, 0, false, false, 0, true);
       this.renderer.render(this.scene, this.camera);
@@ -3541,7 +3598,9 @@ export class Game {
     const insideRoom = this.interiors.isInside();
     const inCar = !!this.player.vehicle;
     const isFlying = Boolean(this.player.vehicle?.spec.canFly && this.player.y > 1.5);
-    const dist = insideRoom ? 3.6 : isFlying ? 13.5 : inCar ? 10.2 : 5.4;
+    const camDistMul =
+      this.settings.cameraDistance === 'close' ? 0.78 : this.settings.cameraDistance === 'far' ? 1.32 : 1.0;
+    const dist = insideRoom ? 3.6 : (isFlying ? 13.5 : inCar ? 10.2 : 5.4) * camDistMul;
     const height = insideRoom ? 1.95 : isFlying ? 4.8 : inCar ? 3.8 : 2.35;
     const shoulder = insideRoom ? 0.48 : inCar ? 0 : 0.72;
 
@@ -3581,12 +3640,21 @@ export class Game {
       this.camPos.y = THREE.MathUtils.clamp(this.camPos.y, 1.0, b.ceilingY - 0.4);
     }
 
-    const targetFov = inCar && this.player.vehicle!.isNitroActive ? 75 : isFlying ? 70 : inCar ? 65 : 60;
+    const baseFov = this.settings.fov;
+    const targetFov =
+      inCar && this.player.vehicle!.isNitroActive
+        ? Math.min(98, baseFov + 13)
+        : isFlying
+        ? Math.min(94, baseFov + 8)
+        : inCar
+        ? Math.min(90, baseFov + 4)
+        : baseFov;
     this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, Math.min(1, dt * 6));
     this.camera.updateProjectionMatrix();
 
-    const sx = (Math.random() - 0.5) * this.screenShake;
-    const sy = (Math.random() - 0.5) * this.screenShake;
+    const shakeAmp = this.settings.screenShake ? this.screenShake : 0;
+    const sx = (Math.random() - 0.5) * shakeAmp;
+    const sy = (Math.random() - 0.5) * shakeAmp;
     this.camera.position.set(this.camPos.x + sx, this.camPos.y + sy, this.camPos.z);
     this.camera.lookAt(this.camLook);
   }
@@ -3788,6 +3856,104 @@ export class Game {
   // ==========================================
   // SAVE / LOAD PROGRESS
   // ==========================================
+  // SETTINGS & SAVE / LOAD SYSTEM
+  // ==========================================
+
+  private loadSettings(): void {
+    try {
+      const raw = localStorage.getItem(SETTINGS_KEY);
+      if (!raw) {
+        this.settings = { ...DEFAULT_SETTINGS };
+        return;
+      }
+      const parsed = JSON.parse(raw) as Partial<GameSettings>;
+      this.settings = { ...DEFAULT_SETTINGS, ...parsed };
+    } catch {
+      this.settings = { ...DEFAULT_SETTINGS };
+    }
+  }
+
+  private saveSettings(): void {
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(this.settings));
+    } catch {
+      // ignore storage errors in private / file:// modes
+    }
+  }
+
+  private applySettings(rerenderUi = false): void {
+    // 1. Audio mixer buses
+    this.audio.applyAudioSettings({
+      masterVolume: this.settings.masterVolume,
+      sfxVolume: this.settings.sfxVolume,
+      musicVolume: this.settings.musicVolume,
+      engineVolume: this.settings.engineVolume,
+      muted: this.settings.muted,
+    });
+
+    // 2. Renderer quality & shadows & draw distance
+    const q = this.settings.graphicsQuality;
+    const maxDpr = window.devicePixelRatio || 1;
+    const dpr = q === 'low' ? Math.min(maxDpr, 0.85) : q === 'medium' ? Math.min(maxDpr, 1.3) : Math.min(maxDpr, 2);
+    this.renderer.setPixelRatio(dpr);
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+
+    const shadowsOn = q !== 'low';
+    if (this.renderer.shadowMap.enabled !== shadowsOn) {
+      this.renderer.shadowMap.enabled = shadowsOn;
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+
+    this.camera.far = q === 'low' ? 720 : q === 'medium' ? 980 : 1250;
+    this.camera.fov = this.settings.fov;
+    this.camera.updateProjectionMatrix();
+
+    // 3. HUD visibility & synced state
+    this.hud.syncSettings(this.settings, this.audio.getRadioStationIndex(), rerenderUi);
+  }
+
+  private updateSettings(partial: Partial<GameSettings>, rerenderUi = false): void {
+    this.settings = { ...this.settings, ...partial };
+    this.saveSettings();
+    this.applySettings(rerenderUi);
+  }
+
+  private openSettingsPanel(): void {
+    this.audio.unlock();
+    this.audio.playUiClick();
+    this.settingsPausedPlay = this.mode === 'playing';
+    if (this.settingsPausedPlay) {
+      this.keys.clear();
+      this.mouseDown = false;
+      this.exitPointerLock();
+    }
+    this.hud.openSettings(this.settings, this.audio.getRadioStationIndex());
+  }
+
+  private closeSettingsPanel(): void {
+    this.audio.playUiClick();
+    this.hud.closeSettings();
+    this.settingsPausedPlay = false;
+  }
+
+  private resetSettings(): void {
+    this.settings = { ...DEFAULT_SETTINGS };
+    this.saveSettings();
+    this.applySettings(true);
+    this.audio.playUiClick();
+    this.hud.showToast('↺ Все настройки сброшены по умолчанию', '#38bdf8');
+  }
+
+  private wipeSavedProgress(): void {
+    try {
+      localStorage.removeItem(SAVE_KEY);
+    } catch {
+      // ignore
+    }
+    this.hud.setHasSave(false);
+    this.audio.playUiClick();
+    this.hud.showToast('🗑 Сохранение сюжета удалено', '#f87171');
+  }
 
   private hasSavedData(): boolean {
     try {
@@ -3797,7 +3963,8 @@ export class Game {
     }
   }
 
-  private saveProgress(): void {
+  private saveProgress(force = false): void {
+    if (!force && !this.settings.autoSave) return;
     try {
       const data: SaveData = {
         cash: this.cash,

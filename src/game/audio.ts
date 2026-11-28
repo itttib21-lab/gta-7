@@ -6,6 +6,7 @@ export class AudioSystem {
   private masterGain: GainNode | null = null;
   private sfxGain: GainNode | null = null;
   private musicGain: GainNode | null = null;
+  private vehicleBusGain: GainNode | null = null;
 
   private engineOsc: OscillatorNode | null = null;
   private engineSubOsc: OscillatorNode | null = null;
@@ -19,7 +20,10 @@ export class AudioSystem {
   private noiseBuffer: AudioBuffer | null = null;
 
   private muted = false;
-  private masterVolume = 0.65;
+  private masterVolume = 0.8;
+  private sfxVolume = 0.85;
+  private musicVolume = 0.6;
+  private engineVolume = 0.75;
   private radioStation = 1; // 0 = off, 1..3 = stations
   private inVehicle = false;
   private radioStep = 0;
@@ -37,12 +41,16 @@ export class AudioSystem {
       this.masterGain.connect(this.ctx.destination);
 
       this.sfxGain = this.ctx.createGain();
-      this.sfxGain.gain.value = 0.85;
+      this.sfxGain.gain.value = this.sfxVolume;
       this.sfxGain.connect(this.masterGain);
 
       this.musicGain = this.ctx.createGain();
-      this.musicGain.gain.value = 0.28;
+      this.musicGain.gain.value = this.musicVolume * 0.48;
       this.musicGain.connect(this.masterGain);
+
+      this.vehicleBusGain = this.ctx.createGain();
+      this.vehicleBusGain.gain.value = this.engineVolume;
+      this.vehicleBusGain.connect(this.masterGain);
 
       this.noiseBuffer = this.createNoiseBuffer();
       this.setupContinuousLoops();
@@ -64,7 +72,7 @@ export class AudioSystem {
   }
 
   private setupContinuousLoops(): void {
-    if (!this.ctx || !this.sfxGain || !this.noiseBuffer) return;
+    if (!this.ctx || !this.vehicleBusGain || !this.noiseBuffer) return;
 
     // Engine synth
     this.engineFilter = this.ctx.createBiquadFilter();
@@ -85,7 +93,7 @@ export class AudioSystem {
     this.engineOsc.connect(this.engineFilter);
     this.engineSubOsc.connect(this.engineFilter);
     this.engineFilter.connect(this.engineGain);
-    this.engineGain.connect(this.sfxGain);
+    this.engineGain.connect(this.vehicleBusGain);
 
     this.engineOsc.start();
     this.engineSubOsc.start();
@@ -97,7 +105,7 @@ export class AudioSystem {
     this.sirenGain = this.ctx.createGain();
     this.sirenGain.gain.value = 0;
     this.sirenOsc.connect(this.sirenGain);
-    this.sirenGain.connect(this.sfxGain);
+    this.sirenGain.connect(this.vehicleBusGain);
     this.sirenOsc.start();
 
     // Tire screech noise loop
@@ -112,8 +120,38 @@ export class AudioSystem {
     this.screechGain.gain.value = 0;
     screechSrc.connect(screechFilter);
     screechFilter.connect(this.screechGain);
-    this.screechGain.connect(this.sfxGain);
+    this.screechGain.connect(this.vehicleBusGain);
     screechSrc.start();
+  }
+
+  public applyAudioSettings(opts: {
+    masterVolume: number;
+    sfxVolume: number;
+    musicVolume: number;
+    engineVolume: number;
+    muted: boolean;
+  }): void {
+    this.masterVolume = Math.max(0, Math.min(1, opts.masterVolume / 100));
+    this.sfxVolume = Math.max(0, Math.min(1, opts.sfxVolume / 100));
+    this.musicVolume = Math.max(0, Math.min(1, opts.musicVolume / 100));
+    this.engineVolume = Math.max(0, Math.min(1, opts.engineVolume / 100));
+    this.muted = opts.muted;
+
+    if (this.ctx) {
+      const now = this.ctx.currentTime;
+      if (this.masterGain) {
+        this.masterGain.gain.setTargetAtTime(this.muted ? 0 : this.masterVolume, now, 0.03);
+      }
+      if (this.sfxGain) {
+        this.sfxGain.gain.setTargetAtTime(this.sfxVolume, now, 0.03);
+      }
+      if (this.musicGain) {
+        this.musicGain.gain.setTargetAtTime(this.musicVolume * 0.48, now, 0.03);
+      }
+      if (this.vehicleBusGain) {
+        this.vehicleBusGain.gain.setTargetAtTime(this.engineVolume, now, 0.03);
+      }
+    }
   }
 
   public setMuted(muted: boolean): void {
@@ -145,8 +183,61 @@ export class AudioSystem {
     return RADIO_STATIONS[this.radioStation];
   }
 
+  public setRadioStation(index: number): (typeof RADIO_STATIONS)[number] {
+    this.radioStation = Math.max(0, Math.min(RADIO_STATIONS.length - 1, Math.floor(index)));
+    this.radioStep = 0;
+    this.playUiClick();
+    return RADIO_STATIONS[this.radioStation];
+  }
+
+  public getRadioStationIndex(): number {
+    return this.radioStation;
+  }
+
   public getRadioStation(): (typeof RADIO_STATIONS)[number] {
     return RADIO_STATIONS[this.radioStation];
+  }
+
+  public playTestSound(channel: 'sfx' | 'music' | 'engine' = 'sfx'): void {
+    this.unlock();
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    if (channel === 'music' && this.musicGain) {
+      // Short synthwave preview chord through musicGain!
+      [220, 277.18, 329.63, 440].forEach((freq, i) => {
+        const osc = this.ctx!.createOscillator();
+        const g = this.ctx!.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, now + i * 0.055);
+        g.gain.setValueAtTime(0.24, now + i * 0.055);
+        g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.055 + 0.28);
+        osc.connect(g);
+        g.connect(this.musicGain!);
+        osc.start(now + i * 0.055);
+        osc.stop(now + i * 0.055 + 0.3);
+      });
+    } else if (channel === 'engine' && this.vehicleBusGain) {
+      // Short engine rev preview through vehicleBusGain!
+      const osc = this.ctx.createOscillator();
+      const lp = this.ctx.createBiquadFilter();
+      const g = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(75, now);
+      osc.frequency.exponentialRampToValueAtTime(190, now + 0.16);
+      osc.frequency.exponentialRampToValueAtTime(85, now + 0.36);
+      lp.type = 'lowpass';
+      lp.frequency.value = 520;
+      g.gain.setValueAtTime(0.18, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+      osc.connect(lp);
+      lp.connect(g);
+      g.connect(this.vehicleBusGain);
+      osc.start(now);
+      osc.stop(now + 0.4);
+    } else {
+      // Crisp metallic chime + latch through sfxGain!
+      this.playToneSequence([523.25, 659.25, 783.99], 0.065, 'triangle', 0.16);
+    }
   }
 
   public update(
