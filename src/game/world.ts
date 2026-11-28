@@ -206,7 +206,17 @@ export class CityWorld {
   private ferrisWheel?: THREE.Group;
   private lighthouseBeam?: THREE.Group;
   private veritasCrownRing?: THREE.Mesh;
+  private atcRadar?: THREE.Group;
   private yachts: { group: THREE.Group; baseY: number; phase: number }[] = [];
+  public stuntRamps: {
+    x: number;
+    z: number;
+    halfW: number;
+    halfL: number;
+    height: number;
+    dirX: number;
+    dirZ: number;
+  }[] = [];
   private portalRings: { ring: THREE.Mesh; beacon: THREE.Mesh }[] = [];
 
   // Living World Ambience (Helicopter, Neon Blimp, Seagulls, Sailing Boats, Traffic Lights, Beach Volleyball)
@@ -248,6 +258,7 @@ export class CityWorld {
     this.buildCityBlocks();
     this.buildBeachAndOcean();
     this.buildSouthDocks();
+    this.buildExpandedWorld();
     this.buildInteractivePortals();
     this.buildStreetProps();
     this.buildLivingAmbience();
@@ -375,31 +386,31 @@ export class CityWorld {
     cityGround.receiveShadow = true;
     this.scene.add(cityGround);
 
-    // West & North mountain greenery strips
+    // Expanded West & North playable terrain greenery (Airport SVX, Vera-Ring Raceway & Serra-Alta Hills!)
     const grassMat = new THREE.MeshStandardMaterial({ map: this.textures.grass, roughness: 0.95 });
-    const westStrip = new THREE.Mesh(new THREE.PlaneGeometry(240, 760), grassMat);
+    const westStrip = new THREE.Mesh(new THREE.PlaneGeometry(340, 960), grassMat);
     westStrip.rotation.x = -Math.PI / 2;
-    westStrip.position.set(-380, -0.04, 0);
+    westStrip.position.set(-438, -0.04, -75);
     westStrip.receiveShadow = true;
     this.scene.add(westStrip);
 
-    const northStrip = new THREE.Mesh(new THREE.PlaneGeometry(780, 240), grassMat);
+    const northStrip = new THREE.Mesh(new THREE.PlaneGeometry(980, 320), grassMat);
     northStrip.rotation.x = -Math.PI / 2;
-    northStrip.position.set(20, -0.04, -380);
+    northStrip.position.set(-40, -0.04, -428);
     northStrip.receiveShadow = true;
     this.scene.add(northStrip);
 
-    // Scenic Serra-Alta & Morro-Sol mountain range in West & North
+    // Towering Scenic Serra-Alta & Western Coastal Mountain Range framing the expanded mega-map!
     const hillMat = new THREE.MeshStandardMaterial({ color: 0x264148, roughness: 0.94 });
     const hillPositions: [number, number, number, number][] = [
-      [-355, -210, 105, 76],
-      [-370, -35, 118, 92],
-      [-355, 145, 102, 72],
-      [-340, 275, 86, 56],
-      [-210, -360, 115, 84],
-      [-30, -370, 130, 96],
-      [145, -355, 110, 78],
-      [285, -345, 92, 62],
+      [-575, -340, 128, 96],
+      [-590, -110, 136, 112],
+      [-585, 110, 126, 94],
+      [-560, 290, 112, 78],
+      [-370, -545, 132, 102],
+      [-140, -560, 148, 122],
+      [95, -555, 140, 114],
+      [310, -535, 118, 86],
     ];
     for (const [hx, hz, hr, hh] of hillPositions) {
       const hill = new THREE.Mesh(new THREE.ConeGeometry(hr, hh, 7), hillMat);
@@ -407,13 +418,13 @@ export class CityWorld {
       this.scene.add(hill);
     }
 
-    // Giant Illuminated "SANTA VERA" Hollywood-style landmark sign on Serra-Alta northern hill!
+    // Giant Illuminated "SANTA VERA" Hollywood-style landmark sign towering over Serra-Alta Hills!
     this.addSignBoard(
-      -20,
-      46,
-      -315,
-      86,
-      16,
+      0,
+      48,
+      -472,
+      96,
+      18,
       0,
       'SANTA VERA',
       'ГОРОД МЕЧТЫ И ТЕНЕЙ',
@@ -422,13 +433,13 @@ export class CityWorld {
       '#05d9e8'
     );
 
-    // Rio-style Morro-Sol tiered hillside favelas perched along the western ridge!
+    // Rio-style Morro-Sol tiered hillside favelas perched along the dramatic far-west ridge behind the Airport!
     const favelaColors = [0xd97706, 0xe11d48, 0x0284c7, 0xdc2626, 0xea580c, 0x16a34a, 0xf59e0b, 0x9333ea];
     const favelaMats = favelaColors.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 }));
-    for (let tier = 0; tier < 4; tier++) {
-      for (let i = 0; i < 18; i++) {
-        const fx = -282 - tier * 12 - ((i * 7) % 5);
-        const fz = -225 + i * 26 + (tier % 2) * 8;
+    for (let tier = 0; tier < 3; tier++) {
+      for (let i = 0; i < 16; i++) {
+        const fx = -496 - tier * 12 - ((i * 7) % 5);
+        const fz = -240 + i * 32 + (tier % 2) * 8;
         const fy = 4.5 + tier * 8.2;
         const fw = 7.2 + ((i + tier) % 4) * 1.4;
         const fh = 5.2 + ((i * 3 + tier) % 3) * 1.9;
@@ -1870,6 +1881,429 @@ export class CityWorld {
     }
   }
 
+  private buildExpandedWorld(): void {
+    const asphaltMat = new THREE.MeshStandardMaterial({ color: 0x262c38, roughness: 0.88, metalness: 0.08 });
+    const concreteMat = new THREE.MeshStandardMaterial({ map: this.textures.concrete, roughness: 0.9 });
+    const whiteStripeMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+    const yellowStripeMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+    const blueEdgeMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    const redCurbMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.65 });
+    const whiteCurbMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.65 });
+
+    // =========================================================================
+    // 1. МЕЖДУНАРОДНЫЙ АЭРОПОРТ САНТА-ВЕРА (SVX) — WEST EXPANSION (-475..-270)
+    // =========================================================================
+    const apron = new THREE.Mesh(new THREE.BoxGeometry(204, 0.2, 430), concreteMat);
+    apron.position.set(-374, 0.08, -42);
+    apron.receiveShadow = true;
+    this.scene.add(apron);
+
+    // Connecting access avenues from Western City (-245) into Airport & Raceway
+    for (const az of [-105, -35, 35, 105, 245]) {
+      const conn = new THREE.Mesh(new THREE.BoxGeometry(44, 0.22, 16), asphaltMat);
+      conn.position.set(-268, 0.1, az);
+      conn.receiveShadow = true;
+      this.scene.add(conn);
+    }
+
+    // 370m Main Asphalt Runway (X = -424, Z = -225..145)
+    const runway = new THREE.Mesh(new THREE.BoxGeometry(32, 0.24, 376), asphaltMat);
+    runway.position.set(-424, 0.11, -40);
+    runway.receiveShadow = true;
+    this.scene.add(runway);
+
+    // Runway threshold bars, centerlines & glowing taxiway edge lights
+    for (const tz of [-216, 136]) {
+      for (let k = -3; k <= 3; k++) {
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.04, 12), whiteStripeMat);
+        bar.position.set(-424 + k * 3.8, 0.24, tz);
+        this.scene.add(bar);
+      }
+    }
+    for (let rz = -196; rz <= 118; rz += 22) {
+      const dash = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.04, 11), whiteStripeMat);
+      dash.position.set(-424, 0.24, rz);
+      this.scene.add(dash);
+    }
+    const edgeLightGeo = new THREE.SphereGeometry(0.32, 6, 6);
+    for (let rz = -220; rz <= 140; rz += 24) {
+      const lL = new THREE.Mesh(edgeLightGeo, blueEdgeMat);
+      lL.position.set(-441, 0.45, rz);
+      const lR = new THREE.Mesh(edgeLightGeo, blueEdgeMat);
+      lR.position.set(-407, 0.45, rz);
+      this.scene.add(lL, lR);
+    }
+
+    // Airport Glass Passenger Terminal
+    this.addBuilding(-316, -12, 34, 64, 14, 'glass', 0xdbeafe, 'airport', 0x38bdf8, { stepped: false });
+    this.addSignBoard(-334, 11.2, -12, 26, 4.8, -Math.PI / 2, 'АЭРОПОРТ SVX', 'МЕЖДУНАРОДНЫЙ ТЕРМИНАЛ', '#0c192c', '#38bdf8', '#0284c7');
+
+    // Tall ATC Control Tower with rotating 3D radar dish!
+    this.addBuilding(-318, 72, 14, 14, 34, 'modern', 0xf8fafc, 'airport', 0x05d9e8);
+    const towerCab = new THREE.Mesh(
+      new THREE.CylinderGeometry(7.2, 5.2, 5.2, 10),
+      new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.15, metalness: 0.85 })
+    );
+    towerCab.position.set(-318, 36.8, 72);
+    const towerRoof = new THREE.Mesh(
+      new THREE.CylinderGeometry(7.6, 7.6, 0.9, 10),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5 })
+    );
+    towerRoof.position.set(-318, 39.8, 72);
+    const radarGroup = new THREE.Group();
+    radarGroup.position.set(-318, 42.2, 72);
+    const radarMast = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.45, 3.2, 6), new THREE.MeshStandardMaterial({ color: 0x94a3b8 }));
+    radarMast.position.y = -0.8;
+    const radarBar = new THREE.Mesh(new THREE.BoxGeometry(6.4, 1.3, 0.45), new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0x38bdf8, emissiveIntensity: 0.4 }));
+    radarBar.position.y = 0.8;
+    radarGroup.add(radarMast, radarBar);
+    this.scene.add(towerCab, towerRoof, radarGroup);
+    this.atcRadar = radarGroup;
+
+    // Aircraft Hangars (Hangar 1 at (-348, -124) hosts the interactive 'Ангар SVX Экзотик' portal at (-348, -102)!)
+    this.addBuilding(-348, -126, 36, 26, 13, 'industrial', 0xdbeafe, 'shop', 0x38bdf8);
+    this.addSignBoard(-348, 11.4, -112.4, 24, 4.2, 0, 'АНГАР SVX ЭКЗОТИК', 'СУПЕРКАРЫ И АЭРОМОБИЛИ', '#0f172a', '#38bdf8', '#0ea5e9');
+    this.addBuilding(-348, -184, 38, 28, 14, 'industrial', 0xcbd5e1, 'airport', 0xf59e0b);
+
+    // 3 Parked 3D Commercial Jetliners & Private Business Jet on the Airport Apron!
+    this.addParkedAirliner(-374, 28, Math.PI * 0.5, 1.15, 0xf8fafc, 0x0284c7);
+    this.addParkedAirliner(-374, -48, Math.PI * 0.5, 1.0, 0xf8fafc, 0xe11d48);
+    this.addParkedAirliner(-382, -160, Math.PI * 0.35, 0.65, 0x1e293b, 0xfbbf24);
+
+    // Stunt Jump Ramps on the Airport Runway & Apron!
+    this.addStuntRamp(-424, -145, 11, 16, 4.4, 0, -1); // Launch North off runway!
+    this.addStuntRamp(-424, 55, 11, 16, 4.4, 0, 1);    // Launch South off runway!
+
+    // =========================================================================
+    // 2. ГОНОЧНЫЙ ТРЕК «ВЕРА-РИНГ» — SOUTHWEST EXPANSION (-468..-282, 184..332)
+    // =========================================================================
+    const trackInfield = new THREE.Mesh(
+      new THREE.BoxGeometry(192, 0.18, 152),
+      new THREE.MeshStandardMaterial({ map: this.textures.grass, roughness: 0.95 })
+    );
+    trackInfield.position.set(-374, 0.04, 258);
+    this.scene.add(trackInfield);
+
+    // Wide paved circuit straights (North, South, West, East)
+    const trkN = new THREE.Mesh(new THREE.BoxGeometry(162, 0.22, 22), asphaltMat);
+    trkN.position.set(-374, 0.11, 202);
+    const trkS = new THREE.Mesh(new THREE.BoxGeometry(162, 0.22, 22), asphaltMat);
+    trkS.position.set(-374, 0.11, 314);
+    const trkW = new THREE.Mesh(new THREE.BoxGeometry(22, 0.22, 134), asphaltMat);
+    trkW.position.set(-444, 0.11, 258);
+    const trkE = new THREE.Mesh(new THREE.BoxGeometry(22, 0.22, 134), asphaltMat);
+    trkE.position.set(-304, 0.11, 258);
+    this.scene.add(trkN, trkS, trkW, trkE);
+
+    // Red-white FIA racing curbs along corners
+    for (let ci = 0; ci < 12; ci++) {
+      const cm = ci % 2 === 0 ? redCurbMat : whiteCurbMat;
+      const curbN = new THREE.Mesh(new THREE.BoxGeometry(9, 0.26, 2.2), cm);
+      curbN.position.set(-428 + ci * 10, 0.14, 214);
+      const curbS = curbN.clone();
+      curbS.position.z = 302;
+      this.scene.add(curbN, curbS);
+    }
+
+    // Start/Finish Neon Arch Gantry on the North Straight!
+    const archMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7, roughness: 0.35 });
+    const legA = new THREE.Mesh(new THREE.BoxGeometry(1.4, 9.5, 1.4), archMat);
+    legA.position.set(-374, 4.75, 190);
+    const legB = legA.clone();
+    legB.position.z = 214;
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.8, 26), archMat);
+    beam.position.set(-374, 9.4, 202);
+    this.scene.add(legA, legB, beam);
+    this.addSignBoard(-372.6, 9.4, 202, 22, 2.6, Math.PI / 2, 'ВЕРА-РИНГ GP', 'ДРИФТ И ДРАГ-АРЕНА', '#111827', '#ef4444', '#facc15');
+
+    // Race Spectator Grandstand & Pit Box (in the safe center infield)
+    this.addBuilding(-374, 258, 52, 20, 9, 'modern', 0xf8fafc, 'raceway', 0xef4444);
+    this.addStuntRamp(-374, 314, 10, 14, 3.8, -1, 0); // Drift-circuit launch ramp!
+
+    // =========================================================================
+    // 3. ХОЛМЫ СЕРРА-АЛЬТА, КОЛЬЦЕВОЕ ШОССЕ И ОБСЕРВАТОРИЯ — NORTH (-460..310, -455..-270)
+    // =========================================================================
+    // Grand Northern Ring Highway (Z = -305) from Airport (-424) to North Sol-Beach (+255)
+    const northHwy = new THREE.Mesh(new THREE.BoxGeometry(690, 0.22, 18), asphaltMat);
+    northHwy.position.set(-84, 0.1, -305);
+    northHwy.receiveShadow = true;
+    this.scene.add(northHwy);
+
+    for (let hx = -415; hx <= 245; hx += 20) {
+      const dash = new THREE.Mesh(new THREE.BoxGeometry(10, 0.04, 0.45), yellowStripeMat);
+      dash.position.set(hx, 0.23, -305);
+      this.scene.add(dash);
+    }
+
+    // 5 North-South feeder roads linking the 7x7 city avenues & airport straight to the Northern Highway
+    for (const fx of [-424, -245, -105, 35, 175]) {
+      const feeder = new THREE.Mesh(new THREE.BoxGeometry(16, 0.22, 64), asphaltMat);
+      feeder.position.set(fx, 0.1, -274);
+      feeder.receiveShadow = true;
+      this.scene.add(feeder);
+    }
+
+    // Observatory Access Road & Scenic Geodesic Observatory at (-95, -412)!
+    const obsRoad = new THREE.Mesh(new THREE.BoxGeometry(16, 0.22, 86), asphaltMat);
+    obsRoad.position.set(-95, 0.1, -352);
+    this.scene.add(obsRoad);
+
+    const obsPlaza = new THREE.Mesh(new THREE.CylinderGeometry(28, 30, 0.3, 20), concreteMat);
+    obsPlaza.position.set(-95, 0.12, -395);
+    this.scene.add(obsPlaza);
+
+    this.addBuilding(-95, -414, 34, 22, 12, 'modern', 0xf8fafc, 'observatory', 0x38bdf8);
+    const obsDome = new THREE.Mesh(
+      new THREE.SphereGeometry(11.5, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.52),
+      new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.3, metalness: 0.25 })
+    );
+    obsDome.position.set(-95, 12.2, -414);
+    const obsSlit = new THREE.Mesh(new THREE.BoxGeometry(2.4, 9, 12), new THREE.MeshStandardMaterial({ color: 0x0f172a }));
+    obsSlit.position.set(-95, 17.5, -409);
+    this.scene.add(obsDome, obsSlit);
+    this.addSignBoard(-95, 10.2, -402.5, 22, 3.8, 0, 'ОБСЕРВАТОРИЯ', 'СЕРРА-АЛЬТА • ПАНОРАМА', '#0f172a', '#e0f2fe', '#38bdf8');
+
+    // 3 Luxury Mediterranean Cliffside Mansions with Turquoise Pools!
+    // Center Villa at (115, -360) hosts the interactive 'Вилла Серра-Альта' safehouse at (115, -334)!
+    const poolMat = new THREE.MeshStandardMaterial({
+      color: 0x06b6d4,
+      emissive: 0x0891b2,
+      emissiveIntensity: 0.45,
+      roughness: 0.12,
+      metalness: 0.4,
+    });
+    const villas: [number, number, string?][] = [
+      [115, -362, 'safehouse'],
+      [18, -365, undefined],
+      [212, -362, undefined],
+    ];
+    for (const [vx, vz, tag] of villas) {
+      const drive = new THREE.Mesh(new THREE.BoxGeometry(12, 0.2, 46), concreteMat);
+      drive.position.set(vx, 0.1, vz + 32);
+      this.scene.add(drive);
+
+      this.addBuilding(vx, vz, 34, 24, 11, 'mediterranean', 0xffffff, tag, tag ? 0x4ade80 : undefined, {
+        pitchedRoof: true,
+      });
+      // Backyard turquoise swimming pool
+      const pool = new THREE.Mesh(new THREE.BoxGeometry(16, 0.25, 9), poolMat);
+      pool.position.set(vx, 0.18, vz - 18);
+      this.scene.add(pool);
+
+      this.addPalmTree(vx - 20, vz + 12);
+      this.addPalmTree(vx + 20, vz + 12);
+      this.addLeafyTree(vx - 19, vz - 16);
+      this.addLeafyTree(vx + 19, vz - 16);
+    }
+    this.addSignBoard(115, 9.2, -349.4, 20, 3.4, 0, 'ВИЛЛА СЕРРА-АЛЬТА', 'УБЕЖИЩЕ НА ХОЛМАХ', '#052e16', '#86efac', '#4ade80');
+
+    // Lush hillside cypress/boulevard groves along the Northern Highway
+    for (let gx = -260; gx <= 260; gx += 46) {
+      if (Math.abs(gx - 115) < 28 || Math.abs(gx + 95) < 28) continue;
+      this.addLeafyTree(gx, -326);
+      this.addPalmTree(gx + 16, -286);
+    }
+
+    // Scenic Stunt Ramp overlooking the city from Serra-Alta!
+    this.addStuntRamp(-38, -338, 10, 14, 4.0, 0, 1);
+
+    // =========================================================================
+    // 4. ОСТРОВ КОНТРАБАНДИСТОВ — EAST-SOUTH OCEAN ISLAND (485, 175)
+    // =========================================================================
+    const smgX = LANDMARKS.smugglersIsland.x;
+    const smgZ = LANDMARKS.smugglersIsland.z;
+    const islandMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(28, 36, 2.2, 18),
+      new THREE.MeshStandardMaterial({ map: this.textures.sand, roughness: 0.92 })
+    );
+    islandMesh.position.set(smgX, -0.6, smgZ);
+    islandMesh.receiveShadow = true;
+    this.scene.add(islandMesh);
+
+    // Wooden Smuggler's Dock facing west toward Sol-Beach Marina
+    const smgDock = new THREE.Mesh(
+      new THREE.BoxGeometry(22, 0.5, 6.2),
+      new THREE.MeshStandardMaterial({ color: 0x7c5438, roughness: 0.88 })
+    );
+    smgDock.position.set(smgX - 31, 0.28, smgZ);
+    this.scene.add(smgDock);
+
+    // Corrugated Smuggler Warehouse + Helipad + Campfire + Palms
+    this.addBuilding(smgX + 8, smgZ - 7, 14, 11, 6.5, 'industrial', 0x94a3b8, 'smugglers', 0xf59e0b);
+    const smgHeli = new THREE.Mesh(
+      new THREE.PlaneGeometry(14, 14),
+      new THREE.MeshStandardMaterial({ map: this.textures.helipad, roughness: 0.85 })
+    );
+    smgHeli.rotation.x = -Math.PI / 2;
+    smgHeli.position.set(smgX - 8, 0.56, smgZ + 10);
+    this.scene.add(smgHeli);
+
+    const campfire = new THREE.Mesh(
+      new THREE.ConeGeometry(1.1, 2.0, 6),
+      new THREE.MeshBasicMaterial({ color: 0xf97316 })
+    );
+    campfire.position.set(smgX - 4, 1.35, smgZ - 11);
+    this.scene.add(campfire);
+    for (const [px, pz] of [
+      [-18, -12],
+      [18, 12],
+      [6, 18],
+      [-15, 16],
+      [20, -4],
+    ]) {
+      this.addPalmTree(smgX + px, smgZ + pz);
+    }
+  }
+
+  private addParkedAirliner(
+    x: number,
+    z: number,
+    yaw: number,
+    scale: number,
+    bodyHex: number,
+    accentHex: number
+  ): void {
+    const g = new THREE.Group();
+    g.position.set(x, 0.25, z);
+    g.rotation.y = yaw;
+    g.scale.setScalar(scale);
+
+    const hullMat = new THREE.MeshStandardMaterial({ color: bodyHex, roughness: 0.28, metalness: 0.55 });
+    const accentMat = new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.35, metalness: 0.45 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.7 });
+
+    const fuselage = new THREE.Mesh(new THREE.CylinderGeometry(1.85, 1.85, 22, 12), hullMat);
+    fuselage.rotation.x = Math.PI / 2;
+    fuselage.position.y = 3.2;
+    fuselage.castShadow = true;
+
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(1.85, 4.5, 12), hullMat);
+    nose.rotation.x = Math.PI / 2;
+    nose.position.set(0, 3.2, 13.2);
+
+    const cockpit = new THREE.Mesh(
+      new THREE.BoxGeometry(2.1, 0.75, 1.8),
+      new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.1, metalness: 0.9 })
+    );
+    cockpit.position.set(0, 3.7, 11.4);
+
+    const wings = new THREE.Mesh(new THREE.BoxGeometry(24, 0.45, 4.6), hullMat);
+    wings.position.set(0, 2.75, 0.8);
+    wings.castShadow = true;
+
+    const tailFin = new THREE.Mesh(new THREE.BoxGeometry(0.45, 6.2, 4.2), accentMat);
+    tailFin.position.set(0, 6.2, -9.2);
+
+    const hStab = new THREE.Mesh(new THREE.BoxGeometry(8.8, 0.32, 2.2), hullMat);
+    hStab.position.set(0, 3.5, -10.2);
+
+    const engGeo = new THREE.CylinderGeometry(0.85, 0.78, 3.2, 10);
+    engGeo.rotateX(Math.PI / 2);
+    const engL = new THREE.Mesh(engGeo, darkMat);
+    engL.position.set(-5.8, 2.0, 1.8);
+    const engR = engL.clone();
+    engR.position.x = 5.8;
+
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(3.75, 0.42, 21), accentMat);
+    stripe.position.y = 3.1;
+
+    // Landing gear struts
+    for (const [gx, gz] of [
+      [0, 9.2],
+      [-2.8, 0.2],
+      [2.8, 0.2],
+    ]) {
+      const gear = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 2.6, 6), darkMat);
+      gear.position.set(gx, 1.3, gz);
+      g.add(gear);
+    }
+
+    g.add(fuselage, nose, cockpit, wings, tailFin, hStab, engL, engR, stripe);
+    this.scene.add(g);
+
+    // Compact fuselage collider so cars don't clip through the jet's center hull
+    const r = 6.2 * scale;
+    this.colliders.push({
+      minX: x - r,
+      maxX: x + r,
+      minZ: z - r,
+      maxZ: z + r,
+      height: 7 * scale,
+      tag: 'aircraft',
+    });
+    this.footprints.push({ x, z, w: 12 * scale, d: 18 * scale, color: '#64748b' });
+  }
+
+  private addStuntRamp(
+    x: number,
+    z: number,
+    width: number,
+    length: number,
+    height: number,
+    dirX: number,
+    dirZ: number
+  ): void {
+    const g = new THREE.Group();
+    g.position.set(x, 0.12, z);
+    g.rotation.y = Math.atan2(dirX, dirZ);
+
+    const slopeLen = Math.hypot(length, height);
+    const slopeAngle = Math.atan2(height, length);
+    const deckMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.55, metalness: 0.35 });
+    const railMat = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0x991b1b, emissiveIntensity: 0.5 });
+
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(width, 0.35, slopeLen), deckMat);
+    deck.position.set(0, height * 0.5, 0);
+    deck.rotation.x = -slopeAngle;
+    deck.receiveShadow = true;
+
+    const sideL = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.75, slopeLen), railMat);
+    sideL.position.set(-width * 0.48, height * 0.5 + 0.32, 0);
+    sideL.rotation.x = -slopeAngle;
+    const sideR = sideL.clone();
+    sideR.position.x = width * 0.48;
+
+    const backWall = new THREE.Mesh(
+      new THREE.BoxGeometry(width, height, 0.5),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 })
+    );
+    backWall.position.set(0, height * 0.5, length * 0.5);
+
+    g.add(deck, sideL, sideR, backWall);
+    this.scene.add(g);
+
+    this.stuntRamps.push({
+      x,
+      z,
+      halfW: width * 0.5,
+      halfL: length * 0.5,
+      height,
+      dirX,
+      dirZ,
+    });
+  }
+
+  public getRampInfo(x: number, z: number): { height: number; onRamp: boolean; nearLip: boolean; dirX: number; dirZ: number } {
+    for (const r of this.stuntRamps) {
+      const dx = x - r.x;
+      const dz = z - r.z;
+      // Project onto ramp forward (dirX, dirZ) and right (-dirZ, dirX)
+      const fwd = dx * r.dirX + dz * r.dirZ;
+      const side = dx * -r.dirZ + dz * r.dirX;
+      if (Math.abs(side) <= r.halfW + 0.5 && Math.abs(fwd) <= r.halfL + 0.6) {
+        const t = THREE.MathUtils.clamp((fwd + r.halfL) / (r.halfL * 2), 0, 1);
+        return {
+          height: t * r.height,
+          onRamp: true,
+          nearLip: t > 0.76,
+          dirX: r.dirX,
+          dirZ: r.dirZ,
+        };
+      }
+    }
+    return { height: 0, onRamp: false, nearLip: false, dirX: 0, dirZ: 1 };
+  }
+
   private buildInteractivePortals(): void {
     const ringGeo = new THREE.RingGeometry(1.7, 2.35, 24);
     ringGeo.rotateX(-Math.PI / 2);
@@ -2478,6 +2912,7 @@ export class CityWorld {
     if (this.chopperRotor) this.chopperRotor.rotation.y += dt * 11;
     if (this.ferrisWheel) this.ferrisWheel.rotation.z += dt * 0.22;
     if (this.veritasCrownRing) this.veritasCrownRing.rotation.z += dt * 0.45;
+    if (this.atcRadar) this.atcRadar.rotation.y += dt * 1.45;
     if (this.lighthouseBeam) {
       this.lighthouseBeam.rotation.y += dt * 0.55;
       this.lighthouseBeam.visible = this.nightFactor > 0.25 || this.weather === 'storm' || this.weather === 'fog';

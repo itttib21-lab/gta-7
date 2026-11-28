@@ -21,7 +21,20 @@ export type CharacterAppearance =
   | 'medic'
   | 'civilian';
 
-export type IdlePose = 'idle' | 'dance' | 'wave' | 'talk' | 'panic';
+export type IdlePose =
+  | 'idle'
+  | 'dance'
+  | 'wave'
+  | 'talk'
+  | 'panic'
+  | 'door_open'
+  | 'hijack'
+  | 'climb_in'
+  | 'roll'
+  | 'jump'
+  | 'reload'
+  | 'surrender'
+  | 'tumble';
 
 export interface PetDogRig {
   root: THREE.Group;
@@ -43,12 +56,22 @@ export interface CharacterRig {
   setWeapon: (w: WeaponId) => void;
   applyOutfit: (jacketHex: number, shirtHex: number, pantsHex: number) => void;
   resetOutfit: () => void;
-  animate: (dt: number, speed: number, aiming: boolean, punchTimer: number, idlePose?: IdlePose) => void;
+  animate: (
+    dt: number,
+    speed: number,
+    aiming: boolean,
+    punchTimer: number,
+    idlePose?: IdlePose,
+    actionProgress?: number,
+    recoilTimer?: number,
+    comboStep?: number
+  ) => void;
 }
 
 export interface VehicleRig {
   root: THREE.Group;
   bodyGroup: THREE.Group;
+  driverDoorPivot?: THREE.Group;
   wheels: THREE.Group[];
   frontWheels: THREE.Group[];
   headlights: THREE.MeshStandardMaterial[];
@@ -388,8 +411,132 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
 
   let idlePhase = seed * 2.1;
 
-  const animate = (dt: number, speed: number, aiming: boolean, punchTimer: number, idlePose: IdlePose = 'idle') => {
+  const animate = (
+    dt: number,
+    speed: number,
+    aiming: boolean,
+    punchTimer: number,
+    idlePose: IdlePose = 'idle',
+    actionProgress = 0,
+    recoilTimer = 0,
+    comboStep = 0
+  ) => {
     idlePhase += dt * 4.2;
+    // Reset dynamic action rotations smoothly unless overridden below
+    body.rotation.x *= 0.72;
+    body.rotation.y *= 0.72;
+    body.rotation.z *= 0.72;
+    leftArm.rotation.z *= 0.72;
+    rightArm.rotation.z *= 0.72;
+
+    if (idlePose === 'roll') {
+      // Full 360-degree forward combat dive-roll!
+      const p = Math.max(0, Math.min(1, actionProgress));
+      body.rotation.x = p * Math.PI * 2;
+      body.position.y = -0.32 * Math.sin(p * Math.PI) + 0.14;
+      leftArm.rotation.x = -1.6;
+      rightArm.rotation.x = -1.6;
+      leftLeg.rotation.x = 1.25;
+      rightLeg.rotation.x = 1.25;
+      head.rotation.y = 0;
+      return;
+    }
+
+    if (idlePose === 'tumble') {
+      // Yanked-out car driver / high-speed bailout backward tumble on asphalt!
+      const p = Math.max(0, Math.min(1, actionProgress));
+      if (p < 0.65) {
+        const tp = p / 0.65;
+        body.rotation.x = -Math.PI * 0.55 * Math.sin(tp * Math.PI * 0.85) - tp * Math.PI * 0.45;
+        body.rotation.z = Math.sin(tp * Math.PI * 2) * 0.45;
+        body.position.y = Math.max(-0.45, 0.25 * Math.sin(tp * Math.PI) - tp * 0.45);
+        leftArm.rotation.x = -2.2;
+        rightArm.rotation.x = -2.0;
+        leftLeg.rotation.x = 0.6;
+        rightLeg.rotation.x = -0.45;
+      } else {
+        // Scramble back up onto feet
+        const gp = (p - 0.65) / 0.35;
+        body.rotation.x = -Math.PI * 0.48 * (1 - gp);
+        body.position.y = -0.35 * (1 - gp);
+        leftArm.rotation.x = -0.8 * (1 - gp);
+        rightArm.rotation.x = -0.8 * (1 - gp);
+        leftLeg.rotation.x = 0.45 * (1 - gp);
+        rightLeg.rotation.x = -0.25 * (1 - gp);
+      }
+      return;
+    }
+
+    if (idlePose === 'door_open') {
+      // Grab car handle and pull driver door open!
+      const p = Math.max(0, Math.min(1, actionProgress));
+      const reach = Math.sin(p * Math.PI);
+      body.rotation.y = -0.35 * reach;
+      body.position.y = -0.04 * reach;
+      leftArm.rotation.x = -1.35 * reach;
+      leftArm.rotation.z = -0.25 * reach;
+      rightArm.rotation.x = -0.35 * reach;
+      leftLeg.rotation.x = 0.2 * reach;
+      rightLeg.rotation.x = -0.2 * reach;
+      return;
+    }
+
+    if (idlePose === 'hijack') {
+      // Two-handed forceful grab & yank throwing occupied driver out of the car!
+      const p = Math.max(0, Math.min(1, actionProgress));
+      const yank = Math.sin(p * Math.PI);
+      body.rotation.y = (p < 0.45 ? 0.45 : -0.65) * yank;
+      body.rotation.x = 0.22 * yank;
+      body.position.y = -0.06 * yank;
+      leftArm.rotation.x = -1.65 * yank;
+      rightArm.rotation.x = -1.55 * yank;
+      leftArm.rotation.z = -0.35 * yank;
+      rightArm.rotation.z = 0.35 * yank;
+      leftLeg.rotation.x = -0.35 * yank;
+      rightLeg.rotation.x = 0.35 * yank;
+      return;
+    }
+
+    if (idlePose === 'climb_in') {
+      // Duck head & slide smoothly into the car seat!
+      const p = Math.max(0, Math.min(1, actionProgress));
+      body.rotation.x = 0.32 * Math.sin(p * Math.PI);
+      body.position.y = -0.28 * p;
+      leftArm.rotation.x = -0.95;
+      rightArm.rotation.x = -0.85;
+      leftLeg.rotation.x = -0.85 * Math.sin(p * Math.PI);
+      rightLeg.rotation.x = 0.45 * Math.sin(p * Math.PI);
+      return;
+    }
+
+    if (idlePose === 'jump') {
+      // Dynamic airborne jump with tucked knees & balanced arms!
+      const p = Math.max(0, Math.min(1, actionProgress));
+      const air = Math.sin(p * Math.PI);
+      body.rotation.x = 0.14 * air;
+      leftLeg.rotation.x = -0.58 * air;
+      rightLeg.rotation.x = 0.48 * air;
+      leftArm.rotation.x = -1.25 * air;
+      rightArm.rotation.x = aiming && currentWeapon !== 'fists' ? -Math.PI * 0.47 : -1.1 * air;
+      leftArm.rotation.z = -0.35 * air;
+      rightArm.rotation.z = 0.35 * air;
+      body.position.y = 1.05 * air;
+      return;
+    }
+
+    if (idlePose === 'surrender') {
+      // Hands raised high above head when police attempt 1★ arrest!
+      body.position.y = Math.sin(idlePhase * 0.7) * 0.02;
+      leftArm.rotation.x = -2.65;
+      rightArm.rotation.x = -2.65;
+      leftArm.rotation.z = -0.35;
+      rightArm.rotation.z = 0.35;
+      leftLeg.rotation.x *= 0.8;
+      rightLeg.rotation.x *= 0.8;
+      head.rotation.y = Math.sin(idlePhase * 1.4) * 0.32;
+      return;
+    }
+
     if (speed > 0.25) {
       walkPhase += dt * Math.min(14, speed * 1.9);
       const swing = Math.sin(walkPhase) * Math.min(0.85, speed * 0.12);
@@ -406,6 +553,8 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
         leftArm.rotation.z *= 0.8;
         rightArm.rotation.z *= 0.8;
       }
+      // Subtle athletic forward sprint lean!
+      if (speed > 6.5) body.rotation.x = 0.12;
       body.position.y = Math.abs(Math.cos(walkPhase)) * 0.06;
       head.rotation.y *= 0.85;
     } else {
@@ -443,8 +592,43 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
       }
     }
 
+    // Reload animation overlay (works even while walking!)
+    if (idlePose === 'reload') {
+      const p = Math.max(0, Math.min(1, actionProgress));
+      const cycle = Math.sin(p * Math.PI);
+      rightArm.rotation.x = -1.15 - 0.25 * Math.sin(p * Math.PI * 2);
+      rightArm.rotation.z = -0.25 * cycle;
+      leftArm.rotation.x = p < 0.45 ? -0.45 : -1.28;
+      leftArm.rotation.z = 0.42 * cycle;
+      body.rotation.y = -0.18 * cycle;
+    }
+
+    // Crisp weapon recoil kick!
+    if (recoilTimer > 0 && currentWeapon !== 'fists') {
+      const kick = Math.sin(Math.min(1, recoilTimer * 6) * Math.PI);
+      rightArm.rotation.x -= 0.34 * kick;
+      body.rotation.x -= 0.08 * kick;
+    }
+
+    // 3-Hit Melee Combo (Right Cross -> Left Hook -> Spinning Roundhouse Kick!)
     if (punchTimer > 0 && currentWeapon === 'fists') {
-      rightArm.rotation.x = -Math.PI * 0.52 * Math.sin(punchTimer * Math.PI);
+      const swing = Math.sin(punchTimer * Math.PI);
+      const hit = comboStep % 3;
+      if (hit === 0) {
+        rightArm.rotation.x = -Math.PI * 0.58 * swing;
+        body.rotation.y = -0.45 * swing;
+      } else if (hit === 1) {
+        leftArm.rotation.x = -Math.PI * 0.62 * swing;
+        leftArm.rotation.z = 0.35 * swing;
+        body.rotation.y = 0.5 * swing;
+      } else {
+        // Spinning roundhouse kick!
+        rightLeg.rotation.x = -1.55 * swing;
+        leftArm.rotation.x = -0.8 * swing;
+        rightArm.rotation.x = 0.55 * swing;
+        body.rotation.y = (1 - punchTimer) * Math.PI * 2;
+        body.position.y = 0.14 * swing;
+      }
     }
   };
 
@@ -835,9 +1019,29 @@ export function createVehicleMesh(type: VehicleType, colorHex?: number, isTaxi =
   headlightBeams.visible = false;
   root.add(headlightBeams);
 
+  // Hinged 3D Driver-Side Door (swings open smoothly during carjacking / entry / exit!)
+  let driverDoorPivot: THREE.Group | undefined;
+  if (type !== 'sub') {
+    const doorLen = Math.min(1.25, cabinL * 0.55);
+    const doorPanelH = lowerH * 0.85;
+    driverDoorPivot = new THREE.Group();
+    driverDoorPivot.position.set(w * 0.5 + 0.02, 0.38 + lowerH * 0.5, cabinZ + doorLen * 0.55);
+
+    const doorPanel = new THREE.Mesh(new THREE.BoxGeometry(0.08, doorPanelH, doorLen), paintMat);
+    doorPanel.position.set(0, 0, -doorLen * 0.5);
+    const doorGlass = new THREE.Mesh(new THREE.BoxGeometry(0.05, cabinH * 0.62, doorLen * 0.82), glassMat);
+    doorGlass.position.set(-0.04, doorPanelH * 0.5 + cabinH * 0.3, -doorLen * 0.52);
+    const doorHandle = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.22), chromeMat);
+    doorHandle.position.set(0.05, doorPanelH * 0.22, -doorLen * 0.78);
+
+    driverDoorPivot.add(doorPanel, doorGlass, doorHandle);
+    bodyGroup.add(driverDoorPivot);
+  }
+
   return {
     root,
     bodyGroup,
+    driverDoorPivot,
     wheels,
     frontWheels,
     headlights,

@@ -34,6 +34,7 @@ import {
   CharacterAppearance,
   createPursuitHelicopterMesh,
   createRoadblockMesh,
+  IdlePose,
   PursuitChopperRig,
 } from './models';
 import { ParticleSystem, WorldBeacon } from './particles';
@@ -156,6 +157,18 @@ export class Game {
   private dialogueQueue: DialogueLine[] = [];
   private activeDialogue: DialogueLine | null = null;
   private dialogueTimer = 0;
+
+  // Animated Carjacking / Vehicle Entry State Machine!
+  private carjackState: {
+    vehicle: Vehicle;
+    stage: 'approach' | 'open' | 'hijack' | 'climb';
+    timer: number;
+    duration: number;
+    wasOccupied: boolean;
+    driverEjected: boolean;
+    climbStartX: number;
+    climbStartZ: number;
+  } | null = null;
 
   // Camera state
   private camYaw = Math.PI;
@@ -289,6 +302,28 @@ export class Game {
     const boat = this.spawnVehicle('sub', LANDMARKS.pierBoat.x, LANDMARKS.pierBoat.z, Math.PI / 2, 'parked', 0xfacc15);
     boat.y = -0.1;
 
+    // ─── EXPANDED WORLD VEHICLES: Airport SVX, Vera-Ring GP, Serra Alta Hills & Smuggler's Island ───
+    // 1. Airport SVX (West): Hangar supercar, runway hovercar, airport security patrol & cargo van
+    this.spawnVehicle('sports', LANDMARKS.airportHangar.x + 8, LANDMARKS.airportHangar.z + 18, Math.PI / 2, 'parked', 0xf97316);
+    this.spawnVehicle('hovercar', LANDMARKS.airportRunwayStart.x, LANDMARKS.airportRunwayStart.z - 25, Math.PI, 'parked', 0x38bdf8);
+    this.spawnVehicle('police', LANDMARKS.airportTerminal.x + 14, LANDMARKS.airportTerminal.z - 16, Math.PI, 'parked', 0x0f172a);
+    this.spawnVehicle('van', LANDMARKS.airportTerminal.x + 18, LANDMARKS.airportTerminal.z + 32, 0, 'parked', 0xe2e8f0);
+
+    // 2. Vera-Ring GP Raceway (Southwest): 3 Racing Supercars lined up on the starting grid!
+    this.spawnVehicle('sports', LANDMARKS.veraRingStart.x - 4, LANDMARKS.veraRingStart.z - 5, Math.PI / 2, 'parked', 0xef4444);
+    this.spawnVehicle('sports', LANDMARKS.veraRingStart.x - 4, LANDMARKS.veraRingStart.z + 5, Math.PI / 2, 'parked', 0x22d3ee);
+    this.spawnVehicle('sports', LANDMARKS.veraRingStart.x - 14, LANDMARKS.veraRingStart.z, Math.PI / 2, 'parked', 0xa855f7);
+
+    // 3. Serra Alta Hills & Observatory (North): Luxury cliffside supercars & Observatory hovercar!
+    this.spawnVehicle('sports', LANDMARKS.hillsVilla.x - 24, LANDMARKS.hillsVilla.z + 20, Math.PI / 2, 'parked', 0xf43f5e);
+    this.spawnVehicle('suv', LANDMARKS.hillsVilla.x + 14, LANDMARKS.hillsVilla.z + 12, -Math.PI / 2, 'parked', 0x0f172a);
+    this.spawnVehicle('hovercar', LANDMARKS.observatory.x + 28, LANDMARKS.observatory.z + 22, Math.PI, 'parked', 0xec4899);
+
+    // 4. Smuggler's Island (Southeast Ocean): Hidden contraband sub + getaway hovercar!
+    const smugglerSub = this.spawnVehicle('sub', LANDMARKS.smugglersIsland.x - 42, LANDMARKS.smugglersIsland.z, -Math.PI / 2, 'parked', 0x22c55e);
+    smugglerSub.y = -0.1;
+    this.spawnVehicle('hovercar', LANDMARKS.smugglersIsland.x + 10, LANDMARKS.smugglersIsland.z + 16, -Math.PI / 2, 'parked', 0xf59e0b);
+
     // 36 Ambient smart traffic cars (including Yellow Taxis, Delivery Vans & calm patrolling Cruisers!)
     const trafficTypes: VehicleType[] = ['sedan', 'sedan', 'suv', 'sports', 'van', 'sedan'];
     for (let i = 0; i < 36; i++) {
@@ -393,10 +428,34 @@ export class Game {
     this.spawnPickup('cash', LANDMARKS.lighthouseIsland.x, LANDMARKS.lighthouseIsland.z + 10, 1500); // Secret island stash!
     this.spawnPickup('ammo', -64, 70, 1);
 
-    // Explosive barrels in Port San Lazaro
+    // Expansion zone exploration stashes & living citizens!
+    this.spawnPickup('cash', LANDMARKS.airportHangar.x + 4, LANDMARKS.airportHangar.z - 12, 1200);
+    this.spawnPickup('armor', LANDMARKS.airportTerminal.x + 16, LANDMARKS.airportTerminal.z, 75);
+    this.spawnPickup('cash', LANDMARKS.observatory.x, LANDMARKS.observatory.z + 32, 1800);
+    this.spawnPickup('health', LANDMARKS.hillsVilla.x + 12, LANDMARKS.hillsVilla.z + 12, 100);
+    this.spawnPickup('cash', LANDMARKS.smugglersIsland.x + 8, LANDMARKS.smugglersIsland.z - 8, 2500); // Smuggler's Cartel Stash!
+    this.spawnPickup('ammo', LANDMARKS.smugglersIsland.x - 6, LANDMARKS.smugglersIsland.z + 10, 1);
+
+    const expansionCitizens: [number, number, CivilianActivity, CharacterAppearance][] = [
+      [LANDMARKS.airportTerminal.x + 16, LANDMARKS.airportTerminal.z - 8, 'walk', 'suit'],
+      [LANDMARKS.airportTerminal.x + 16, LANDMARKS.airportTerminal.z + 14, 'chat', 'suit'],
+      [LANDMARKS.veraRingStart.x + 18, LANDMARKS.veraRingStart.z - 34, 'dance', 'clubber'],
+      [LANDMARKS.veraRingStart.x + 26, LANDMARKS.veraRingStart.z - 34, 'beach_chill', 'civilian'],
+      [LANDMARKS.observatory.x - 12, LANDMARKS.observatory.z + 28, 'chat', 'suit'],
+      [LANDMARKS.hillsVilla.x - 16, LANDMARKS.hillsVilla.z + 22, 'beach_chill', 'beach'],
+      [LANDMARKS.hillsVilla.x + 16, LANDMARKS.hillsVilla.z + 16, 'jog', 'civilian'],
+    ];
+    for (const [ex, ez, act, app] of expansionCitizens) {
+      const safe = this.world.resolveCircleCollision(ex, ez, 0.7);
+      this.spawnActor('civilian', safe.x, safe.z, 'fists', 45, undefined, act, app);
+    }
+
+    // Explosive barrels in Port San Lazaro & Smuggler's Island
     this.spawnExplosive(-110, 286, 'barrel');
     this.spawnExplosive(-106, 289, 'barrel');
     this.spawnExplosive(14, 290, 'barrel');
+    this.spawnExplosive(LANDMARKS.smugglersIsland.x + 16, LANDMARKS.smugglersIsland.z + 4, 'barrel');
+    this.spawnExplosive(LANDMARKS.smugglersIsland.x + 19, LANDMARKS.smugglersIsland.z + 7, 'barrel');
   }
 
   // ==========================================
@@ -404,6 +463,7 @@ export class Game {
   // ==========================================
 
   private playCutscene(id: string, onDone: () => void): void {
+    this.carjackState = null;
     this.forceExitInteriorImmediate();
     this.keys.clear();
     this.mouseDown = false;
@@ -1369,6 +1429,9 @@ export class Game {
 
       if (code === 'KeyF' && !this.interiors.isInside()) {
         this.handleVehicleToggle();
+      } else if (code === 'Space' && !this.player.vehicle && !this.carjackState && this.player.alive) {
+        e.preventDefault();
+        this.triggerOnFootJumpOrRoll();
       } else if (code === 'KeyH' && this.player.vehicle) {
         this.handleCarHorn();
       } else if (code === 'KeyT') {
@@ -1380,6 +1443,8 @@ export class Game {
       } else if (code === 'KeyR' && this.player.vehicle) {
         const st = this.audio.cycleRadio();
         this.hud.showToast(`♫ ${st.name} — ${st.genre}`, st.accent);
+      } else if (code === 'KeyR' && !this.player.vehicle && !this.carjackState && this.player.alive) {
+        this.triggerWeaponReload();
       } else if (code === 'KeyN') {
         this.audio.setMuted(!this.audio.isMuted());
         this.hud.showToast(this.audio.isMuted() ? 'Звук выключен' : 'Звук включён', '#94a3b8');
@@ -1487,18 +1552,34 @@ export class Game {
   }
 
   private handleVehicleToggle(): void {
+    // Cancel in-progress carjacking if player presses F again
+    if (this.carjackState) {
+      this.carjackState.vehicle.closeDriverDoor();
+      this.carjackState = null;
+      return;
+    }
+
     if (this.player.vehicle) {
-      if (this.player.vehicle.y > 2.5) {
+      const v = this.player.vehicle;
+      if (v.y > 2.5) {
         this.hud.showToast('Сначала снизься к земле [X], чтобы выйти из летающего авто!', '#fbbf24');
         return;
       }
-      this.player.exitVehicle(this.world);
-      this.audio.playUiClick();
+      const fastBailout = !v.spec.isAquatic && Math.abs(v.speed) >= 11;
+      v.hasNpcDriver = false;
+      this.player.exitVehicle(this.world, fastBailout);
+      this.audio.playCarDoor(true);
+      if (fastBailout) {
+        this.audio.playDodgeRoll();
+        this.particles.spawnSmoke(this.player.x, 0.35, this.player.z, 0xcbd5e1, 0.9, 0.45);
+        this.screenShake = Math.max(this.screenShake, 0.22);
+        this.hud.showToast('💨 Прыжок из машины на ходу!', '#f97316');
+      }
       return;
     }
 
     let best: Vehicle | null = null;
-    let bestD = 5.6;
+    let bestD = 6.8;
     for (const v of this.vehicles) {
       if (v.destroyed || v.locked) continue;
       const d = Math.hypot(v.x - this.player.x, v.z - this.player.z);
@@ -1507,24 +1588,248 @@ export class Game {
         best = v;
       }
     }
-    if (best) {
-      this.player.enterVehicle(best);
-      this.camYaw = best.yaw;
-      this.audio.playUiClick();
-      this.exitPointerLock();
+    if (!best) return;
 
-      if (best.spec.canFly) {
-        this.hud.showToast('✈ «Вера-Аэро X1»: Пробел — Взлёт, X — Снижение, Shift — Форсаж!', '#05d9e8');
-      } else if (best.spec.isAquatic) {
-        this.hud.showToast('🌊 Субмарина «Нептун-7»: X — Погружение, Пробел — Всплытие!', '#facc15');
-      } else if (best.role === 'police') {
-        this.addCrime(2, 'Угон патрульного перехватчика ДПС! Требуется подкрепление!', true);
-        this.hud.showToast('Угон перехватчика ДПС! Нажми [B] чтобы запустить режим Патруля', '#38bdf8');
-      } else if (best.role === 'traffic') {
-        best.role = 'parked';
-        this.addCrime(1, 'Угон автомобиля в городе — патруль выдвинулся на задержание.', false);
+    // Abort roll/jump/reload and start realistic animated carjacking sequence!
+    this.player.dodgeRollTimer = 0;
+    this.player.jumpTimer = 0;
+    this.player.reloadTimer = 0;
+    this.player.bailoutTimer = 0;
+
+    // Slow occupied car to a stop as the player grabs the door handle
+    if (Math.abs(best.speed) < 16) {
+      best.speed *= 0.25;
+    }
+
+    const occupied =
+      best.hasNpcDriver || best.role === 'traffic' || best.role === 'vigilante_target' || best.role === 'police';
+    this.carjackState = {
+      vehicle: best,
+      stage: 'approach',
+      timer: 0,
+      duration: 0.65,
+      wasOccupied: occupied && !best.spec.isAquatic,
+      driverEjected: false,
+      climbStartX: this.player.x,
+      climbStartZ: this.player.z,
+    };
+  }
+
+  private completeVehicleEntry(v: Vehicle): void {
+    this.player.enterVehicle(v);
+    v.hasNpcDriver = false;
+    v.closeDriverDoor();
+    this.camYaw = v.yaw;
+    this.audio.playCarDoor(false);
+    this.exitPointerLock();
+
+    if (v.spec.canFly) {
+      this.hud.showToast('✈ «Вера-Аэро X1»: Пробел — Взлёт, X — Снижение, Shift — Форсаж!', '#05d9e8');
+    } else if (v.spec.isAquatic) {
+      this.hud.showToast('🌊 Субмарина «Нептун-7»: X — Погружение, Пробел — Всплытие!', '#facc15');
+    } else if (v.role === 'police') {
+      this.addCrime(2, 'Угон патрульного перехватчика ДПС! Требуется подкрепление!', true);
+      this.hud.showToast('🚨 Угон перехватчика ДПС! Нажми [B] чтобы запустить режим Патруля', '#38bdf8');
+    } else if (v.role === 'traffic') {
+      v.role = 'parked';
+      this.addCrime(1, 'Угон автомобиля в городе — патруль выдвинулся на задержание.', false);
+    }
+  }
+
+  private updateCarjackSequence(dt: number): void {
+    const cj = this.carjackState;
+    if (!cj) return;
+    const v = cj.vehicle;
+    if (!this.player.alive || v.destroyed || this.player.vehicle) {
+      v.closeDriverDoor();
+      this.carjackState = null;
+      return;
+    }
+
+    // Hold vehicle stationary during active door pull / hijack
+    v.speed *= Math.pow(0.05, dt);
+    const doorPos = v.getDriverDoorWorldPos(0.68);
+    const distToDoor = Math.hypot(doorPos.x - this.player.x, doorPos.z - this.player.z);
+
+    if (distToDoor > 9.5) {
+      v.closeDriverDoor();
+      this.carjackState = null;
+      return;
+    }
+
+    cj.timer += dt;
+
+    if (cj.stage === 'approach') {
+      if (distToDoor > 0.42 && cj.timer < 0.72) {
+        const moveSpd = 8.4;
+        const dx = (doorPos.x - this.player.x) / distToDoor;
+        const dz = (doorPos.z - this.player.z) / distToDoor;
+        const step = Math.min(distToDoor, moveSpd * dt);
+        this.player.x += dx * step;
+        this.player.z += dz * step;
+        this.player.yaw += normalizeAngle(Math.atan2(dx, dz) - this.player.yaw) * Math.min(1, dt * 16);
+        this.player.rootGroup.position.set(this.player.x, 0, this.player.z);
+        this.player.rootGroup.rotation.y = this.player.yaw;
+        this.player.rig.animate(dt, moveSpd, false, 0, 'idle');
+      } else {
+        this.player.x = doorPos.x;
+        this.player.z = doorPos.z;
+        this.player.yaw = doorPos.faceYaw;
+        if (v.spec.isAquatic) {
+          cj.stage = 'climb';
+          cj.timer = 0;
+          cj.duration = 0.28;
+          cj.climbStartX = this.player.x;
+          cj.climbStartZ = this.player.z;
+        } else {
+          cj.stage = 'open';
+          cj.timer = 0;
+          cj.duration = 0.24;
+          v.openDriverDoor();
+          this.audio.playCarDoor(true);
+        }
+      }
+      return;
+    }
+
+    if (cj.stage === 'open') {
+      this.player.x = doorPos.x;
+      this.player.z = doorPos.z;
+      this.player.yaw += normalizeAngle(doorPos.faceYaw - this.player.yaw) * Math.min(1, dt * 18);
+      this.player.rootGroup.position.set(this.player.x, 0, this.player.z);
+      this.player.rootGroup.rotation.y = this.player.yaw;
+      const prog = Math.min(1, cj.timer / cj.duration);
+      this.player.rig.animate(dt, 0, false, 0, 'door_open', prog);
+
+      if (cj.timer >= cj.duration) {
+        if (cj.wasOccupied) {
+          cj.stage = 'hijack';
+          cj.timer = 0;
+          cj.duration = 0.5;
+        } else {
+          cj.stage = 'climb';
+          cj.timer = 0;
+          cj.duration = 0.28;
+          cj.climbStartX = this.player.x;
+          cj.climbStartZ = this.player.z;
+        }
+      }
+      return;
+    }
+
+    if (cj.stage === 'hijack') {
+      this.player.x = doorPos.x;
+      this.player.z = doorPos.z;
+      this.player.yaw = doorPos.faceYaw;
+      this.player.rootGroup.position.set(this.player.x, 0, this.player.z);
+      this.player.rootGroup.rotation.y = this.player.yaw;
+      const prog = Math.min(1, cj.timer / cj.duration);
+      this.player.rig.animate(dt, 0, false, 0, 'hijack', prog);
+
+      // At 42% of the yank animation: throw the actual 3D NPC driver onto the asphalt!
+      if (!cj.driverEjected && prog >= 0.42) {
+        cj.driverEjected = true;
+        v.hasNpcDriver = false;
+        const sideX = Math.cos(v.yaw);
+        const sideZ = -Math.sin(v.yaw);
+        const dropPos = this.world.resolveCircleCollision(
+          doorPos.x + sideX * 0.55,
+          doorPos.z + sideZ * 0.55,
+          0.55
+        );
+        const isCop = v.role === 'police';
+        const ejected = this.spawnActor(
+          isCop ? 'police' : 'civilian',
+          dropPos.x,
+          dropPos.z,
+          isCop ? 'pistol' : 'fists',
+          isCop ? 95 : 45,
+          undefined,
+          'walk',
+          isCop ? 'police' : undefined
+        );
+        ejected.yaw = Math.atan2(sideX, sideZ);
+        ejected.triggerTumble(sideX * 7.6, sideZ * 7.6, 1.15);
+        this.audio.playWeaponSound('fists', 0.9);
+        this.particles.spawnSmoke(dropPos.x, 0.35, dropPos.z, 0xdbeafe, 0.85, 0.45);
+        this.alertNearbyCivilians(v.x, v.z, 26);
+        this.hud.showToast(
+          isCop ? '💥 Вышвырнул копа из перехватчика!' : '🚗 Водитель выкинут из машины — угон!',
+          isCop ? '#38bdf8' : '#fb923c'
+        );
+      }
+
+      if (cj.timer >= cj.duration) {
+        cj.stage = 'climb';
+        cj.timer = 0;
+        cj.duration = 0.28;
+        cj.climbStartX = this.player.x;
+        cj.climbStartZ = this.player.z;
+      }
+      return;
+    }
+
+    if (cj.stage === 'climb') {
+      const prog = Math.min(1, cj.timer / cj.duration);
+      const tx = THREE.MathUtils.lerp(cj.climbStartX, v.x, prog);
+      const tz = THREE.MathUtils.lerp(cj.climbStartZ, v.z, prog);
+      this.player.x = tx;
+      this.player.z = tz;
+      this.player.yaw += normalizeAngle(v.yaw - this.player.yaw) * Math.min(1, dt * 12);
+      this.player.rootGroup.position.set(tx, 0, tz);
+      this.player.rootGroup.rotation.y = this.player.yaw;
+      this.player.rig.animate(dt, 0, false, 0, 'climb_in', prog);
+
+      if (cj.timer >= cj.duration) {
+        this.carjackState = null;
+        this.completeVehicleEntry(v);
       }
     }
+  }
+
+  private triggerOnFootJumpOrRoll(): void {
+    if (this.player.dodgeRollTimer > 0 || this.player.jumpTimer > 0 || this.player.bailoutTimer > 0) return;
+
+    let forward = 0;
+    let strafe = 0;
+    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) forward += 1;
+    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) forward -= 1;
+    if (this.keys.has('KeyA')) strafe += 1;
+    if (this.keys.has('KeyD')) strafe -= 1;
+
+    if (forward !== 0 || strafe !== 0) {
+      // Tactical 360° Combat Dodge Roll in movement direction!
+      const len = Math.hypot(forward, strafe);
+      const nf = forward / len;
+      const ns = strafe / len;
+      const fwdX = Math.sin(this.camYaw);
+      const fwdZ = Math.cos(this.camYaw);
+      const leftX = Math.cos(this.camYaw);
+      const leftZ = -Math.sin(this.camYaw);
+      this.player.dodgeDirX = fwdX * nf + leftX * ns;
+      this.player.dodgeDirZ = fwdZ * nf + leftZ * ns;
+      this.player.yaw = Math.atan2(this.player.dodgeDirX, this.player.dodgeDirZ);
+      this.player.dodgeRollTimer = this.player.dodgeRollDuration;
+      this.player.reloadTimer = 0;
+      this.audio.playDodgeRoll();
+      this.particles.spawnSmoke(this.player.x, 0.25, this.player.z, 0xcbd5e1, 0.65, 0.35);
+    } else {
+      // Athletic Standing Jump!
+      this.player.jumpTimer = this.player.jumpDuration;
+      this.audio.playDodgeRoll();
+    }
+  }
+
+  private triggerWeaponReload(): void {
+    if (this.player.weapon === 'fists' || this.player.weapon === 'grenade') return;
+    if (this.player.reloadTimer > 0 || this.player.dodgeRollTimer > 0) return;
+    if ((this.player.ammo[this.player.weapon] ?? 0) <= 0) {
+      this.hud.showToast('Нет патронов для перезарядки!', '#f59e0b');
+      return;
+    }
+    this.player.reloadTimer = this.player.reloadDuration;
+    this.player.fireCooldown = Math.max(this.player.fireCooldown, this.player.reloadDuration * 0.9);
+    this.audio.playReload();
   }
 
   // ==========================================
@@ -1644,7 +1949,18 @@ export class Game {
   // ==========================================
 
   private tryPlayerFire(): void {
-    if (!this.player.alive || this.player.vehicle || this.player.fireCooldown > 0 || this.interiors.isInside()) return;
+    if (
+      !this.player.alive ||
+      this.player.vehicle ||
+      this.carjackState ||
+      this.player.dodgeRollTimer > 0 ||
+      this.player.bailoutTimer > 0 ||
+      this.player.reloadTimer > 0 ||
+      this.player.fireCooldown > 0 ||
+      this.interiors.isInside()
+    ) {
+      return;
+    }
 
     const spec = WEAPONS[this.player.weapon];
     if (this.player.weapon !== 'fists' && (this.player.ammo[this.player.weapon] ?? 0) <= 0) {
@@ -1658,18 +1974,28 @@ export class Game {
     this.player.yaw = this.camYaw;
 
     if (this.player.weapon === 'fists') {
+      // 3-Hit Combo: Left Jab (0) -> Right Cross (1) -> Spinning High Kick Finisher (2)!
       this.player.punchTimer = 1.0;
+      const isFinisher = this.player.comboStep === 2;
+      this.player.comboStep = (this.player.comboStep + 1) % 3;
+      this.player.comboResetTimer = 1.1;
       this.audio.playWeaponSound('fists');
       for (const a of this.actors) {
         if (!a.alive) continue;
-        if (Math.hypot(a.x - this.player.x, a.z - this.player.z) < 3.2) {
-          this.hitActor(a, spec.damage);
+        if (Math.hypot(a.x - this.player.x, a.z - this.player.z) < (isFinisher ? 3.7 : 3.2)) {
+          this.hitActor(a, isFinisher ? Math.round(spec.damage * 1.45) : spec.damage);
+          if (isFinisher) {
+            const kx = Math.sin(this.player.yaw);
+            const kz = Math.cos(this.player.yaw);
+            a.triggerTumble(kx * 6.4, kz * 6.4, 0.85);
+          }
           break;
         }
       }
       return;
     }
 
+    this.player.recoilTimer = this.player.weapon === 'rifle' ? 0.19 : 0.14;
     this.player.ammo[this.player.weapon] = Math.max(0, this.player.ammo[this.player.weapon] - 1);
     this.audio.playWeaponSound(this.player.weapon);
     this.alertNearbyCivilians(this.player.x, this.player.z, 34);
@@ -1859,11 +2185,14 @@ export class Game {
 
   private damagePlayer(amount: number): void {
     if (this.mode !== 'playing' || !this.player.alive) return;
-    const died = this.player.takeDamage(amount);
+    // Combat dodge-roll grants brief tactical i-frame mitigation
+    const effective = this.player.dodgeRollTimer > 0.08 ? amount * 0.15 : amount;
+    const died = this.player.takeDamage(effective);
     if (died) this.triggerWasted();
   }
 
   private triggerWasted(): void {
+    this.carjackState = null;
     this.mode = 'wasted';
     this.bannerTimer = 3.8;
     this.audio.playWasted();
@@ -1877,6 +2206,7 @@ export class Game {
 
   private triggerBusted(): void {
     if (this.mode !== 'playing') return;
+    this.carjackState = null;
     this.mode = 'busted';
     this.bannerTimer = 3.8;
     this.arrestTimer = 0;
@@ -2114,6 +2444,11 @@ export class Game {
     this.player.fireCooldown = Math.max(0, this.player.fireCooldown - realDt);
     this.player.punchTimer = Math.max(0, this.player.punchTimer - realDt * 4.5);
     this.player.damageFlash = Math.max(0, this.player.damageFlash - realDt);
+    this.player.recoilTimer = Math.max(0, this.player.recoilTimer - realDt);
+    if (this.player.comboResetTimer > 0) {
+      this.player.comboResetTimer -= realDt;
+      if (this.player.comboResetTimer <= 0) this.player.comboStep = 0;
+    }
 
     if (this.keys.has('KeyQ') || (!this.player.vehicle && this.keys.has('ArrowLeft'))) {
       this.camYaw += realDt * 2.3;
@@ -2284,6 +2619,55 @@ export class Game {
   }
 
   private updatePlayerOnFoot(dt: number): void {
+    // 1. Multi-stage Animated Carjacking Sequence takes full body control
+    if (this.carjackState) {
+      this.updateCarjackSequence(dt);
+      return;
+    }
+
+    const insideRoom = this.interiors.isInside();
+
+    // 2. High-Speed Vehicle Bailout Tumble & Recovery!
+    if (this.player.bailoutTimer > 0) {
+      this.player.bailoutTimer = Math.max(0, this.player.bailoutTimer - dt);
+      const prog = 1 - this.player.bailoutTimer / Math.max(0.01, this.player.bailoutDuration);
+      if (prog < 0.68) {
+        const col = this.world.resolveCircleCollision(
+          this.player.x + this.player.bailoutVx * dt,
+          this.player.z + this.player.bailoutVz * dt,
+          0.55
+        );
+        this.player.x = col.x;
+        this.player.z = col.z;
+        this.player.bailoutVx *= Math.pow(0.16, dt);
+        this.player.bailoutVz *= Math.pow(0.16, dt);
+      }
+      this.player.y = 0;
+      this.player.rootGroup.position.set(this.player.x, 0, this.player.z);
+      this.player.rootGroup.rotation.y = this.player.yaw;
+      this.player.rig.animate(dt, 0, false, 0, 'tumble', prog);
+      return;
+    }
+
+    // 3. Tactical 360° Combat Dodge Roll!
+    if (this.player.dodgeRollTimer > 0) {
+      this.player.dodgeRollTimer = Math.max(0, this.player.dodgeRollTimer - dt);
+      const prog = 1 - this.player.dodgeRollTimer / Math.max(0.01, this.player.dodgeRollDuration);
+      const rollSpd = 12.6 * (1 - prog * 0.32);
+      const nx = this.player.x + this.player.dodgeDirX * rollSpd * dt;
+      const nz = this.player.z + this.player.dodgeDirZ * rollSpd * dt;
+      const col = insideRoom
+        ? this.interiors.resolveCollision(nx, nz, 0.5)
+        : this.world.resolveCircleCollision(nx, nz, 0.55);
+      this.player.x = col.x;
+      this.player.z = col.z;
+      this.player.y = 0;
+      this.player.rootGroup.position.set(this.player.x, 0, this.player.z);
+      this.player.rootGroup.rotation.y = this.player.yaw;
+      this.player.rig.animate(dt, 0, false, 0, 'roll', prog);
+      return;
+    }
+
     let forward = 0;
     let strafe = 0;
     if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) forward += 1;
@@ -2291,7 +2675,6 @@ export class Game {
     if (this.keys.has('KeyA')) strafe += 1;
     if (this.keys.has('KeyD')) strafe -= 1;
 
-    const insideRoom = this.interiors.isInside();
     const sprinting = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
     const moveSpd = insideRoom ? (sprinting ? 6.6 : 4.5) : sprinting ? 9.8 : 5.7;
 
@@ -2326,10 +2709,35 @@ export class Game {
       this.tryPlayerFire();
     }
 
+    // Determine active animation pose (Jump / Reload / 1★ Hands-Up Surrender / Idle-Locomotion)
+    let pose: IdlePose = 'idle';
+    let animProg = 0;
+    if (this.player.jumpTimer > 0) {
+      this.player.jumpTimer = Math.max(0, this.player.jumpTimer - dt);
+      pose = 'jump';
+      animProg = 1 - this.player.jumpTimer / Math.max(0.01, this.player.jumpDuration);
+    } else if (this.player.reloadTimer > 0) {
+      this.player.reloadTimer = Math.max(0, this.player.reloadTimer - dt);
+      pose = 'reload';
+      animProg = 1 - this.player.reloadTimer / Math.max(0.01, this.player.reloadDuration);
+    } else if (this.arrestTimer > 0.15 && speed < 0.2) {
+      pose = 'surrender';
+    }
+
     this.player.y = 0;
     this.player.rootGroup.position.set(this.player.x, 0, this.player.z);
     this.player.rootGroup.rotation.y = this.player.yaw;
-    this.player.rig.animate(dt, speed, this.player.weapon !== 'fists', this.player.punchTimer);
+    const activeCombo = (this.player.comboStep + 2) % 3;
+    this.player.rig.animate(
+      dt,
+      speed,
+      this.player.weapon !== 'fists' && pose !== 'surrender',
+      this.player.punchTimer,
+      pose,
+      animProg,
+      Math.min(1, this.player.recoilTimer * 6.5),
+      activeCombo
+    );
   }
 
   private updatePlayerDriving(dt: number): void {
@@ -2370,6 +2778,17 @@ export class Game {
       verticalInput
     );
 
+    // Stunt Ramp Airtime Landing Bonus!
+    if (v.justLandedAirTime > 0.65) {
+      const airSec = v.justLandedAirTime.toFixed(1);
+      const bonus = Math.min(1200, Math.round(250 + v.justLandedAirTime * 220));
+      this.cash += bonus;
+      this.audio.playPickup();
+      this.screenShake = Math.max(this.screenShake, 0.25);
+      this.hud.showToast(`🚀 БЕЗУМНЫЙ ПРЫЖОК! ${airSec}с в воздухе (+$${bonus})`, '#f59e0b');
+      v.justLandedAirTime = 0;
+    }
+
     this.player.x = v.x;
     this.player.y = v.y;
     this.player.z = v.z;
@@ -2407,6 +2826,12 @@ export class Game {
     for (const v of this.vehicles) {
       v.setNightFactor(this.world.nightFactor);
       if (v === this.player.vehicle) continue;
+
+      // Freeze traffic/police vehicle AI while player is actively yanking open its door!
+      if (this.carjackState && this.carjackState.vehicle === v) {
+        v.driveWithControls(dt, 0, 0, true, false, this.world, this.particles);
+        continue;
+      }
 
       if (v.role === 'traffic' || v.role === 'vigilante_target') {
         v.updateTrafficAI(dt, this.world, this.particles, this.vehicles, this.player.x, this.player.z);

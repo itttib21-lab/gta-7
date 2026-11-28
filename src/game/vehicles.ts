@@ -58,6 +58,18 @@ export class Vehicle {
   public isRoadblockCar = false;
   public policeDisembarkCooldown = 0;
 
+  // Carjacking, Hinged Driver Door, Physical Suspension & Stunt Ramp Physics
+  public hasNpcDriver = false;
+  public doorOpen = 0;
+  public doorTarget = 0;
+  public doorAutoCloseTimer = 0;
+  public airTime = 0;
+  public justLandedAirTime = 0;
+  private prevSpeed = 0;
+  private bodyPitch = 0;
+  private bodyRoll = 0;
+  private rampLaunchCd = 0;
+
   // Route AI for Boss convoy
   public waypoints: { x: number; z: number }[] = [];
   public waypointIdx = 0;
@@ -98,10 +110,33 @@ export class Vehicle {
       this.policeCrewCount = type === 'swat' ? 3 : 2;
       this.policeFlankSide = ([-1, 0, 1] as const)[id % 3];
     }
+    this.hasNpcDriver = role === 'traffic' || role === 'vigilante_target' || role === 'police';
   }
 
   public getForward(): { x: number; z: number } {
     return { x: Math.sin(this.yaw), z: Math.cos(this.yaw) };
+  }
+
+  /** World position right beside the hinged left (driver) door (+X local) */
+  public getDriverDoorWorldPos(extraDist = 0.72): { x: number; z: number; faceYaw: number } {
+    const leftX = Math.cos(this.yaw);
+    const leftZ = -Math.sin(this.yaw);
+    const sideDist = this.spec.width * 0.5 + extraDist;
+    return {
+      x: this.x + leftX * sideDist,
+      z: this.z + leftZ * sideDist,
+      faceYaw: Math.atan2(-leftX, -leftZ),
+    };
+  }
+
+  public openDriverDoor(autoCloseAfter = 0): void {
+    this.doorTarget = 1;
+    this.doorAutoCloseTimer = autoCloseAfter;
+  }
+
+  public closeDriverDoor(): void {
+    this.doorTarget = 0;
+    this.doorAutoCloseTimer = 0;
   }
 
   public getRadius(): number {
@@ -185,6 +220,40 @@ export class Vehicle {
         this.vy *= Math.exp(-6 * dt);
       }
       this.y = THREE.MathUtils.clamp(this.y + this.vy * dt, -3.6, 0.15);
+    } else {
+      // Ground Vehicle Stunt Ramp Climbing, Lip Launch & Airborne Gravity!
+      this.justLandedAirTime = 0;
+      this.rampLaunchCd = Math.max(0, this.rampLaunchCd - dt);
+      const ramp = world.getRampInfo(this.x, this.z);
+      const groundH = ramp.onRamp ? ramp.height : 0;
+
+      if (ramp.onRamp && this.y <= groundH + 0.55) {
+        this.y = groundH;
+        const align = Math.sin(this.yaw) * ramp.dirX + Math.cos(this.yaw) * ramp.dirZ;
+        if (ramp.nearLip && align > 0.45 && this.speed > 13 && this.rampLaunchCd <= 0) {
+          this.vy = Math.min(20, this.speed * 0.44);
+          this.rampLaunchCd = 0.7;
+        } else {
+          this.vy = Math.max(0, this.vy);
+        }
+      } else if (this.y > groundH + 0.04 || this.vy > 0.1) {
+        this.vy -= 21 * dt;
+        this.y += this.vy * dt;
+        this.airTime += dt;
+        if (this.y <= groundH) {
+          this.y = groundH;
+          if (this.airTime > 0.65) {
+            this.justLandedAirTime = this.airTime;
+            particles.spawnBurst(this.x, 0.3, this.z, 0xfbbf24, 8, 6, 0.4, 8, 0.35);
+          }
+          this.vy = 0;
+          this.airTime = 0;
+        }
+      } else {
+        this.y = groundH;
+        this.vy = 0;
+        this.airTime = 0;
+      }
     }
 
     const fwdX = Math.sin(this.yaw);
@@ -689,6 +758,35 @@ export class Vehicle {
   public syncTransform(dt: number, braking: boolean, particles?: ParticleSystem): void {
     this.rig.root.position.set(this.x, this.y, this.z);
     this.rig.root.rotation.y = this.yaw;
+
+    // Smooth Hinged 3D Driver Door Animation (carjacking / entry / exit!)
+    if (this.doorAutoCloseTimer > 0) {
+      this.doorAutoCloseTimer -= dt;
+      if (this.doorAutoCloseTimer <= 0) {
+        this.doorTarget = 0;
+      }
+    }
+    this.doorOpen = THREE.MathUtils.lerp(this.doorOpen, this.doorTarget, Math.min(1, dt * 11));
+    if (this.rig.driverDoorPivot) {
+      this.rig.driverDoorPivot.rotation.y = -this.doorOpen * 1.18;
+    }
+
+    // Physical Chassis Suspension Pitch (accel squat / brake dive / stunt ramp airtime) & Cornering Roll!
+    const accelEst = dt > 0.001 ? (this.speed - this.prevSpeed) / dt : 0;
+    this.prevSpeed = this.speed;
+    const targetPitch =
+      this.airTime > 0.05
+        ? THREE.MathUtils.clamp(-this.vy * 0.025, -0.35, 0.28)
+        : THREE.MathUtils.clamp(-accelEst * 0.0032, -0.075, 0.085);
+    const targetRoll = THREE.MathUtils.clamp(
+      this.steerAngle * Math.min(1, Math.abs(this.speed) / 18) * (this.isDrifting ? 0.22 : 0.13),
+      -0.14,
+      0.14
+    );
+    this.bodyPitch = THREE.MathUtils.lerp(this.bodyPitch, targetPitch, Math.min(1, dt * 9));
+    this.bodyRoll = THREE.MathUtils.lerp(this.bodyRoll, targetRoll, Math.min(1, dt * 9));
+    this.rig.bodyGroup.rotation.x = this.bodyPitch;
+    this.rig.bodyGroup.rotation.z = this.bodyRoll;
 
     // Spin wheels & steer front wheels
     this.wheelSpin += this.speed * dt * 2.4;

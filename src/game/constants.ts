@@ -21,17 +21,17 @@ export const BLOCK_SIZE = 54;
 export const LANE_OFFSET = 3.8;
 
 export const WORLD_BOUNDS = {
-  minX: -268,
-  maxX: 358,
-  minZ: -268,
-  maxZ: 332,
+  minX: -480,
+  maxX: 365,
+  minZ: -465,
+  maxZ: 342,
 };
 
 export const OCEAN_BOUNDS = {
-  minX: -268,
-  maxX: 590,
-  minZ: -268,
-  maxZ: 540,
+  minX: -495,
+  maxX: 645,
+  minZ: -480,
+  maxZ: 560,
 };
 
 export const LANDMARKS = {
@@ -65,6 +65,16 @@ export const LANDMARKS = {
   lighthouseIsland: { x: 435, z: -85 },
   docksEntry: { x: 0, z: 265 },
   docksHelipad: { x: 95, z: 295 },
+  // === MASSIVE MAP EXPANSION LANDMARKS ===
+  airportTerminal: { x: -332, z: -12 },
+  airportRunwayStart: { x: -422, z: 150 },
+  airportHangar: { x: -348, z: -102 },
+  airportControlTower: { x: -332, z: 72 },
+  veraRingStart: { x: -365, z: 255 },
+  serraAltaSign: { x: 0, z: -420 },
+  observatory: { x: -95, z: -385 },
+  hillsVilla: { x: 115, z: -334 },
+  smugglersIsland: { x: 485, z: 175 },
 } as const;
 
 export const INTERACTIVE_BUILDINGS: InteractiveBuildingDef[] = [
@@ -239,6 +249,33 @@ export const INTERACTIVE_BUILDINGS: InteractiveBuildingDef[] = [
     colorHex: 0xf87171,
     icon: '🏥',
   },
+  {
+    id: 'hills_safehouse',
+    type: 'safehouse',
+    name: 'Вилла «Серра-Альта»',
+    subtitle: 'Элитное убежище на холмах • Сон • Гардероб',
+    district: 'Холмы Серра-Альта',
+    x: LANDMARKS.hillsVilla.x,
+    z: LANDMARKS.hillsVilla.z,
+    radius: 5.0,
+    color: '#4ade80',
+    colorHex: 0x4ade80,
+    icon: '🏡',
+  },
+  {
+    id: 'airport_hangar',
+    type: 'dealership',
+    name: 'Ангар «SVX Экзотик»',
+    subtitle: 'Аэромобиль X1 • Суперкары прямо у взлётной полосы!',
+    district: 'Аэропорт Санта-Вера (SVX)',
+    x: LANDMARKS.airportHangar.x,
+    z: LANDMARKS.airportHangar.z,
+    radius: 5.4,
+    color: '#38bdf8',
+    colorHex: 0x38bdf8,
+    icon: '✈️',
+    allowInVehicle: true,
+  },
 ];
 
 export const OUTFIT_STYLES: Record<OutfitStyleId, OutfitStyleDef> = {
@@ -377,9 +414,13 @@ export const BUSINESSES: BusinessDef[] = [
 ];
 
 export const DISTRICTS: District[] = [
-  { id: 'lighthouse', name: 'Остров Маяка и Океан', minX: 360, maxX: 600, minZ: -268, maxZ: 540, accent: '#38bdf8' },
-  { id: 'beach', name: 'Пляж Сол-Бич и Пирс', minX: 252, maxX: 360, minZ: -268, maxZ: 252, accent: '#ff7eb6' },
-  { id: 'docks', name: 'Порт Сан-Лазаро', minX: -268, maxX: 360, minZ: 252, maxZ: 540, accent: '#ff9f43' },
+  { id: 'smugglers', name: 'Остров Контрабандистов', minX: 430, maxX: 640, minZ: 100, maxZ: 280, accent: '#f59e0b' },
+  { id: 'lighthouse', name: 'Остров Маяка и Океан', minX: 360, maxX: 645, minZ: -480, maxZ: 560, accent: '#38bdf8' },
+  { id: 'veraring', name: 'Гоночный трек «Вера-Ринг»', minX: -495, maxX: -268, minZ: 175, maxZ: 345, accent: '#ef4444' },
+  { id: 'airport', name: 'Международный аэропорт SVX', minX: -495, maxX: -268, minZ: -310, maxZ: 175, accent: '#38bdf8' },
+  { id: 'hills', name: 'Холмы Серра-Альта и Обсерватория', minX: -495, maxX: 365, minZ: -480, maxZ: -268, accent: '#4ade80' },
+  { id: 'beach', name: 'Пляж Сол-Бич и Пирс', minX: 252, maxX: 365, minZ: -268, maxZ: 252, accent: '#ff7eb6' },
+  { id: 'docks', name: 'Порт Сан-Лазаро', minX: -268, maxX: 365, minZ: 252, maxZ: 560, accent: '#ff9f43' },
   { id: 'resort', name: 'Курортная аллея Сол-Бич', minX: 175, maxX: 252, minZ: -175, maxZ: 252, accent: '#fb7185' },
   { id: 'neon', name: 'Неон-Драйв', minX: 35, maxX: 252, minZ: -268, maxZ: -35, accent: '#f43f8e' },
   { id: 'boulevard', name: 'Набережная Эдема', minX: 105, maxX: 175, minZ: -35, maxZ: 252, accent: '#38bdf8' },

@@ -36,6 +36,18 @@ export class Actor {
   public isSwat = false;
   public searchScanPhase = Math.random() * 6;
   public isRoadblockGuard = false;
+  public tumbleTimer = 0;
+  public tumbleDuration = 1.15;
+  public tumbleVx = 0;
+  public tumbleVz = 0;
+
+  public triggerTumble(vx: number, vz: number, duration = 1.15): void {
+    this.tumbleDuration = duration;
+    this.tumbleTimer = duration;
+    this.tumbleVx = vx;
+    this.tumbleVz = vz;
+    this.panicTimer = 14;
+  }
 
   constructor(
     id: number,
@@ -145,6 +157,22 @@ export class Actor {
   ): void {
     if (!this.alive) {
       this.deadTimer += dt;
+      return;
+    }
+
+    if (this.tumbleTimer > 0) {
+      this.tumbleTimer = Math.max(0, this.tumbleTimer - dt);
+      const prog = 1 - this.tumbleTimer / Math.max(0.01, this.tumbleDuration);
+      if (prog < 0.65) {
+        const col = world.resolveCircleCollision(this.x + this.tumbleVx * dt, this.z + this.tumbleVz * dt, 0.5);
+        this.x = col.x;
+        this.z = col.z;
+        this.tumbleVx *= Math.pow(0.18, dt);
+        this.tumbleVz *= Math.pow(0.18, dt);
+      }
+      this.rig.root.position.set(this.x, 0, this.z);
+      this.rig.root.rotation.y = this.yaw;
+      this.rig.animate(dt, 0, false, 0, 'tumble', prog);
       return;
     }
 
@@ -734,6 +762,21 @@ export class PlayerController {
   public fireCooldown = 0;
   public punchTimer = 0;
   public damageFlash = 0;
+  public recoilTimer = 0;
+  public comboStep = 0;
+  public comboResetTimer = 0;
+  public reloadTimer = 0;
+  public reloadDuration = 1.05;
+  public dodgeRollTimer = 0;
+  public dodgeRollDuration = 0.52;
+  public dodgeDirX = 0;
+  public dodgeDirZ = 1;
+  public jumpTimer = 0;
+  public jumpDuration = 0.56;
+  public bailoutTimer = 0;
+  public bailoutDuration = 0.95;
+  public bailoutVx = 0;
+  public bailoutVz = 0;
 
   constructor(x: number, z: number) {
     this.x = x;
@@ -822,14 +865,14 @@ export class PlayerController {
     this.z = v.z;
   }
 
-  public exitVehicle(world: CityWorld): void {
+  public exitVehicle(world: CityWorld, highSpeedBailout = false): void {
     if (!this.vehicle) return;
     const v = this.vehicle;
     // Safely land flying hovercar / bring out of ocean near pier
     if (v.y > 1.5) v.y = 0;
-    const leftX = -Math.cos(v.yaw);
-    const leftZ = Math.sin(v.yaw);
-    const exitPos = world.resolveCircleCollision(v.x + leftX * 2.4, v.z + leftZ * 2.4, 0.55);
+    const doorPos = v.getDriverDoorWorldPos(0.88);
+    v.openDriverDoor(0.75);
+    const exitPos = world.resolveCircleCollision(doorPos.x, doorPos.z, 0.55);
     this.x = exitPos.x;
     this.y = 0;
     this.z = exitPos.z;
@@ -838,6 +881,16 @@ export class PlayerController {
     this.rootGroup.visible = true;
     this.rootGroup.rotation.set(0, this.yaw, 0);
     this.rootGroup.position.set(this.x, 0, this.z);
+
+    if (highSpeedBailout) {
+      const fwd = v.getForward();
+      const sideX = Math.cos(v.yaw);
+      const sideZ = -Math.sin(v.yaw);
+      this.bailoutTimer = this.bailoutDuration;
+      this.bailoutVx = fwd.x * Math.min(11, Math.abs(v.speed) * 0.45) + sideX * 4.5;
+      this.bailoutVz = fwd.z * Math.min(11, Math.abs(v.speed) * 0.45) + sideZ * 4.5;
+      this.takeDamage(Math.min(14, Math.round(Math.abs(v.speed) * 0.45)));
+    }
   }
 
   public respawnAt(x: number, z: number): void {
@@ -849,6 +902,11 @@ export class PlayerController {
     this.armor = Math.max(this.armor, 25);
     this.alive = true;
     this.specialActiveTimer = 0;
+    this.dodgeRollTimer = 0;
+    this.jumpTimer = 0;
+    this.reloadTimer = 0;
+    this.bailoutTimer = 0;
+    this.recoilTimer = 0;
     this.rootGroup.visible = true;
     this.rootGroup.rotation.set(0, 0, 0);
     this.rootGroup.position.set(x, 0, z);

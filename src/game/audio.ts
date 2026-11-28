@@ -534,6 +534,62 @@ export class AudioSystem {
     this.playToneSequence([330, 277.18, 220, 164.81], 0.16, 'sawtooth', 0.16);
   }
 
+  public playCarDoor(open: boolean): void {
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    const now = this.ctx.currentTime;
+    // Mechanical latch click + metallic thump
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = open ? 'triangle' : 'sine';
+    osc.frequency.setValueAtTime(open ? 320 : 125, now);
+    osc.frequency.exponentialRampToValueAtTime(open ? 120 : 38, now + (open ? 0.08 : 0.14));
+    g.gain.setValueAtTime(open ? 0.22 : 0.42, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + (open ? 0.09 : 0.16));
+    osc.connect(g);
+    g.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 0.17);
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = open ? 'bandpass' : 'lowpass';
+    lp.frequency.value = open ? 1400 : 420;
+    const ng = this.ctx.createGain();
+    ng.gain.setValueAtTime(open ? 0.14 : 0.26, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + (open ? 0.07 : 0.13));
+    src.connect(lp);
+    lp.connect(ng);
+    ng.connect(this.sfxGain);
+    src.start(now);
+    src.stop(now + 0.14);
+  }
+
+  public playDodgeRoll(): void {
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(750, now);
+    bp.frequency.exponentialRampToValueAtTime(260, now + 0.26);
+    const ng = this.ctx.createGain();
+    ng.gain.setValueAtTime(0.24, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+    src.connect(bp);
+    bp.connect(ng);
+    ng.connect(this.sfxGain);
+    src.start(now);
+    src.stop(now + 0.3);
+  }
+
+  public playReload(): void {
+    if (!this.ctx || !this.sfxGain || this.muted) return;
+    // Mag-out click -> mag-in snap -> slide rack!
+    this.playToneSequence([980, 620, 1450], 0.24, 'square', 0.09);
+  }
+
   private playToneSequence(freqs: number[], stepDur: number, type: OscillatorType, vol: number): void {
     if (!this.ctx || !this.sfxGain || this.muted) return;
     const now = this.ctx.currentTime;

@@ -47,6 +47,43 @@ export class MinimapRenderer {
     const toX = (wx: number) => (wx - playerX) * scale;
     const toY = (wz: number) => (wz - playerZ) * scale;
 
+    // Expanded Western & Northern Green Landmass (Airport, Raceway & Serra-Alta Hills!)
+    ctx.fillStyle = '#1c3b2c';
+    ctx.fillRect(toX(-488), toY(-470), 850 * scale, 206 * scale);
+    ctx.fillRect(toX(-488), toY(-268), 224 * scale, 610 * scale);
+
+    // Airport SVX Concrete Apron & Runway
+    ctx.fillStyle = '#2b3342';
+    ctx.fillRect(toX(-476), toY(-257), 204 * scale, 430 * scale);
+    ctx.fillStyle = '#111827';
+    ctx.fillRect(toX(-440), toY(-228), 32 * scale, 376 * scale);
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(toX(-424), toY(-218));
+    ctx.lineTo(toX(-424), toY(138));
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Vera-Ring GP Asphalt Raceway Circuit
+    ctx.fillStyle = '#384152';
+    ctx.fillRect(toX(-455), toY(191), 162 * scale, 22 * scale);
+    ctx.fillRect(toX(-455), toY(303), 162 * scale, 22 * scale);
+    ctx.fillRect(toX(-455), toY(191), 22 * scale, 134 * scale);
+    ctx.fillRect(toX(-315), toY(191), 22 * scale, 134 * scale);
+
+    // Northern Scenic Ring Highway + Feeders + Observatory Road
+    ctx.fillStyle = '#384152';
+    ctx.fillRect(toX(-429), toY(-314), 690 * scale, 18 * scale);
+    for (const fx of [-424, -245, -105, 35, 175]) {
+      ctx.fillRect(toX(fx - 8), toY(-306), 16 * scale, 64 * scale);
+    }
+    ctx.fillRect(toX(-103), toY(-395), 16 * scale, 86 * scale);
+    for (const az of [-105, -35, 35, 105, 245]) {
+      ctx.fillRect(toX(-290), toY(az - 8), 44 * scale, 16 * scale);
+    }
+
     // Main 7x7 urban landmass (-268..268)
     ctx.fillStyle = '#1b2230';
     ctx.fillRect(toX(-268), toY(-268), 536 * scale, 536 * scale);
@@ -66,10 +103,13 @@ export class MinimapRenderer {
     // Beach Marina Pier
     ctx.fillRect(toX(344), toY(161.5), 44 * scale, 7 * scale);
 
-    // Lighthouse Island
+    // Lighthouse Island & Smuggler's Island
     ctx.fillStyle = '#c4a972';
     ctx.beginPath();
     ctx.arc(toX(LANDMARKS.lighthouseIsland.x), toY(LANDMARKS.lighthouseIsland.z), 22 * scale, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(toX(LANDMARKS.smugglersIsland.x), toY(LANDMARKS.smugglersIsland.z), 30 * scale, 0, Math.PI * 2);
     ctx.fill();
 
     // 8x8 Avenues
