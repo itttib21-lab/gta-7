@@ -3,14 +3,19 @@ import { AudioSystem } from './audio';
 import {
   BUSINESSES,
   getDistrictAt,
+  HIDDEN_BRIEFCASES,
   INTERACTIVE_BUILDINGS,
   LANDMARKS,
   LANE_OFFSET,
   MISSIONS,
+  NPC_STREET_LINES,
   OUTFIT_STYLES,
+  POST_STORY_MISSIONS,
   PROTAGONIST_ORDER,
   PROTAGONISTS,
   ROAD_COORDS,
+  STREET_INTERACTABLES,
+  TAXI_DESTINATIONS,
   WEAPON_ORDER,
   WEAPONS,
 } from './constants';
@@ -49,8 +54,11 @@ import {
   MissionDef,
   OutfitStyleId,
   PoliceVisionCone,
+  PostStoryMissionDef,
+  PostStoryMissionId,
   ProtagonistId,
   SaveData,
+  StreetInteractableDef,
   VehicleType,
   WantedHudState,
   WantedPhase,
@@ -150,7 +158,7 @@ export class Game {
   private elapsed = 0;
   private screenShake = 0;
 
-  // Side Activities: Street Race & Police Vigilante Patrol
+  // Side Activities: Street Race, Police Vigilante Patrol, Taxi Fare & Post-Story Contracts
   private streetRaceActive = false;
   private streetRacePoints: { x: number; z: number }[] = [];
   private streetRaceIdx = 0;
@@ -159,6 +167,44 @@ export class Game {
   private vigilanteActive = false;
   private vigilanteTargetCar: Vehicle | null = null;
   private vigilanteLevel = 0;
+
+  private freeRoamMode = false;
+  private completedSideMissions: Set<PostStoryMissionId> = new Set();
+  private collectedBriefcases: Set<number> = new Set();
+
+  private activeSideMission: {
+    def: PostStoryMissionDef;
+    stage: number;
+    timer: number | null;
+    checkpoints: { x: number; z: number; label: string }[];
+    cpIdx: number;
+    enemies: Actor[];
+    pickups: WorldPickup[];
+    targetCar: Vehicle | null;
+    chaserCar: Vehicle | null;
+    stuntTargets: { x: number; z: number; label: string; done: boolean }[];
+    objectiveText: string;
+    subText: string;
+  } | null = null;
+
+  private taxiJob: {
+    destName: string;
+    destX: number;
+    destZ: number;
+    timer: number;
+    maxTimer: number;
+    fare: number;
+    streak: number;
+  } | null = null;
+
+  // World Interactivity state (ATMs, Vending, Gas, Scenic Benches, NPC Talk, Lights, Camera)
+  private atmCooldowns: Map<string, number> = new Map();
+  private sittingBench: StreetInteractableDef | null = null;
+  private sittingHealTimer = 0;
+  private npcTalkCooldown = 0;
+  private activeTalkingNpc: { actor: Actor; timer: number } | null = null;
+  private customHeadlightsForced: boolean | null = null;
+  private cameraViewMode: 0 | 1 | 2 = 0;
 
   // Dialogue queue
   private dialogueQueue: DialogueLine[] = [];
@@ -245,11 +291,14 @@ export class Game {
         this.hud.showToast('Миссия прервана', '#f59e0b');
         this.setMode('playing');
       },
+      onStartSideMission: (id) => this.startPostStoryMission(id),
+      onAbortSideMission: () => this.abortPostStoryMission(),
       onSelectProtagonist: (id) => this.switchProtagonist(id),
       onBuyItem: (item) => this.handleShopPurchase(item),
       onBuyBusiness: (bizId) => this.handleBuyBusiness(bizId),
       onAdoptDog: () => this.handleAdoptDog(),
       onStartStreetRace: () => this.startStreetRace(),
+      onStartTaxiJob: () => this.startTaxiJobFromPhone(),
       onCasinoBet: (bet, stake) => this.handleCasinoBet(bet, stake),
       onPlaySlots: (stake) => this.handlePlaySlots(stake),
       onSetTimePreset: (preset) => {
@@ -682,15 +731,34 @@ export class Game {
       return;
     }
 
-    // 2. Outdoors at any of the 13 Interactive Building portals -> WALK INSIDE the 3D building!
+    // 2. If currently sitting on a scenic bench -> stand up smoothly!
+    if (this.sittingBench) {
+      this.standUpFromBench();
+      return;
+    }
+
+    // 3. Outdoors at any of the 19 Interactive Building portals -> WALK INSIDE the 3D building!
     const b = this.getNearbyInteractiveBuilding();
     if (b) {
       this.enterBuildingRoom(b);
       return;
     }
 
-    // 3. Otherwise enter nearby car
+    // 4. Street Interactables (ATMs, Vera-Cola vending, Gas Pumps, Scenic Benches, Payphones)
+    const prop = this.getNearbyStreetInteractable();
+    if (prop) {
+      this.interactWithStreetObject(prop);
+      return;
+    }
+
+    // 5. Talk to nearby peaceful pedestrian NPC!
     if (!this.player.vehicle) {
+      const npc = this.getNearbyTalkableNpc();
+      if (npc) {
+        this.talkToCivilian(npc);
+        return;
+      }
+      // 6. Otherwise enter nearby car
       this.handleVehicleToggle();
     }
   }
@@ -1044,7 +1112,12 @@ export class Game {
     this.audio.playUiClick();
     this.missions.abortMission(this.createMissionHost());
     this.stopSideActivities();
+    this.freeRoamMode = false;
+    this.sittingBench = null;
     this.missions.completedMissions.clear();
+    this.completedSideMissions.clear();
+    this.collectedBriefcases.clear();
+    this.syncBriefcaseVisibility();
     this.ownedBusinesses.clear();
     this.ownedOutfits = new Set(['default']);
     this.cash = 900;
@@ -1073,6 +1146,8 @@ export class Game {
     this.forceExitInteriorImmediate();
     this.audio.unlock();
     this.audio.playUiClick();
+    this.freeRoamMode = false;
+    this.sittingBench = null;
     this.loadProgress();
     this.player.respawnAt(LANDMARKS.safehouse.x, LANDMARKS.safehouse.z);
     this.wantedLevel = 0;
@@ -1081,7 +1156,10 @@ export class Game {
     if (next) {
       this.hud.showToast(`Продолжение: Миссия ${next.id} «${next.title}»`, '#fbbf24');
     } else {
-      this.hud.showToast('Сюжет пройден! Добро пожаловать в свободную Санта-Веру', '#22d3ee');
+      this.hud.showToast(
+        `Сюжет пройден! Пост-сюжетные контракты (${this.completedSideMissions.size}/${POST_STORY_MISSIONS.length}) открыты в Смартфоне [Tab]`,
+        '#22d3ee'
+      );
     }
   }
 
@@ -1091,6 +1169,9 @@ export class Game {
     this.audio.playUiClick();
     this.missions.abortMission(this.createMissionHost());
     this.stopSideActivities();
+    this.freeRoamMode = true;
+    this.sittingBench = null;
+    this.syncBriefcaseVisibility();
     this.cash = Math.max(this.cash, 7500);
     this.player.unlockWeapon('pistol', 150);
     this.player.unlockWeapon('smg', 200);
@@ -1103,7 +1184,7 @@ export class Game {
     this.world.timePreset = 'dynamic';
     this.setMode('playing');
     this.hud.showToast(
-      'Свободная Санта-Вера (17 районов, 19 локаций): Мост на Пальма-Кис, Сталь-Сити, Сан-Валли, Форт-Вера и SVX!',
+      'Свободная Санта-Вера: 6 пост-сюжетных контрактов в Смартфоне [Tab], 12 золотых кейсов, такси [H] и интерактив [E]!',
       '#05d9e8'
     );
   }
@@ -1305,12 +1386,754 @@ export class Game {
   private stopSideActivities(): void {
     this.streetRaceActive = false;
     this.vigilanteActive = false;
+    this.taxiJob = null;
     if (this.vigilanteTargetCar) {
       this.scene.remove(this.vigilanteTargetCar.rig.root);
       const idx = this.vehicles.indexOf(this.vigilanteTargetCar);
       if (idx >= 0) this.vehicles.splice(idx, 1);
       this.vigilanteTargetCar = null;
     }
+    this.cleanupActiveSideMission();
+  }
+
+  private cleanupActiveSideMission(): void {
+    const sm = this.activeSideMission;
+    if (!sm) return;
+    for (const e of sm.enemies) {
+      this.scene.remove(e.rig.root);
+      const idx = this.actors.indexOf(e);
+      if (idx >= 0) this.actors.splice(idx, 1);
+    }
+    for (const p of sm.pickups) {
+      this.scene.remove(p.mesh);
+      const idx = this.pickups.indexOf(p);
+      if (idx >= 0) this.pickups.splice(idx, 1);
+    }
+    if (sm.targetCar && sm.targetCar !== this.player.vehicle) {
+      this.scene.remove(sm.targetCar.rig.root);
+      const idx = this.vehicles.indexOf(sm.targetCar);
+      if (idx >= 0) this.vehicles.splice(idx, 1);
+    }
+    if (sm.chaserCar && sm.chaserCar !== this.player.vehicle) {
+      this.scene.remove(sm.chaserCar.rig.root);
+      const idx = this.vehicles.indexOf(sm.chaserCar);
+      if (idx >= 0) this.vehicles.splice(idx, 1);
+    }
+    this.activeSideMission = null;
+  }
+
+  // ==========================================
+  // POST-STORY SIDE MISSIONS (6 CONTRACTS S1–S6)
+  // ==========================================
+
+  private isPostStoryUnlocked(): boolean {
+    return this.freeRoamMode || this.missions.completedMissions.size >= MISSIONS.length;
+  }
+
+  private startPostStoryMission(id: PostStoryMissionId): void {
+    if (!this.isPostStoryUnlocked()) {
+      this.hud.showToast('🔒 Контракт откроется после завершения сюжета (или в Свободной игре)', '#f59e0b');
+      return;
+    }
+    const def = POST_STORY_MISSIONS.find((s) => s.id === id);
+    if (!def) return;
+
+    this.forceExitInteriorImmediate();
+    this.sittingBench = null;
+    this.missions.abortMission(this.createMissionHost());
+    this.stopSideActivities();
+    this.audio.unlock();
+    this.audio.playPhoneRing();
+    this.setMode('playing');
+
+    const sm: NonNullable<Game['activeSideMission']> = {
+      def,
+      stage: 0,
+      timer: null,
+      checkpoints: [],
+      cpIdx: 0,
+      enemies: [],
+      pickups: [],
+      targetCar: null,
+      chaserCar: null,
+      stuntTargets: [],
+      objectiveText: `${def.icon} ${def.code}: «${def.title}»`,
+      subText: def.description,
+    };
+
+    if (id === 'race_palma') {
+      // Spawn a sleek turquoise GT Coupe if player is on foot or in slow/aquatic craft
+      if (!this.player.vehicle || this.player.vehicle.spec.isAquatic) {
+        const gt = this.spawnVehicle('sports', 214, -140, Math.PI / 2, 'parked', 0x06b6d4);
+        this.player.enterVehicle(gt);
+        this.camYaw = gt.yaw;
+      } else {
+        this.player.vehicle.x = 214;
+        this.player.vehicle.z = -140;
+        this.player.vehicle.y = 0;
+        this.player.vehicle.yaw = Math.PI / 2;
+        this.player.vehicle.speed = 0;
+        this.player.vehicle.nitro = 100;
+        this.camYaw = Math.PI / 2;
+      }
+      sm.timer = 140;
+      sm.checkpoints = [
+        { x: 356, z: -140, label: 'Мост Золотой Зари (Восток)' },
+        { x: 515, z: -215, label: 'Северный бульвар Пальма-Кис' },
+        { x: 604, z: -96, label: 'Гранд-Отель «Пальма-Кис»' },
+        { x: 530, z: 22, label: 'Южный поворот острова' },
+        { x: 468, z: -140, label: 'Выезд на Золотой Мост' },
+        { x: 256, z: -140, label: 'Набережная Сол-Бич' },
+        { x: 220, z: 120, label: 'Финиш — Казино-Палас' },
+      ];
+      sm.objectiveText = `🏎 ${def.code}: Гран-при «Золотой Мост» (0 / ${sm.checkpoints.length})`;
+      sm.subText = `Мчись через Мост Золотой Зари к точке: ${sm.checkpoints[0].label}`;
+      this.queueDialogue([
+        {
+          speaker: 'dima',
+          speakerName: 'Дима Соколов',
+          role: 'Автомеханик',
+          text: 'Дорогу на Пальма-Кис расчистили! Пройди все 7 чекпоинтов через Золотой Мост на время — приз $4,500!',
+          duration: 4.5,
+          isPhone: true,
+        },
+      ]);
+    } else if (id === 'raid_steelcity') {
+      const guardCoords = [
+        { x: -578, z: -24 },
+        { x: -598, z: -8 },
+        { x: -556, z: 4 },
+        { x: -576, z: 22 },
+        { x: -610, z: -28 },
+      ];
+      for (const gc of guardCoords) {
+        sm.enemies.push(this.spawnActor('syndicate', gc.x, gc.z, 'smg', 66, 'side_mission'));
+      }
+      sm.pickups.push(this.spawnPickup('mission_stash', -586, -12, 500, 'side_mission'));
+      sm.pickups.push(this.spawnPickup('mission_stash', -564, 14, 500, 'side_mission'));
+      sm.objectiveText = `🏭 ${def.code}: Зачистка НПЗ «Сталь-Сити»`;
+      sm.subText = 'Отправляйся в западную промзону «Сталь-Сити», разбей 5 контрабандистов и забери 2 ящика!';
+      this.queueDialogue([
+        {
+          speaker: 'elena',
+          speakerName: 'Элена Варгас',
+          role: 'Журналист',
+          text: 'Уцелевшая ячейка Синдиката осела среди цистерн «Сталь-Сити». Зачисти охрану и забери оба ящика с уликами!',
+          duration: 4.8,
+          isPhone: true,
+        },
+      ]);
+    } else if (id === 'heist_palma_car') {
+      const target = this.spawnVehicle('sports', 606, -162, -Math.PI / 2, 'mission_target', 0xfef3c7);
+      sm.targetCar = target;
+      sm.enemies.push(this.spawnActor('syndicate', 598, -156, 'pistol', 60, 'side_mission'));
+      sm.enemies.push(this.spawnActor('syndicate', 612, -168, 'smg', 60, 'side_mission'));
+      sm.objectiveText = `💎 ${def.code}: Угон суперкара с Пальма-Кис`;
+      sm.subText = 'Пересеки Золотой Мост, забери белый спорткар у Гранд-Отеля «Пальма-Кис» и доставь в Гараж Димы!';
+      this.queueDialogue([
+        {
+          speaker: 'viki',
+          speakerName: 'Вики Леннокс',
+          role: 'Пилот и угонщица',
+          text: 'На стоянке Гранд-Отеля «Пальма-Кис» стоит заказной суперкар «Veloce GT». Забирай и гони к Диме!',
+          duration: 4.8,
+          isPhone: true,
+        },
+      ]);
+    } else if (id === 'courier_sanvalley') {
+      sm.timer = 165;
+      sm.checkpoints = [
+        { x: -162, z: -556, label: 'Кафе «Шоссе-66» (Сан-Валли)' },
+        { x: 112, z: -560, label: 'АЗС «Вера-Ойл 24»' },
+        { x: -340, z: -545, label: 'Ранчо на западном съезде' },
+        { x: -42, z: -312, label: 'Вилла Серра-Альта (Доставка)' },
+      ];
+      sm.objectiveText = `🛣 ${def.code}: Экспресс Шоссе-66 (0 / ${sm.checkpoints.length})`;
+      sm.subText = `Собери груз в точке: ${sm.checkpoints[0].label}`;
+      this.queueDialogue([
+        {
+          speaker: 'danny',
+          speakerName: 'Дэнни Коста',
+          role: 'Финансист',
+          text: 'Клиенты на Шоссе-66 ждут срочные пакеты! Прокатись по пригороду «Сан-Валли» и финишируй на Серра-Альте!',
+          duration: 4.6,
+          isPhone: true,
+        },
+      ]);
+    } else if (id === 'raid_fortvera') {
+      const dockGuards = [
+        { x: 32, z: 458 },
+        { x: 56, z: 454 },
+        { x: 78, z: 468 },
+        { x: 46, z: 478 },
+        { x: 14, z: 468 },
+      ];
+      for (const dg of dockGuards) {
+        sm.enemies.push(this.spawnActor('syndicate', dg.x, dg.z, 'rifle', 68, 'side_mission'));
+      }
+      sm.pickups.push(this.spawnPickup('mission_stash', 40, 464, 500, 'side_mission'));
+      sm.pickups.push(this.spawnPickup('mission_stash', 66, 460, 500, 'side_mission'));
+      sm.pickups.push(this.spawnPickup('mission_stash', 86, 470, 500, 'side_mission'));
+      sm.objectiveText = `⚓ ${def.code}: Рейд на контейнеровоз «Форт-Вера»`;
+      sm.subText = 'Штурмуй южный причал «Форт-Вера», забери 3 золотых кейса у сухогруза и доставь в Порт Сан-Ласаро!';
+      this.queueDialogue([
+        {
+          speaker: 'mateo',
+          speakerName: 'Матео Моралес',
+          role: 'Уличный гонщик',
+          text: 'На южном причале «Форт-Вера» стоит 88-метровый контейнеровоз контрабандистов. Заберём 3 кейса — и уходим!',
+          duration: 4.8,
+          isPhone: true,
+        },
+      ]);
+    } else if (id === 'stunt_tour') {
+      sm.stuntTargets = [
+        { x: -422, z: 60, label: 'Трамплин ВПП Аэропорта SVX', done: false },
+        { x: -565, z: 224, label: 'Промышленный трамплин «Сталь-Сити»', done: false },
+        { x: -38, z: -338, label: 'Смотровой трамплин «Серра-Альта»', done: false },
+        { x: 10, z: 466, label: 'Морской трамплин «Форт-Вера»', done: false },
+      ];
+      sm.objectiveText = `🚀 ${def.code}: Король трамплинов (0 / 4)`;
+      sm.subText = 'Разгонись на машине с Нитро [Shift] и соверши эффектный прыжок с 4 главных трамплинов карты!';
+      this.queueDialogue([
+        {
+          speaker: 'viki',
+          speakerName: 'Вики Леннокс',
+          role: 'Пилот и каскадёр',
+          text: 'Докажи всему мегаполису, кто король дорог! Прыгни с трамплинов в SVX, Сталь-Сити, Серра-Альте и Форт-Вере!',
+          duration: 4.8,
+          isPhone: true,
+        },
+      ]);
+    }
+
+    this.activeSideMission = sm;
+    this.hud.showToast(`${def.icon} Контракт запущен: «${def.title}»`, def.color);
+  }
+
+  private abortPostStoryMission(): void {
+    if (!this.activeSideMission) return;
+    const title = this.activeSideMission.def.title;
+    this.cleanupActiveSideMission();
+    this.hud.showToast(`Контракт «${title}» прерван`, '#f59e0b');
+    this.setMode('playing');
+  }
+
+  private completePostStoryMission(): void {
+    const sm = this.activeSideMission;
+    if (!sm) return;
+    const def = sm.def;
+    const wasAlreadyDone = this.completedSideMissions.has(def.id);
+    this.completedSideMissions.add(def.id);
+
+    const mult = this.player.protagonist === 'danny' && this.player.specialActiveTimer > 0 ? 2 : 1;
+    const reward = def.rewardCash * mult;
+    this.cash += reward;
+    this.cleanupActiveSideMission();
+    this.audio.playMissionComplete();
+    this.particles.spawnBurst(this.player.x, this.player.y + 2.2, this.player.z, 0xfbbf24, 24, 10, 1.2, 5, 0.7);
+
+    const doneCount = this.completedSideMissions.size;
+    if (!wasAlreadyDone && doneCount === POST_STORY_MISSIONS.length) {
+      this.cash += 25000;
+      this.hud.showToast(
+        `👑 ЛЕГЕНДА САНТА-ВЕРЫ! Все 6 пост-сюжетных контрактов выполнены! Мега-бонус +$25,000!`,
+        '#fbbf24'
+      );
+    } else {
+      this.hud.showToast(
+        `🏆 Контракт ${def.code} «${def.title}» выполнен! +$${reward.toLocaleString('en-US')} (${doneCount}/${POST_STORY_MISSIONS.length})`,
+        '#4ade80'
+      );
+    }
+    this.saveProgress();
+  }
+
+  private updatePostStoryMission(dt: number): void {
+    const sm = this.activeSideMission;
+    if (!sm) return;
+
+    if (sm.timer !== null) {
+      sm.timer -= dt;
+      if (sm.timer <= 0) {
+        const title = sm.def.title;
+        this.cleanupActiveSideMission();
+        this.hud.showToast(`⏱ Контракт «${title}» провален: время вышло!`, '#ef4444');
+        return;
+      }
+    }
+
+    const id = sm.def.id;
+    if (id === 'race_palma' || id === 'courier_sanvalley') {
+      const cp = sm.checkpoints[sm.cpIdx];
+      if (cp && Math.hypot(this.player.x - cp.x, this.player.z - cp.z) < 12.5) {
+        this.audio.playCheckpoint();
+        sm.cpIdx++;
+        if (sm.cpIdx >= sm.checkpoints.length) {
+          this.completePostStoryMission();
+          return;
+        }
+        const nextCp = sm.checkpoints[sm.cpIdx];
+        sm.objectiveText = `${sm.def.icon} ${sm.def.code}: ${sm.def.title} (${sm.cpIdx} / ${sm.checkpoints.length})`;
+        sm.subText = `Следующая точка: ${nextCp.label}`;
+        this.hud.showToast(`✓ Чекпоинт ${sm.cpIdx}/${sm.checkpoints.length}: ${cp.label}`, sm.def.color);
+      }
+    } else if (id === 'raid_steelcity') {
+      const aliveEnemies = sm.enemies.filter((e) => e.alive).length;
+      const leftPickups = sm.pickups.filter((p) => !p.collected).length;
+      sm.objectiveText = `🏭 ${sm.def.code}: Врагов: ${aliveEnemies} • Ящиков: ${2 - leftPickups}/2`;
+      sm.subText =
+        aliveEnemies > 0
+          ? 'Устрани оставшихся контрабандистов на НПЗ «Сталь-Сити»!'
+          : leftPickups > 0
+          ? 'Собери оставшиеся ящики с уликами на базе!'
+          : 'Зачистка завершена!';
+      if (aliveEnemies === 0 && leftPickups === 0) {
+        this.completePostStoryMission();
+      }
+    } else if (id === 'heist_palma_car') {
+      const car = sm.targetCar;
+      if (!car || car.destroyed) {
+        this.cleanupActiveSideMission();
+        this.hud.showToast('💥 Заказной суперкар уничтожен! Контракт провален.', '#ef4444');
+        return;
+      }
+      if (sm.stage === 0) {
+        if (this.player.vehicle === car) {
+          sm.stage = 1;
+          sm.objectiveText = `💎 ${sm.def.code}: Доставь суперкар в Гараж Димы`;
+          sm.subText = 'Уходи с острова Пальма-Кис по Золотому Мосту и загони машину к гаражу!';
+          sm.chaserCar = this.spawnVehicle('suv', 562, -142, -Math.PI / 2, 'syndicate_chase', 0x111827);
+          this.hud.showToast('💎 Суперкар твой! Охрана бросилась в погоню — гони к Гаражу Димы!', '#ec4899');
+        }
+      } else {
+        const distGarage = Math.hypot(car.x - LANDMARKS.garageSpawn.x, car.z - LANDMARKS.garageSpawn.z);
+        if (distGarage < 12 && this.player.vehicle === car) {
+          this.completePostStoryMission();
+        }
+      }
+    } else if (id === 'raid_fortvera') {
+      const leftPickups = sm.pickups.filter((p) => !p.collected).length;
+      if (sm.stage === 0) {
+        sm.objectiveText = `⚓ ${sm.def.code}: Собери золотые кейсы (${3 - leftPickups} / 3)`;
+        sm.subText = 'Прорвись к 88-метровому сухогрузу у причала «Форт-Вера» и забери 3 кейса!';
+        if (leftPickups === 0) {
+          sm.stage = 1;
+          sm.objectiveText = `⚓ ${sm.def.code}: Вывези добычу в Порт Сан-Ласаро`;
+          sm.subText = 'Возвращайся по южному мосту на точку сдачи в Порту Сан-Ласаро!';
+          this.hud.showToast('⚓ Все 3 кейса собраны! Вези груз к Порту Сан-Ласаро!', '#06b6d4');
+        }
+      } else {
+        if (Math.hypot(this.player.x - LANDMARKS.docksEntry.x, this.player.z - LANDMARKS.docksEntry.z) < 13) {
+          this.completePostStoryMission();
+        }
+      }
+    } else if (id === 'stunt_tour') {
+      const pv = this.player.vehicle;
+      if (pv && pv.justLandedAirTime > 0.32) {
+        for (const st of sm.stuntTargets) {
+          if (st.done) continue;
+          if (Math.hypot(this.player.x - st.x, this.player.z - st.z) < 42) {
+            st.done = true;
+            this.audio.playCheckpoint();
+            const doneCount = sm.stuntTargets.filter((t) => t.done).length;
+            this.hud.showToast(`🚀 ЗАСЧИТАН ПРЫЖОК (${doneCount}/4): ${st.label}!`, '#c084fc');
+            if (doneCount >= sm.stuntTargets.length) {
+              this.completePostStoryMission();
+              return;
+            }
+          }
+        }
+      }
+      const doneCount = sm.stuntTargets.filter((t) => t.done).length;
+      const nextSt = sm.stuntTargets.find((t) => !t.done);
+      sm.objectiveText = `🚀 ${sm.def.code}: Король трамплинов (${doneCount} / 4)`;
+      sm.subText = nextSt ? `Ближайшая цель: ${nextSt.label} (прыгни на авто!)` : 'Завершено!';
+    }
+  }
+
+  // ==========================================
+  // LIVE TAXI FARE MINI-GAME (HORN [H] OR PHONE)
+  // ==========================================
+
+  private startTaxiJobFromPhone(): void {
+    this.forceExitInteriorImmediate();
+    this.sittingBench = null;
+    this.missions.abortMission(this.createMissionHost());
+    this.stopSideActivities();
+    this.audio.unlock();
+    this.setMode('playing');
+
+    if (!this.player.vehicle || !this.player.vehicle.isTaxi) {
+      const tx = this.player.x + Math.sin(this.player.yaw) * 4.2;
+      const tz = this.player.z + Math.cos(this.player.yaw) * 4.2;
+      const taxi = this.spawnVehicle('sedan', tx, tz, this.player.yaw, 'parked', 0xfacc15, true);
+      this.player.enterVehicle(taxi);
+      this.camYaw = taxi.yaw;
+    }
+    this.startNextTaxiFare(0);
+  }
+
+  private startNextTaxiFare(streak: number): void {
+    const candidates = TAXI_DESTINATIONS.filter(
+      (d) => Math.hypot(d.x - this.player.x, d.z - this.player.z) > 130
+    );
+    const pool = candidates.length > 0 ? candidates : TAXI_DESTINATIONS;
+    const dest = pool[Math.floor(Math.random() * pool.length)];
+    const dist = Math.hypot(dest.x - this.player.x, dest.z - this.player.z);
+    const timeLimit = Math.max(40, Math.min(110, Math.round(dist / 7.5 + 22)));
+    const fare = Math.round(350 + dist * 1.15 + streak * 120);
+
+    this.taxiJob = {
+      destName: dest.name,
+      destX: dest.x,
+      destZ: dest.z,
+      timer: timeLimit,
+      maxTimer: timeLimit,
+      fare,
+      streak,
+    };
+    this.audio.playPickup();
+    this.hud.showToast(`🚕 Пассажир сел! Маршрут: «${dest.name}» (${timeLimit}с • $${fare})`, '#facc15');
+    this.queueDialogue([
+      {
+        speaker: 'danny',
+        speakerName: 'Пассажир такси',
+        role: 'Заказ #0' + (streak + 1),
+        text: `Шеф, вези быстрее в «${dest.name}»! Если успеем вовремя — оставлю щедрые чаевые!`,
+        duration: 3.6,
+      },
+    ]);
+  }
+
+  private updateTaxiJob(dt: number): void {
+    if (!this.taxiJob) return;
+    if (!this.player.vehicle || !this.player.vehicle.isTaxi) {
+      this.taxiJob = null;
+      this.hud.showToast('🚕 Смена такси завершена (вы вышли из машины)', '#94a3b8');
+      return;
+    }
+
+    this.taxiJob.timer -= dt;
+    if (this.taxiJob.timer <= 0) {
+      this.taxiJob = null;
+      this.hud.showToast('🚕 Пассажир недоволен опозданием и вышел из такси!', '#ef4444');
+      return;
+    }
+
+    const d = Math.hypot(this.player.x - this.taxiJob.destX, this.player.z - this.taxiJob.destZ);
+    if (d < 12.0 && Math.abs(this.player.vehicle.speed) < 16) {
+      const speedBonus = this.taxiJob.timer > this.taxiJob.maxTimer * 0.4 ? Math.round(this.taxiJob.fare * 0.35) : 0;
+      const total = this.taxiJob.fare + speedBonus;
+      const nextStreak = this.taxiJob.streak + 1;
+      this.cash += total;
+      this.audio.playMissionComplete();
+      this.hud.showToast(
+        `🚕 Пассажир доставлен! +$${total.toLocaleString('en-US')}${speedBonus > 0 ? ` (чаевые +$${speedBonus})` : ''} • Серия: ${nextStreak}`,
+        '#4ade80'
+      );
+      this.saveProgress();
+      this.startNextTaxiFare(nextStreak);
+    }
+  }
+
+  // ==========================================
+  // INTERACTIVE STREET PROPS, NPC DIALOGUE & 12 GOLDEN BRIEFCASES
+  // ==========================================
+
+  private getNearbyStreetInteractable(): StreetInteractableDef | null {
+    if (this.interiors.isInside()) return null;
+    let best: StreetInteractableDef | null = null;
+    let bestD = Infinity;
+    for (const item of STREET_INTERACTABLES) {
+      // Gas pump is usable from inside a car or on foot; other props require being on foot!
+      if (!item.allowInVehicle && this.player.vehicle) continue;
+      const maxR = item.radius;
+      const d = Math.hypot(this.player.x - item.x, this.player.z - item.z);
+      if (d < maxR && d < bestD) {
+        bestD = d;
+        best = item;
+      }
+    }
+    return best;
+  }
+
+  private getStreetInteractablePrompt(item: StreetInteractableDef): string {
+    switch (item.kind) {
+      case 'atm':
+        return `Нажми [E] — 🏧 ${item.name} (Дивиденды / Обналичить)`;
+      case 'vending':
+        return `Нажми [E] — 🥤 ${item.name} ($25 → +35 HP)`;
+      case 'gas_pump':
+        return this.player.vehicle
+          ? `Нажми [E] — ⛽ ${item.name} ($120 → Ремонт + 100% Нитро)`
+          : `⛽ Подъедь на авто к «${item.name}» для заправки и ремонта`;
+      case 'bench':
+        return `Нажми [E] — 🪑 Присесть: ${item.name} (Панорама и отдых)`;
+      case 'payphone':
+        return `Нажми [E] — ☎️ ${item.name} (Ответить на уличный звонок)`;
+    }
+  }
+
+  private interactWithStreetObject(item: StreetInteractableDef): void {
+    this.audio.unlock();
+
+    if (item.kind === 'atm') {
+      const cd = this.atmCooldowns.get(item.id) ?? 0;
+      if (cd > 0) {
+        this.hud.showToast(`🏧 ${item.name}: операция доступна через ${Math.ceil(cd)}с`, '#94a3b8');
+        return;
+      }
+      this.atmCooldowns.set(item.id, 45);
+      const bizBonus = this.ownedBusinesses.size * 180;
+      const payout = 350 + Math.floor(Math.random() * 260) + bizBonus;
+      this.cash += payout;
+      this.audio.playPickup();
+      this.particles.spawnBurst(item.x, 1.5, item.z, 0x38bdf8, 12, 5, 0.7, 4, 0.35);
+      this.hud.showToast(
+        `🏧 ${item.name}: сняты городские дивиденды +$${payout.toLocaleString('en-US')}!`,
+        '#38bdf8'
+      );
+      this.saveProgress();
+      return;
+    }
+
+    if (item.kind === 'vending') {
+      if (this.player.hp >= this.player.maxHp) {
+        this.hud.showToast('🥤 Здоровье уже на максимуме — холодная Vera-Cola подождёт!', '#f43f5e');
+        return;
+      }
+      if (this.cash < 25) {
+        this.hud.showToast('🥤 Для банки Vera-Cola нужно $25!', '#f59e0b');
+        return;
+      }
+      this.cash -= 25;
+      this.player.hp = Math.min(this.player.maxHp, this.player.hp + 35);
+      this.audio.playPickup();
+      this.particles.spawnBurst(this.player.x, 1.4, this.player.z, 0xf43f5e, 10, 4, 0.65, 3, 0.3);
+      this.hud.showToast('🥤 Выпита ледяная «Vera-Cola» (-$25 • +35 HP)!', '#4ade80');
+      return;
+    }
+
+    if (item.kind === 'gas_pump') {
+      const pv = this.player.vehicle;
+      if (!pv) {
+        this.hud.showToast('⛽ Заезжай сюда на машине — заправим нитро и починим кузов за $120!', '#f59e0b');
+        return;
+      }
+      if (this.cash < 120) {
+        this.hud.showToast('⛽ Для полной заправки и ТО нужно $120!', '#f59e0b');
+        return;
+      }
+      this.cash -= 120;
+      pv.hp = pv.maxHp;
+      pv.nitro = 100;
+      pv.empDisabledTimer = 0;
+      this.audio.playPayNSpray();
+      this.particles.spawnBurst(pv.x, 1.2, pv.z, 0xfbbf24, 16, 6, 0.85, 3, 0.45);
+      this.hud.showToast('⛽ АЗС «Вера-Ойл»: Полный бак Нитро (100%) + ремонт авто (-$120)!', '#4ade80');
+      return;
+    }
+
+    if (item.kind === 'bench') {
+      this.sittingBench = item;
+      this.sittingHealTimer = 0;
+      this.player.x = item.x;
+      this.player.z = item.z;
+      this.player.yaw = item.yaw;
+      this.camYaw = item.yaw;
+      this.audio.playUiClick();
+      this.hud.showToast(`🪑 ${item.name}: наслаждайся видом Санта-Веры (WASD или [E] чтобы встать)`, '#38bdf8');
+      return;
+    }
+
+    if (item.kind === 'payphone') {
+      this.audio.playPhoneRing();
+      if (this.isPostStoryUnlocked() && !this.missions.activeMission && !this.activeSideMission) {
+        const nextSide =
+          POST_STORY_MISSIONS.find((s) => !this.completedSideMissions.has(s.id)) ??
+          POST_STORY_MISSIONS[Math.floor(Math.random() * POST_STORY_MISSIONS.length)];
+        this.startPostStoryMission(nextSide.id);
+      } else {
+        const bonus = 300 + Math.floor(Math.random() * 350);
+        this.cash += bonus;
+        this.queueDialogue([
+          {
+            speaker: 'elena',
+            speakerName: 'Аноним по таксофону',
+            role: 'Уличная наводка',
+            text: `«Санта-Вера помнит своих героев. Перевёл тебе $${bonus} на счёт — ищи золотые кейсы по всем 17 районам!»`,
+            duration: 4.5,
+            isPhone: true,
+          },
+        ]);
+        this.hud.showToast(`☎️ Звонок по таксофону: анонимная наводка +$${bonus}!`, '#ef4444');
+      }
+    }
+  }
+
+  private standUpFromBench(): void {
+    if (!this.sittingBench) return;
+    const b = this.sittingBench;
+    this.player.x = b.x + Math.sin(b.yaw) * 1.45;
+    this.player.z = b.z + Math.cos(b.yaw) * 1.45;
+    this.sittingBench = null;
+    this.audio.playUiClick();
+  }
+
+  private getNearbyTalkableNpc(): Actor | null {
+    if (this.interiors.isInside() || this.player.vehicle) return null;
+    let best: Actor | null = null;
+    let bestD = 3.2;
+    for (const a of this.actors) {
+      if (!a.alive || a.role !== 'civilian' || a.panicTimer > 0) continue;
+      const d = Math.hypot(a.x - this.player.x, a.z - this.player.z);
+      if (d < bestD) {
+        bestD = d;
+        best = a;
+      }
+    }
+    return best;
+  }
+
+  private talkToCivilian(npc: Actor): void {
+    if (this.npcTalkCooldown > 0) return;
+    this.npcTalkCooldown = 2.0;
+    npc.yaw = Math.atan2(this.player.x - npc.x, this.player.z - npc.z);
+    npc.rig.root.rotation.y = npc.yaw;
+    this.activeTalkingNpc = { actor: npc, timer: 2.8 };
+    this.audio.playUiClick();
+
+    const district = getDistrictAt(this.player.x, this.player.z);
+    const allLines = Object.values(NPC_STREET_LINES).flat();
+    let line = allLines[Math.floor(Math.random() * allLines.length)] ?? 'Хороший день в Санта-Вере!';
+    if (this.missions.completedMissions.size >= MISSIONS.length && Math.random() < 0.45) {
+      const heroLines = [
+        'Эй, это же вы поставили точку в деле Красса! Весь город говорит о вас!',
+        'После вашей зачистки в доках на набережной стало намного спокойнее. Уважаю!',
+        'Слышал, на острове Пальма-Кис и в Форт-Вере появились жирные контракты — глянь в Смартфон!',
+        'По всем 17 районам спрятаны 12 золотых кейсов — говорят, за них платят по $1,500!',
+      ];
+      line = heroLines[Math.floor(Math.random() * heroLines.length)];
+    }
+
+    this.queueDialogue([
+      {
+        speaker: 'elena',
+        speakerName: `Житель (${district.name})`,
+        role: 'Разговор на улице',
+        text: `«${line}»`,
+        duration: 3.6,
+      },
+    ]);
+  }
+
+  private updateSittingAndNpcTalk(dt: number): void {
+    // Tick ATM cooldowns & NPC talk cooldown
+    for (const [k, v] of this.atmCooldowns) {
+      if (v - dt <= 0) this.atmCooldowns.delete(k);
+      else this.atmCooldowns.set(k, v - dt);
+    }
+    this.npcTalkCooldown = Math.max(0, this.npcTalkCooldown - dt);
+
+    // Talking NPC friendly gesture wave!
+    if (this.activeTalkingNpc) {
+      this.activeTalkingNpc.timer -= dt;
+      const npc = this.activeTalkingNpc.actor;
+      if (npc.alive) {
+        npc.yaw = Math.atan2(this.player.x - npc.x, this.player.z - npc.z);
+        npc.rig.root.rotation.y = npc.yaw;
+        npc.rig.rightArm.rotation.x = -1.6 + Math.sin(this.elapsed * 9) * 0.35;
+        npc.rig.rightArm.rotation.z = -0.35;
+      }
+      if (this.activeTalkingNpc.timer <= 0 || !npc.alive) {
+        this.activeTalkingNpc = null;
+      }
+    }
+
+    // Scenic Bench sitting: passive heal + stand up on WASD movement!
+    if (this.sittingBench) {
+      const moving =
+        this.keys.has('KeyW') ||
+        this.keys.has('KeyS') ||
+        this.keys.has('KeyA') ||
+        this.keys.has('KeyD') ||
+        this.keys.has('Space');
+      if (moving) {
+        this.standUpFromBench();
+        return;
+      }
+      this.player.x = this.sittingBench.x;
+      this.player.z = this.sittingBench.z;
+      this.player.yaw = this.sittingBench.yaw;
+      this.player.rootGroup.position.set(this.player.x, 0.25, this.player.z);
+      this.player.rootGroup.rotation.y = this.player.yaw;
+      this.player.rig.leftLeg.rotation.x = -1.25;
+      this.player.rig.rightLeg.rotation.x = -1.25;
+      this.player.rig.leftArm.rotation.x = -0.35;
+      this.player.rig.rightArm.rotation.x = -0.35;
+
+      this.sittingHealTimer += dt;
+      if (this.sittingHealTimer >= 1.2 && this.player.hp < this.player.maxHp) {
+        this.sittingHealTimer = 0;
+        this.player.hp = Math.min(this.player.maxHp, this.player.hp + 5);
+      }
+    }
+  }
+
+  private syncBriefcaseVisibility(): void {
+    for (const bc of HIDDEN_BRIEFCASES) {
+      const mesh = this.world.briefcaseMeshes.get(bc.id);
+      if (mesh) mesh.visible = !this.collectedBriefcases.has(bc.id);
+    }
+  }
+
+  private updateBriefcaseCollectibles(): void {
+    for (const bc of HIDDEN_BRIEFCASES) {
+      if (this.collectedBriefcases.has(bc.id)) continue;
+      if (Math.hypot(this.player.x - bc.x, this.player.z - bc.z) < 2.9 && this.player.y < 3.5) {
+        this.collectedBriefcases.add(bc.id);
+        const mesh = this.world.briefcaseMeshes.get(bc.id);
+        if (mesh) mesh.visible = false;
+        this.cash += bc.reward;
+        this.audio.playMissionComplete();
+        this.particles.spawnBurst(bc.x, 1.2, bc.z, 0xfbbf24, 18, 7, 1.0, 5, 0.55);
+
+        const found = this.collectedBriefcases.size;
+        if (found >= HIDDEN_BRIEFCASES.length) {
+          this.cash += 15000;
+          this.hud.showToast(
+            `💼 ВСЕ 12 ЗОЛОТЫХ КЕЙСОВ НАЙДЕНЫ! Клад Санта-Веры: +$15,000!`,
+            '#fbbf24'
+          );
+        } else {
+          this.hud.showToast(
+            `💼 Найден Золотой кейс (${found}/${HIDDEN_BRIEFCASES.length}): «${bc.district}» +$${bc.reward.toLocaleString('en-US')}!`,
+            '#fbbf24'
+          );
+        }
+        this.saveProgress();
+      }
+    }
+  }
+
+  private toggleVehicleLights(): void {
+    if (!this.player.vehicle) return;
+    const currentlyOn =
+      this.customHeadlightsForced !== null ? this.customHeadlightsForced : this.world.nightFactor > 0.28;
+    this.customHeadlightsForced = !currentlyOn;
+    this.audio.playUiClick();
+    this.hud.showToast(
+      this.customHeadlightsForced ? '💡 Фары и подсветка ВКЛ [L]' : '🌑 Фары и подсветка ВЫКЛ [L]',
+      this.customHeadlightsForced ? '#fde047' : '#94a3b8'
+    );
+  }
+
+  private cycleCameraView(): void {
+    this.cameraViewMode = ((this.cameraViewMode + 1) % 3) as 0 | 1 | 2;
+    const labels = ['🎥 Камера: Классическая', '🎥 Камера: Ближний экшн', '🎥 Камера: Широкая панорама'];
+    this.audio.playUiClick();
+    this.hud.showToast(labels[this.cameraViewMode], '#38bdf8');
   }
 
   // ==========================================
@@ -1478,7 +2301,7 @@ export class Game {
       if (this.mode !== 'playing') return;
       this.audio.unlock();
 
-      // Context-sensitive E / G for entering 3D Buildings OR using 3D Stations indoors!
+      // Context-sensitive E / G for Buildings, Street Props (ATM/Vending/Gas/Bench/Payphone), NPCs & Interiors!
       if (code === 'KeyG' || code === 'KeyE') {
         if (this.interiors.isInside()) {
           const station = this.interiors.getNearestStation(this.player.x, this.player.z);
@@ -1487,13 +2310,15 @@ export class Game {
             this.handleContextualInteract();
             return;
           }
-        } else {
-          const b = this.getNearbyInteractiveBuilding();
-          if (b) {
-            e.preventDefault();
-            this.enterBuildingRoom(b);
-            return;
-          }
+        } else if (
+          this.sittingBench ||
+          this.getNearbyInteractiveBuilding() ||
+          this.getNearbyStreetInteractable() ||
+          this.getNearbyTalkableNpc()
+        ) {
+          e.preventDefault();
+          this.handleContextualInteract();
+          return;
         }
       }
 
@@ -1506,12 +2331,18 @@ export class Game {
       this.keys.add(code);
 
       if (code === 'KeyF' && !this.interiors.isInside()) {
+        this.sittingBench = null;
         this.handleVehicleToggle();
       } else if (code === 'Space' && !this.player.vehicle && !this.carjackState && this.player.alive) {
         e.preventDefault();
-        this.triggerOnFootJumpOrRoll();
+        if (this.sittingBench) this.standUpFromBench();
+        else this.triggerOnFootJumpOrRoll();
       } else if (code === 'KeyH' && this.player.vehicle) {
         this.handleCarHorn();
+      } else if (code === 'KeyL' && this.player.vehicle) {
+        this.toggleVehicleLights();
+      } else if (code === 'KeyC') {
+        this.cycleCameraView();
       } else if (code === 'KeyT') {
         this.cycleProtagonist();
       } else if (code === 'KeyV') {
@@ -1617,17 +2448,43 @@ export class Game {
 
   private handleCarHorn(): void {
     this.audio.playCarHorn();
+    const pv = this.player.vehicle;
+
+    // Honking inside a Taxi toggles / picks up a live Taxi Fare job!
+    if (pv?.isTaxi && !this.missions.activeMission && !this.activeSideMission) {
+      if (this.taxiJob) {
+        this.taxiJob = null;
+        this.hud.showToast('🚕 Смена такси остановлена [H — снова на линию]', '#94a3b8');
+      } else {
+        this.stopSideActivities();
+        this.startNextTaxiFare(0);
+      }
+      return;
+    }
+
+    const isShowCar = pv?.type === 'sports' || pv?.type === 'hovercar';
     let reacted = 0;
     for (const a of this.actors) {
       if (!a.alive || a.role !== 'civilian') continue;
       const d = Math.hypot(a.x - this.player.x, a.z - this.player.z);
       if (d < 16) {
-        a.panicTimer = 3.2;
+        if (isShowCar) {
+          a.yaw = Math.atan2(this.player.x - a.x, this.player.z - a.z);
+          a.rig.root.rotation.y = a.yaw;
+          a.rig.rightArm.rotation.x = -2.2;
+        } else {
+          a.panicTimer = 3.2;
+        }
         reacted++;
       }
     }
     if (reacted > 0) {
-      this.hud.showToast('📯 Би-бип! Прохожие уступают дорогу', '#fde047');
+      this.hud.showToast(
+        isShowCar
+          ? '📯 Би-бип! Прохожие в восторге от вашей тачки!'
+          : '📯 Би-бип! Прохожие уступают дорогу',
+        isShowCar ? '#05d9e8' : '#fde047'
+      );
     }
   }
 
@@ -2565,8 +3422,9 @@ export class Game {
     const insideRoom = this.interiors.isInside();
 
     if (this.player.vehicle) {
+      this.sittingBench = null;
       this.updatePlayerDriving(playerDt);
-    } else {
+    } else if (!this.sittingBench) {
       this.updatePlayerOnFoot(playerDt);
     }
 
@@ -2603,6 +3461,8 @@ export class Game {
     if (!insideRoom) {
       this.updateActors(worldDt);
       this.updatePickupsAndGrenades(worldDt);
+      this.updateBriefcaseCollectibles();
+      this.updateSittingAndNpcTalk(realDt);
       this.checkPayNSpray();
 
       this.missions.update(worldDt, this.createMissionHost());
@@ -2649,7 +3509,14 @@ export class Game {
       }
     }
 
-    if (this.missions.activeMission || this.streetRaceActive || this.vigilanteActive) return;
+    if (
+      this.missions.activeMission ||
+      this.streetRaceActive ||
+      this.vigilanteActive ||
+      this.activeSideMission ||
+      this.taxiJob
+    )
+      return;
 
     this.livingEventTimer -= dt;
     if (this.livingEventTimer > 0) return;
@@ -2682,6 +3549,14 @@ export class Game {
   }
 
   private updateSideActivities(dt: number): void {
+    if (this.activeSideMission) {
+      this.updatePostStoryMission(dt);
+    }
+
+    if (this.taxiJob) {
+      this.updateTaxiJob(dt);
+    }
+
     if (this.streetRaceActive) {
       this.streetRaceTimer -= dt;
       if (this.streetRaceTimer <= 0) {
@@ -2929,7 +3804,13 @@ export class Game {
     const goalVz = this.player.vehicle ? this.player.vehicle.vz : 0;
 
     for (const v of this.vehicles) {
-      v.setNightFactor(this.world.nightFactor);
+      const effectiveNight =
+        v === this.player.vehicle && this.customHeadlightsForced !== null
+          ? this.customHeadlightsForced
+            ? 1.0
+            : 0.0
+          : this.world.nightFactor;
+      v.setNightFactor(effectiveNight);
       if (v === this.player.vehicle) continue;
 
       // Freeze traffic/police vehicle AI while player is actively yanking open its door!
@@ -3617,6 +4498,54 @@ export class Game {
           this.beacons[idx].setPosition(m.x, m.z, m.color, m.radius);
         }
       });
+    } else if (this.activeSideMission) {
+      const sm = this.activeSideMission;
+      const colHex = parseInt(sm.def.color.replace('#', ''), 16) || 0xfacc15;
+      const id = sm.def.id;
+      if (id === 'race_palma' || id === 'courier_sanvalley') {
+        const cp = sm.checkpoints[sm.cpIdx];
+        if (cp) this.beacons[0].setPosition(cp.x, cp.z, colHex, 6.0);
+      } else if (id === 'raid_steelcity') {
+        let bIdx = 0;
+        for (const p of sm.pickups) {
+          if (!p.collected && bIdx < this.beacons.length) {
+            this.beacons[bIdx++].setPosition(p.x, p.z, 0xfbbf24, 3.0);
+          }
+        }
+        if (bIdx === 0) {
+          for (const e of sm.enemies) {
+            if (e.alive && bIdx < this.beacons.length) {
+              this.beacons[bIdx++].setPosition(e.x, e.z, 0xef4444, 2.5);
+            }
+          }
+        }
+      } else if (id === 'heist_palma_car') {
+        if (sm.stage === 0 && sm.targetCar && !sm.targetCar.destroyed) {
+          this.beacons[0].setPosition(sm.targetCar.x, sm.targetCar.z, 0xec4899, 4.2);
+        } else {
+          this.beacons[0].setPosition(LANDMARKS.garageSpawn.x, LANDMARKS.garageSpawn.z, 0x4ade80, 5.5);
+        }
+      } else if (id === 'raid_fortvera') {
+        if (sm.stage === 0) {
+          let bIdx = 0;
+          for (const p of sm.pickups) {
+            if (!p.collected && bIdx < this.beacons.length) {
+              this.beacons[bIdx++].setPosition(p.x, p.z, 0xfbbf24, 3.2);
+            }
+          }
+        } else {
+          this.beacons[0].setPosition(LANDMARKS.docksEntry.x, LANDMARKS.docksEntry.z, 0x06b6d4, 6.0);
+        }
+      } else if (id === 'stunt_tour') {
+        let bIdx = 0;
+        for (const st of sm.stuntTargets) {
+          if (!st.done && bIdx < this.beacons.length) {
+            this.beacons[bIdx++].setPosition(st.x, st.z, 0xc084fc, 5.2);
+          }
+        }
+      }
+    } else if (this.taxiJob) {
+      this.beacons[0].setPosition(this.taxiJob.destX, this.taxiJob.destZ, 0xfacc15, 6.0);
     } else if (this.streetRaceActive) {
       const cp = this.streetRacePoints[this.streetRaceIdx];
       if (cp) this.beacons[0].setPosition(cp.x, cp.z, 0x05d9e8, 5.5);
@@ -3630,6 +4559,19 @@ export class Game {
           const d = Math.hypot(this.player.x - next.startPos.x, this.player.z - next.startPos.z);
           if (d < 4.8) {
             this.launchStoryMission(next.id, false);
+          }
+        }
+      } else if (this.isPostStoryUnlocked()) {
+        const nextSide = POST_STORY_MISSIONS.find((s) => !this.completedSideMissions.has(s.id));
+        if (nextSide) {
+          const colHex = parseInt(nextSide.color.replace('#', ''), 16) || 0x22d3ee;
+          this.beacons[0].setPosition(nextSide.startPos.x, nextSide.startPos.z, colHex, 3.6);
+          if (this.missionTriggerCooldown <= 0 && this.player.y < 3) {
+            const d = Math.hypot(this.player.x - nextSide.startPos.x, this.player.z - nextSide.startPos.z);
+            if (d < 5.0) {
+              this.missionTriggerCooldown = 4;
+              this.startPostStoryMission(nextSide.id);
+            }
           }
         }
       }
@@ -3656,10 +4598,15 @@ export class Game {
     const inCar = !!this.player.vehicle;
     const isFlying = Boolean(this.player.vehicle?.spec.canFly && this.player.y > 1.5);
     const camDistMul =
-      this.settings.cameraDistance === 'close' ? 0.78 : this.settings.cameraDistance === 'far' ? 1.32 : 1.0;
-    const dist = insideRoom ? 3.6 : (isFlying ? 13.5 : inCar ? 10.2 : 5.4) * camDistMul;
-    const height = insideRoom ? 1.95 : isFlying ? 4.8 : inCar ? 3.8 : 2.35;
-    const shoulder = insideRoom ? 0.48 : inCar ? 0 : 0.72;
+      (this.settings.cameraDistance === 'close' ? 0.78 : this.settings.cameraDistance === 'far' ? 1.32 : 1.0) *
+      (this.cameraViewMode === 1 ? 0.76 : this.cameraViewMode === 2 ? 1.34 : 1.0);
+    const dist = this.sittingBench
+      ? 6.6
+      : insideRoom
+      ? 3.6
+      : (isFlying ? 13.5 : inCar ? 10.2 : 5.4) * camDistMul;
+    const height = this.sittingBench ? 2.65 : insideRoom ? 1.95 : isFlying ? 4.8 : inCar ? 3.8 : 2.35;
+    const shoulder = this.sittingBench ? 1.15 : insideRoom ? 0.48 : inCar ? 0 : 0.72;
 
     const fwdX = Math.sin(this.camYaw);
     const fwdZ = Math.cos(this.camYaw);
@@ -3680,11 +4627,14 @@ export class Game {
       desiredPos.y = THREE.MathUtils.clamp(desiredPos.y, 1.0, b.ceilingY - 0.45);
     }
 
-    const desiredLook = new THREE.Vector3(
-      this.player.x + fwdX * (insideRoom ? 7 : inCar ? 9 : 14) + rightX * shoulder * 0.4,
-      baseY + (inCar ? 1.5 : 1.52 - Math.sin(this.camPitch) * (insideRoom ? 2.1 : 3.5)),
-      this.player.z + fwdZ * (insideRoom ? 7 : inCar ? 9 : 14) + rightZ * shoulder * 0.4
-    );
+    const vt = this.sittingBench?.viewTarget;
+    const desiredLook = vt
+      ? new THREE.Vector3(vt.x, vt.y, vt.z)
+      : new THREE.Vector3(
+          this.player.x + fwdX * (insideRoom ? 7 : inCar ? 9 : 14) + rightX * shoulder * 0.4,
+          baseY + (inCar ? 1.5 : 1.52 - Math.sin(this.camPitch) * (insideRoom ? 2.1 : 3.5)),
+          this.player.z + fwdZ * (insideRoom ? 7 : inCar ? 9 : 14) + rightZ * shoulder * 0.4
+        );
 
     const smooth = 1 - Math.exp(-(inCar ? 8.5 : 14) * dt);
     this.camPos.lerp(desiredPos, smooth);
@@ -3728,16 +4678,28 @@ export class Game {
     if (insideRoom) {
       const st = this.interiors.getNearestStation(this.player.x, this.player.z);
       if (st) interactPrompt = st.prompt;
+    } else if (this.sittingBench) {
+      interactPrompt = `🪑 ${this.sittingBench.name} • [E] или [WASD] — Встать`;
     } else {
       const nearbyBuilding = this.getNearbyInteractiveBuilding();
       if (nearbyBuilding) {
         interactPrompt = `Нажми [E] — 🚪 Войти внутрь: ${nearbyBuilding.icon} ${nearbyBuilding.name}`;
-      } else if (!this.player.vehicle) {
-        for (const v of this.vehicles) {
-          if (v.destroyed || v.locked) continue;
-          if (Math.hypot(v.x - this.player.x, v.z - this.player.z) < 5.4) {
-            interactPrompt = `Нажми [F] чтобы сесть в ${v.spec.name}`;
-            break;
+      } else {
+        const streetObj = this.getNearbyStreetInteractable();
+        if (streetObj) {
+          interactPrompt = this.getStreetInteractablePrompt(streetObj);
+        } else if (!this.player.vehicle) {
+          const npc = this.getNearbyTalkableNpc();
+          if (npc) {
+            interactPrompt = `Нажми [E] — 💬 Поговорить с прохожим`;
+          } else {
+            for (const v of this.vehicles) {
+              if (v.destroyed || v.locked) continue;
+              if (Math.hypot(v.x - this.player.x, v.z - this.player.z) < 5.4) {
+                interactPrompt = `Нажми [F] чтобы сесть в ${v.spec.name}`;
+                break;
+              }
+            }
           }
         }
       }
@@ -3751,12 +4713,26 @@ export class Game {
       vehicleExtraHint = `🌊 Глубина: ${pv.y < -0.2 ? `${Math.abs(pv.y).toFixed(1)}м` : 'Поверхность'} • X ↓ / Пробел ↑`;
     } else if (pv?.type === 'police') {
       vehicleExtraHint = this.vigilanteActive ? '🚓 ПАТРУЛЬ АКТИВЕН [B — стоп]' : '🚓 Нажми [B] для режима Патруля';
+    } else if (pv?.isTaxi) {
+      vehicleExtraHint = this.taxiJob
+        ? `🚕 ТАКСИ АКТИВНО • [H — стоп] • [L] Фары`
+        : `🚕 Нажми [H] чтобы взять пассажира! • [L] Фары`;
+    } else if (pv) {
+      vehicleExtraHint = `💡 [L] Фары • [C] Камера • [H] Гудок`;
     }
 
     let sideActivityText = '';
     let sideActivitySub = '';
     let sideTimer: number | null = null;
-    if (this.streetRaceActive) {
+    if (this.activeSideMission) {
+      sideActivityText = this.activeSideMission.objectiveText;
+      sideActivitySub = this.activeSideMission.subText;
+      sideTimer = this.activeSideMission.timer;
+    } else if (this.taxiJob) {
+      sideActivityText = `🚕 Такси Санта-Вера → «${this.taxiJob.destName}»`;
+      sideActivitySub = `Тариф: $${this.taxiJob.fare} + чаевые за скорость • Серия: ${this.taxiJob.streak}`;
+      sideTimer = this.taxiJob.timer;
+    } else if (this.streetRaceActive) {
       sideActivityText = `🏁 Стрит-рейсинг Санта-Веры (${this.streetRaceIdx} / ${this.streetRacePoints.length})`;
       sideActivitySub = 'Гони к голубому маяку! Приз: $2,500';
       sideTimer = this.streetRaceTimer;
@@ -3820,12 +4796,16 @@ export class Game {
       sideActivitySub,
       sideTimer,
       completedMissions: this.missions.completedMissions,
+      completedSideMissions: this.completedSideMissions,
+      activeSideMissionId: this.activeSideMission?.def.id ?? null,
+      collectedBriefcases: this.collectedBriefcases,
+      freeRoamMode: this.freeRoamMode,
       ownedBusinesses: this.ownedBusinesses,
       hasPetDog: !!this.petDog,
       timePreset: this.world.timePreset,
       weather: this.world.weather,
       muted: this.audio.isMuted(),
-      showCrosshair: !pv && !insideRoom && this.player.weapon !== 'fists',
+      showCrosshair: !pv && !insideRoom && !this.sittingBench && this.player.weapon !== 'fists',
     });
 
     const blips: MinimapBlip[] = [];
@@ -3837,6 +4817,72 @@ export class Game {
         blips.push({ x: m.x, z: m.z, color: hexStr, size: 5.5, shape: 'diamond', pulse: true });
         if (!primaryTarget) primaryTarget = { x: m.x, z: m.z, color: hexStr };
       }
+    } else if (this.activeSideMission) {
+      const sm = this.activeSideMission;
+      const col = sm.def.color;
+      const id = sm.def.id;
+      if (id === 'race_palma' || id === 'courier_sanvalley') {
+        const cp = sm.checkpoints[sm.cpIdx];
+        if (cp) {
+          blips.push({ x: cp.x, z: cp.z, color: col, size: 6, shape: 'diamond', pulse: true });
+          primaryTarget = { x: cp.x, z: cp.z, color: col };
+        }
+      } else if (id === 'raid_steelcity') {
+        for (const p of sm.pickups) {
+          if (!p.collected) {
+            blips.push({ x: p.x, z: p.z, color: '#fbbf24', size: 5.2, shape: 'diamond', pulse: true });
+            if (!primaryTarget) primaryTarget = { x: p.x, z: p.z, color: '#fbbf24' };
+          }
+        }
+        if (!primaryTarget) {
+          const aliveE = sm.enemies.find((e) => e.alive);
+          if (aliveE) primaryTarget = { x: aliveE.x, z: aliveE.z, color: '#ef4444' };
+        }
+      } else if (id === 'heist_palma_car') {
+        if (sm.stage === 0 && sm.targetCar && !sm.targetCar.destroyed) {
+          blips.push({ x: sm.targetCar.x, z: sm.targetCar.z, color: '#ec4899', size: 6, shape: 'diamond', pulse: true });
+          primaryTarget = { x: sm.targetCar.x, z: sm.targetCar.z, color: '#ec4899' };
+        } else {
+          blips.push({
+            x: LANDMARKS.garageSpawn.x,
+            z: LANDMARKS.garageSpawn.z,
+            color: '#4ade80',
+            size: 6,
+            shape: 'diamond',
+            pulse: true,
+          });
+          primaryTarget = { x: LANDMARKS.garageSpawn.x, z: LANDMARKS.garageSpawn.z, color: '#4ade80' };
+        }
+      } else if (id === 'raid_fortvera') {
+        if (sm.stage === 0) {
+          for (const p of sm.pickups) {
+            if (!p.collected) {
+              blips.push({ x: p.x, z: p.z, color: '#fbbf24', size: 5.4, shape: 'diamond', pulse: true });
+              if (!primaryTarget) primaryTarget = { x: p.x, z: p.z, color: '#fbbf24' };
+            }
+          }
+        } else {
+          blips.push({
+            x: LANDMARKS.docksEntry.x,
+            z: LANDMARKS.docksEntry.z,
+            color: '#06b6d4',
+            size: 6,
+            shape: 'diamond',
+            pulse: true,
+          });
+          primaryTarget = { x: LANDMARKS.docksEntry.x, z: LANDMARKS.docksEntry.z, color: '#06b6d4' };
+        }
+      } else if (id === 'stunt_tour') {
+        for (const st of sm.stuntTargets) {
+          if (!st.done) {
+            blips.push({ x: st.x, z: st.z, color: '#c084fc', size: 5.5, shape: 'diamond', pulse: true });
+            if (!primaryTarget) primaryTarget = { x: st.x, z: st.z, color: '#c084fc' };
+          }
+        }
+      }
+    } else if (this.taxiJob) {
+      blips.push({ x: this.taxiJob.destX, z: this.taxiJob.destZ, color: '#facc15', size: 6, shape: 'diamond', pulse: true });
+      primaryTarget = { x: this.taxiJob.destX, z: this.taxiJob.destZ, color: '#facc15' };
     } else if (this.streetRaceActive) {
       const cp = this.streetRacePoints[this.streetRaceIdx];
       if (cp) {
@@ -3852,6 +4898,27 @@ export class Game {
       if (next) {
         blips.push({ x: next.startPos.x, z: next.startPos.z, color: '#facc15', size: 6, shape: 'diamond', pulse: true });
         primaryTarget = { x: next.startPos.x, z: next.startPos.z, color: '#facc15' };
+      } else if (this.isPostStoryUnlocked()) {
+        const nextSide = POST_STORY_MISSIONS.find((s) => !this.completedSideMissions.has(s.id));
+        if (nextSide) {
+          blips.push({
+            x: nextSide.startPos.x,
+            z: nextSide.startPos.z,
+            color: nextSide.color,
+            size: 6,
+            shape: 'diamond',
+            pulse: true,
+          });
+          primaryTarget = { x: nextSide.startPos.x, z: nextSide.startPos.z, color: nextSide.color };
+        }
+      }
+    }
+
+    // Subtle pulsing gold radar blips for nearby uncollected Golden Briefcases!
+    for (const bc of HIDDEN_BRIEFCASES) {
+      if (this.collectedBriefcases.has(bc.id)) continue;
+      if (Math.hypot(bc.x - mapX, bc.z - mapZ) < 220) {
+        blips.push({ x: bc.x, z: bc.z, color: '#fbbf24', size: 3.3, shape: 'diamond', pulse: true });
       }
     }
 
@@ -4024,6 +5091,8 @@ export class Game {
       const data: SaveData = {
         cash: this.cash,
         completedMissions: Array.from(this.missions.completedMissions),
+        completedSideMissions: Array.from(this.completedSideMissions),
+        collectedBriefcases: Array.from(this.collectedBriefcases),
         unlockedWeapons: Array.from(this.player.unlockedWeapons),
         ammo: { ...this.player.ammo },
         ownedBusinesses: Array.from(this.ownedBusinesses),
@@ -4052,6 +5121,9 @@ export class Game {
       const data = JSON.parse(raw) as SaveData;
       this.cash = data.cash ?? 900;
       this.missions.completedMissions = new Set(data.completedMissions ?? []);
+      this.completedSideMissions = new Set(data.completedSideMissions ?? []);
+      this.collectedBriefcases = new Set(data.collectedBriefcases ?? []);
+      this.syncBriefcaseVisibility();
       this.ownedBusinesses = new Set(data.ownedBusinesses ?? []);
       this.ownedOutfits = new Set(data.ownedOutfits ?? ['default']);
       if (data.hasPetDog) this.spawnPetDog();

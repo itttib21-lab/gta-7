@@ -1,12 +1,15 @@
 import {
   BusinessDef,
   District,
+  HiddenBriefcaseDef,
   InteractiveBuildingDef,
   MissionDef,
   OutfitStyleDef,
   OutfitStyleId,
+  PostStoryMissionDef,
   ProtagonistId,
   ProtagonistSpec,
+  StreetInteractableDef,
   VehicleSpec,
   VehicleType,
   WeaponId,
@@ -890,11 +893,192 @@ export const MISSIONS: MissionDef[] = [
     giverName: 'Дима «Гаечный»',
     startPos: { x: -58, z: 86 },
     rewardCash: 30000,
-    unlockText: 'ПОБЕДА В СЮЖЕТЕ! Золотой рассвет и полная свобода в Санта-Вере',
+    unlockText: 'ПОБЕДА В СЮЖЕТЕ! Открыты 6 пост-сюжетных контрактов во всех новых районах!',
     description:
       'Перехвати бронированный седан «Цербер V12» Виктора Красса по дороге к катеру в Порту Сан-Лазаро и поставь точку в этой истории!',
   },
 ];
+
+// ==========================================
+// POST-STORY ENDGAME SIDE MISSIONS (6 CONTRACTS ACROSS THE MEGA-MAP!)
+// ==========================================
+export const POST_STORY_MISSIONS: PostStoryMissionDef[] = [
+  {
+    id: 'race_palma',
+    code: 'S1',
+    title: 'Гран-при «Золотой Мост»',
+    district: 'Мост Золотой Зари • Остров Пальма-Кис',
+    giverName: 'Дэнни «Кэш» Ковач',
+    rewardCash: 4200,
+    icon: '🏁',
+    color: '#2dd4bf',
+    description:
+      'Скоростной чемпионат по новому курортному маршруту: Сол-Бич → Вантовый Золотой Мост → круг по острову Пальма-Кис → финиш у Казино! (7 маяков, 135 сек)',
+    startPos: { x: 250, z: -140 },
+  },
+  {
+    id: 'raid_steelcity',
+    code: 'S2',
+    title: 'Зачистка в Сталь-Сити',
+    district: 'Промзона «Сталь-Сити»',
+    giverName: 'Дима «Гаечный»',
+    rewardCash: 4800,
+    icon: '🏭',
+    color: '#f97316',
+    description:
+      'Остатки синдиката окопались у нефтепереработки и ж/д депо в Сталь-Сити. Ликвидируй 5 боевиков и забери 2 ящика контрабандного топлива.',
+    startPos: { x: -555, z: -40 },
+  },
+  {
+    id: 'heist_palma_car',
+    code: 'S3',
+    title: 'Коллекционный угон с Пальма-Кис',
+    district: 'Гранд-Отель «Пальма-Кис» → Гараж Димы',
+    giverName: 'Дима «Гаечный»',
+    rewardCash: 5200,
+    icon: '🏎️',
+    color: '#f43f8e',
+    description:
+      'У входа в Гранд-Отель «Пальма-Кис» стоит редкий спорткар на заказ. Обойди двух охранников, угони авто через Золотой Мост и доставь его в Гараж Димы!',
+    startPos: { x: 600, z: -162 },
+  },
+  {
+    id: 'courier_sanvalley',
+    code: 'S4',
+    title: 'Экспресс по Шоссе-66',
+    district: 'Пригород «Сан-Валли» → Серра-Альта',
+    giverName: 'Виктория «Вики» Лоренц',
+    rewardCash: 3600,
+    icon: '📦',
+    color: '#84cc16',
+    description:
+      'Спокойный загородный рейс по северным трассам: забери 3 посылки в Сан-Валли (Кафе Шоссе-66, Вера-Ойл 24, Ранчо) и отвези на виллу Серра-Альта.',
+    startPos: { x: -140, z: -535 },
+  },
+  {
+    id: 'raid_fortvera',
+    code: 'S5',
+    title: 'Операция «Форт-Вера»',
+    district: 'Причал «Форт-Вера» и Контейнеровоз',
+    giverName: 'Елена Вега',
+    rewardCash: 5800,
+    icon: '⚓',
+    color: '#38bdf8',
+    description:
+      'У 88-метрового контейнеровоза в гавани Форт-Вера контрабандисты грузят золото. Разберись с 5 охранниками, забери 3 кейса и вернись в Порт Сан-Лазаро.',
+    startPos: { x: -115, z: 432 },
+  },
+  {
+    id: 'stunt_tour',
+    code: 'S6',
+    title: 'Король трамплинов Санта-Веры',
+    district: 'Аэропорт SVX • Сталь-Сити • Серра-Альта • Форт-Вера',
+    giverName: 'Дэнни «Кэш» Ковач',
+    rewardCash: 6500,
+    icon: '🚀',
+    color: '#fbbf24',
+    description:
+      'Докажи звание лучшего каскадёра мегаполиса: выполни 4 зрелищных прыжка с легендарных трамплинов в разных концах новой карты!',
+    startPos: { x: -422, z: 120 },
+  },
+];
+
+// ==========================================
+// OPEN-WORLD INTERACTIVE STREET OBJECTS ([E] RIGHT ON THE STREET!)
+// ==========================================
+export const STREET_INTERACTABLES: StreetInteractableDef[] = [
+  // 5 Interactive ATMs «Вера-Банк» (Withdraw dividends or hack for instant cash!)
+  { id: 'atm_plaza', kind: 'atm', name: 'Банкомат «Вера-Банк» (Центр)', x: 18, z: 20, yaw: -Math.PI / 2, radius: 2.8, icon: '🏧', color: '#38bdf8' },
+  { id: 'atm_beach', kind: 'atm', name: 'Банкомат «Сол-Бич»', x: 265, z: 65, yaw: Math.PI / 2, radius: 2.8, icon: '🏧', color: '#38bdf8' },
+  { id: 'atm_neon', kind: 'atm', name: 'Банкомат «Неон-Драйв»', x: 132, z: -48, yaw: 0, radius: 2.8, icon: '🏧', color: '#38bdf8' },
+  { id: 'atm_palma', kind: 'atm', name: 'Банкомат «Пальма-Кис»', x: 526, z: -32, yaw: 0, radius: 2.8, icon: '🏧', color: '#2dd4bf' },
+  { id: 'atm_sanvalley', kind: 'atm', name: 'Банкомат «Вера-Ойл 24»', x: 102, z: -518, yaw: Math.PI, radius: 2.8, icon: '🏧', color: '#84cc16' },
+
+  // 6 Interactive «Vera-Cola» Vending Machines (-$25 -> +35 HP + Stamina!)
+  { id: 'vend_plaza', kind: 'vending', name: 'Автомат «Vera-Cola»', x: 16, z: -12, yaw: -Math.PI / 2, radius: 2.6, icon: '🥤', color: '#ef4444' },
+  { id: 'vend_beach', kind: 'vending', name: 'Автомат «Vera-Cola» Пляж', x: 268, z: -45, yaw: Math.PI / 2, radius: 2.6, icon: '🥤', color: '#ef4444' },
+  { id: 'vend_morro', kind: 'vending', name: 'Автомат «Vera-Cola» Морро', x: -62, z: 152, yaw: 0, radius: 2.6, icon: '🥤', color: '#ef4444' },
+  { id: 'vend_steel', kind: 'vending', name: 'Автомат «Vera-Cola» Сталь-Сити', x: -548, z: 22, yaw: -Math.PI / 2, radius: 2.6, icon: '🥤', color: '#f97316' },
+  { id: 'vend_palma', kind: 'vending', name: 'Автомат «Vera-Cola» Отель', x: 604, z: -162, yaw: 0, radius: 2.6, icon: '🥤', color: '#2dd4bf' },
+  { id: 'vend_fort', kind: 'vending', name: 'Автомат «Vera-Cola» Форт-Вера', x: 62, z: 430, yaw: Math.PI, radius: 2.6, icon: '🥤', color: '#38bdf8' },
+
+  // 2 Interactive Drive-In Gas & Express Service Pumps (-$120 -> 100% Nitro + 100% Car HP!)
+  { id: 'gas_sanvalley', kind: 'gas_pump', name: 'Заправка «Вера-Ойл 24» (Нитро + Ремонт)', x: 115, z: -520, yaw: Math.PI, radius: 7.2, icon: '⛽', color: '#22c55e', allowInVehicle: true },
+  { id: 'gas_steelcity', kind: 'gas_pump', name: 'Колонка «Сталь-Моторс» (Нитро + Ремонт)', x: -548, z: 122, yaw: -Math.PI / 2, radius: 6.5, icon: '⛽', color: '#f97316', allowInVehicle: true },
+
+  // 5 Scenic Viewpoint Benches (Sit & heal HP + panoramic camera!)
+  { id: 'bench_plaza', kind: 'bench', name: 'Скамейка Центрального парка', x: -12, z: 16, yaw: Math.PI / 2, radius: 2.8, icon: '🪑', color: '#fbbf24', viewTarget: { x: 0, y: 22, z: -70 } },
+  { id: 'bench_pier', kind: 'bench', name: 'Смотровая скамейка на Пирсе', x: 355, z: 4, yaw: Math.PI / 2, radius: 2.8, icon: '🌅', color: '#fb7185', viewTarget: { x: 435, y: 14, z: -85 } },
+  { id: 'bench_observatory', kind: 'bench', name: 'Панорама Серра-Альта (вид на город)', x: -95, z: -372, yaw: 0, radius: 3.2, icon: '🔭', color: '#4ade80', viewTarget: { x: 0, y: 28, z: -70 } },
+  { id: 'bench_palma', kind: 'bench', name: 'Скамейка у фонтана «Пальма-Кис»', x: 552, z: -82, yaw: Math.PI / 2, radius: 2.8, icon: '🌴', color: '#2dd4bf', viewTarget: { x: 568, y: 5, z: -82 } },
+  { id: 'bench_fort', kind: 'bench', name: 'Причал «Форт-Вера» (вид на корабль)', x: -98, z: 444, yaw: -Math.PI / 2, radius: 3.0, icon: '🚢', color: '#38bdf8', viewTarget: { x: -165, y: 12, z: 488 } },
+
+  // 4 Interactive Red Street Payphones (Instant random street contract: Taxi/Bounty/Stash!)
+  { id: 'phone_morro', kind: 'payphone', name: 'Таксофон «Срочный заказ» (Морро)', x: -46, z: 92, yaw: 0, radius: 2.8, icon: '📞', color: '#ef4444' },
+  { id: 'phone_neon', kind: 'payphone', name: 'Таксофон «Срочный заказ» (Неон)', x: 86, z: -42, yaw: -Math.PI / 2, radius: 2.8, icon: '📞', color: '#ec4899' },
+  { id: 'phone_steel', kind: 'payphone', name: 'Таксофон «Срочный заказ» (Сталь-Сити)', x: -552, z: 132, yaw: Math.PI / 2, radius: 2.8, icon: '📞', color: '#f97316' },
+  { id: 'phone_palma', kind: 'payphone', name: 'Таксофон «Срочный заказ» (Пальма-Кис)', x: 516, z: -130, yaw: Math.PI / 2, radius: 2.8, icon: '📞', color: '#2dd4bf' },
+];
+
+// ==========================================
+// 12 HIDDEN GOLD BRIEFCASES ACROSS ALL 17 DISTRICTS (+$1,500 EACH!)
+// ==========================================
+export const HIDDEN_BRIEFCASES: HiddenBriefcaseDef[] = [
+  { id: 1, district: 'Центральный парк', x: -18, z: -18, reward: 1500 },
+  { id: 2, district: 'Пирс Сол-Бич', x: 392, z: 2, reward: 1500 },
+  { id: 3, district: 'Остров Маяка', x: 435, z: -72, reward: 1500 },
+  { id: 4, district: 'Порт Сан-Лазаро', x: -215, z: 292, reward: 1500 },
+  { id: 5, district: 'Аэропорт SVX', x: -378, z: -145, reward: 1500 },
+  { id: 6, district: 'Трек «Вера-Ринг»', x: -362, z: 242, reward: 1500 },
+  { id: 7, district: 'Обсерватория Серра-Альта', x: -125, z: -404, reward: 1500 },
+  { id: 8, district: 'Остров Контрабандистов', x: 486, z: 185, reward: 1500 },
+  { id: 9, district: 'Промзона «Сталь-Сити»', x: -598, z: -85, reward: 1500 },
+  { id: 10, district: 'Остров «Пальма-Кис»', x: 576, z: -152, reward: 1500 },
+  { id: 11, district: 'Пригород «Сан-Валли»', x: 255, z: -576, reward: 1500 },
+  { id: 12, district: 'Причал «Форт-Вера»', x: 118, z: 468, reward: 1500 },
+];
+
+export const TAXI_DESTINATIONS = [
+  { name: 'Казино «Сол-Бич Палас»', x: 210, z: 18 },
+  { name: 'Клуб «Мираж» (Неон-Драйв)', x: 70, z: -48 },
+  { name: 'Аэропорт Санта-Вера (SVX)', x: -332, z: -12 },
+  { name: 'Гранд-Отель «Пальма-Кис»', x: 615, z: -170 },
+  { name: 'Придорожное кафе «Шоссе-66»', x: -140, z: -522 },
+  { name: 'Вилла «Серра-Альта»', x: 115, z: -334 },
+  { name: 'Мастерская «Сталь-Моторс»', x: -535, z: 132 },
+  { name: 'Причал «Форт-Вера»', x: -20, z: 415 },
+  { name: 'Центральная площадь', x: 0, z: 16 },
+  { name: 'Гараж Димы (Морро-Сол)', x: -58, z: 84 },
+] as const;
+
+export const NPC_STREET_LINES: Record<string, string[]> = {
+  beach: [
+    'Привет! Видел новый вантовый мост до острова Пальма-Кис? На закате там потрясающий вид!',
+    'Если захочешь передохнуть — сядь на скамейку в конце пирса, сразу силы возвращаются.',
+    'Говорят, где-то на Острове Маяка и на Пальма-Кис спрятаны золотые кейсы — по полторы тысячи в каждом!',
+  ],
+  suit: [
+    'Добрый день. После падения синдиката в центре стало заметно спокойнее — бизнес наконец-то растёт.',
+    'Банкоматы «Вера-Банк» разбросаны по всему городу — клиенты с бизнесом могут снимать там дивиденды.',
+    'Езжай по северному Шоссе-66 в Сан-Валли — тихий пригород, отличное кафе и заправка 24 часа.',
+  ],
+  clubber: [
+    'Йоу! Вечером в «Мираже» жарко, а на Пальма-Кис вообще курортная сказка!',
+    'Слышал, на трамплинах в аэропорту SVX, Сталь-Сити и Форт-Вере стритрейсеры ставят рекорды!',
+    'Заскочи в бутик на Пальма-Кис — там свежие костюмы под стать легенде города!',
+  ],
+  vendor: [
+    'Привет, друг! Если проголодаешься или поранишься — рядом стоят красные автоматы «Vera-Cola», всего $25.',
+    'В жёлтом такси посигналь [H] — сразу подсядет пассажир, за поездку через мост платят шикарно!',
+    'Видишь красный уличный таксофон? Подними трубку [E] — вечно кто-то подкидывает быструю халтуру.',
+  ],
+  civilian: [
+    'Здорово! В городе открыли проезд в Сталь-Сити, Сан-Валли и глубоководный порт Форт-Вера.',
+    'Если фары мешают или хочешь включить неон на машине — просто нажми [L] за рулём!',
+    'У нас по всем районам раскиданы 12 золотых кейсов — самые хитрые лежат на ранчо и в доках Форт-Веры.',
+    'Хорошего дня в Санта-Вере! Не забудь заскочить в кафе «Шоссе-66» на севере — лучший кофе.',
+  ],
+};
 
 export function getDistrictAt(x: number, z: number): District {
   for (const d of DISTRICTS) {

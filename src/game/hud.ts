@@ -1,8 +1,10 @@
 import {
   BUSINESSES,
+  HIDDEN_BRIEFCASES,
   MISSIONS,
   OUTFIT_ORDER,
   OUTFIT_STYLES,
+  POST_STORY_MISSIONS,
   PROTAGONIST_ORDER,
   PROTAGONISTS,
   RADIO_STATIONS,
@@ -22,6 +24,7 @@ import {
   InteractiveBuildingDef,
   MissionDef,
   OutfitStyleId,
+  PostStoryMissionId,
   ProtagonistId,
   TimePreset,
   VehicleType,
@@ -45,11 +48,14 @@ export interface HudCallbacks {
   onTestSound: (channel: 'sfx' | 'music' | 'engine') => void;
   onStartMission: (id: number) => void;
   onAbortMission: () => void;
+  onStartSideMission: (id: PostStoryMissionId) => void;
+  onAbortSideMission: () => void;
   onSelectProtagonist: (id: ProtagonistId) => void;
   onBuyItem: (item: 'heal' | 'armor' | 'ammo' | 'sports_car' | 'hovercar' | WeaponId) => void;
   onBuyBusiness: (businessId: string) => void;
   onAdoptDog: () => void;
   onStartStreetRace: () => void;
+  onStartTaxiJob: () => void;
   onCasinoBet: (bet: 'red' | 'black' | 'zero', stake: number) => string;
   onPlaySlots: (stake: number) => string;
   onSetTimePreset: (preset: TimePreset) => void;
@@ -208,6 +214,10 @@ export class HudManager {
   private confirmResetSave = false;
   private lastCash = 0;
   private lastCompleted: Set<number> = new Set();
+  private lastCompletedSideMissions: Set<PostStoryMissionId> = new Set();
+  private lastActiveSideMissionId: PostStoryMissionId | null = null;
+  private lastCollectedBriefcases: Set<number> = new Set();
+  private lastFreeRoamMode = false;
   private lastUnlocked: Set<WeaponId> = new Set();
   private lastOwnedBusinesses: Set<string> = new Set();
   private lastOwnedOutfits: Set<OutfitStyleId> = new Set(['default']);
@@ -408,8 +418,8 @@ export class HudManager {
           <div class="menu-controls-grid">
             <div><b>WASD</b> — Ходьба и вождение</div>
             <div><b>Мышь / Q E</b> — Камера и прицел</div>
-            <div><b>E / G (у входа)</b> — Войти в здание (19 локаций)</div>
-            <div><b>T / V</b> — Смена героя (3) / Способность</div>
+            <div><b>E / G</b> — Здания (19), NPC, банкоматы, автоматы, скамейки</div>
+            <div><b>H / L / C</b> — Гудок (Такси) • Фары/Неон • Смена камеры</div>
             <div><b>F</b> — Угон (выкинуть водителя) / Прыжок на ходу</div>
             <div><b>Пробел / X</b> — Перекат • Прыжок • Дрифт • Погружение</div>
             <div><b>1 – 5 / ЛКМ / R</b> — Комбо-удары • Стрельба • Перезарядка</div>
@@ -1054,6 +1064,10 @@ export class HudManager {
     sideActivitySub: string;
     sideTimer: number | null;
     completedMissions: Set<number>;
+    completedSideMissions: Set<PostStoryMissionId>;
+    activeSideMissionId: PostStoryMissionId | null;
+    collectedBriefcases: Set<number>;
+    freeRoamMode: boolean;
     ownedBusinesses: Set<string>;
     hasPetDog: boolean;
     timePreset: TimePreset;
@@ -1063,6 +1077,10 @@ export class HudManager {
   }): void {
     this.lastCash = data.cash;
     this.lastCompleted = data.completedMissions;
+    this.lastCompletedSideMissions = data.completedSideMissions;
+    this.lastActiveSideMissionId = data.activeSideMissionId;
+    this.lastCollectedBriefcases = data.collectedBriefcases;
+    this.lastFreeRoamMode = data.freeRoamMode;
     this.lastUnlocked = data.unlockedWeapons;
     this.lastOwnedBusinesses = data.ownedBusinesses;
     this.lastHasDog = data.hasPetDog;
@@ -1215,9 +1233,18 @@ export class HudManager {
         this.objectiveBoxEl.classList.remove('hidden');
         this.timerEl.classList.add('hidden');
         this.objectiveMainEl.textContent = `${next.act} • Миссия ${next.id}: «${next.title}»`;
-        this.objectiveSubEl.textContent = 'Езжай к жёлтому маркеру, исследуй магазины [E] или открой Смартфон [Tab]';
+        this.objectiveSubEl.textContent = 'Езжай к жёлтому маркеру, исследуй город [E] или открой Смартфон [Tab]';
       } else {
-        this.objectiveBoxEl.classList.add('hidden');
+        const nextSide = POST_STORY_MISSIONS.find((s) => !data.completedSideMissions.has(s.id));
+        this.objectiveBoxEl.classList.remove('hidden');
+        this.timerEl.classList.add('hidden');
+        if (nextSide) {
+          this.objectiveMainEl.textContent = `⭐ ПОСТ-СЮЖЕТ • ${nextSide.code}: «${nextSide.title}»`;
+          this.objectiveSubEl.textContent = `Открой Смартфон [Tab] → Миссии или доберись до «${nextSide.district}» • Кейсы: ${data.collectedBriefcases.size}/${HIDDEN_BRIEFCASES.length}`;
+        } else {
+          this.objectiveMainEl.textContent = `👑 ЛЕГЕНДА САНТА-ВЕРЫ • Все контракты выполнены!`;
+          this.objectiveSubEl.textContent = `Золотые кейсы: ${data.collectedBriefcases.size}/${HIDDEN_BRIEFCASES.length} • Такси [H], таксофоны и весь город открыты!`;
+        }
       }
     }
 
@@ -1309,11 +1336,11 @@ export class HudManager {
           <div class="banner-kicker">ФИНАЛ СЮЖЕТА • VERA NOIR: САНТА-ВЕРА</div>
           <div class="banner-big">РАССВЕТ НАД САНТА-ВЕРОЙ!</div>
           <p class="banner-ending-text">
-            Пройдены все 10 миссий и 3 акта истории. Синдикат Красса и продажная верхушка в доках сломлены — кварталы Санта-Веры дышат свободно.
-            Весь мегаполис, 13 интерактивных зданий, пляж Сол-Бич, Маяк и небо открыты для свободной жизни!
+            Пройдены все 10 миссий и 3 акта истории. Синдикат Красса и продажная верхушка в доках сломлены — кварталы Санта-Веры дышат свободно.<br/>
+            <b style="color:#fbbf24">⭐ ОТКРЫТО 6 ПОСТ-СЮЖЕТНЫХ КОНТРАКТОВ</b> (Гран-при «Золотой Мост», Сталь-Сити, Угон с Пальма-Кис, Шоссе-66, Форт-Вера и Король трамплинов) + 12 золотых кейсов, работа в такси [H] и живой город!
           </p>
-          <div class="banner-reward">+$30,000 • СВОБОДНАЯ ИГРА ОТКРЫТА</div>
-          <button id="btn-continue-freeroam" class="btn-action btn-primary" style="margin-top:18px">ПРОДОЛЖИТЬ В САНТА-ВЕРЕ</button>
+          <div class="banner-reward">+$30,000 • 6 ДОП. КОНТРАКТОВ ОТКРЫТЫ В СМАРТФОНЕ [TAB]</div>
+          <button id="btn-continue-freeroam" class="btn-action btn-primary" style="margin-top:18px">ПРОДОЛЖИТЬ И ОТКРЫТЬ КОНТРАКТЫ</button>
         </div>
       `;
       this.bannerOverlayEl.querySelector('#btn-continue-freeroam')?.addEventListener('click', () => {
@@ -1329,9 +1356,47 @@ export class HudManager {
 
   private renderPhoneContent(): void {
     if (this.activePhoneTab === 'missions') {
+      const storyDone = this.lastCompleted.size >= MISSIONS.length;
+      const postStoryUnlocked = storyDone || this.lastFreeRoamMode;
       const nextId = MISSIONS.find((m) => !this.lastCompleted.has(m.id))?.id ?? MISSIONS.length;
+
+      // === POST-STORY CONTRACTS SECTION (AT TOP ONCE STORY IS DONE OR IN FREE ROAM!) ===
+      const sideDoneCount = this.lastCompletedSideMissions.size;
+      const sideCardsHtml = POST_STORY_MISSIONS.map((s) => {
+        const done = this.lastCompletedSideMissions.has(s.id);
+        const active = this.lastActiveSideMissionId === s.id;
+        return `
+          <div class="phone-mission-card ${done ? 'done' : ''} ${active ? 'active' : ''}" style="border-left:3px solid ${s.color}">
+            <div class="pm-head">
+              <span class="pm-code" style="background:${s.color}22;color:${s.color}">${s.icon} ${s.code}</span>
+              <span class="pm-title">${s.title}</span>
+              <span class="pm-reward">$${s.rewardCash.toLocaleString('en-US')}</span>
+            </div>
+            <div class="pm-sub">${s.district} • ${s.giverName}</div>
+            <div class="pm-desc">${s.description}</div>
+            <div class="pm-actions">
+              ${
+                active
+                  ? `<button class="btn-mini btn-danger" data-abort-side="1">Прервать контракт</button>`
+                  : postStoryUnlocked
+                  ? `<button class="btn-mini btn-accent" data-side-mission="${s.id}">${done ? 'Повторить контракт' : 'Взять контракт'}</button>`
+                  : `<span class="pm-locked">🔒 Откроется после прохождения сюжета (M10)</span>`
+              }
+              ${done ? '<span class="pm-badge-done">✓ ВЫПОЛНЕНО</span>' : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      const postStoryBlock = `
+        <div class="phone-act-divider" style="color:#fbbf24;border-color:rgba(251,191,36,0.45)">
+          ⭐ КОНТРАКТЫ ПОСЛЕ СЮЖЕТА (${sideDoneCount} / ${POST_STORY_MISSIONS.length}) • 💼 Золотые кейсы: ${this.lastCollectedBriefcases.size} / ${HIDDEN_BRIEFCASES.length}
+        </div>
+        ${sideCardsHtml}
+      `;
+
       let lastAct = '';
-      const itemsHtml = MISSIONS.map((m) => {
+      const storyCardsHtml = MISSIONS.map((m) => {
         const done = this.lastCompleted.has(m.id);
         const active = this.lastActiveMissionId === m.id;
         const unlocked = done || m.id <= nextId;
@@ -1362,13 +1427,24 @@ export class HudManager {
           </div>
         `;
       }).join('');
-      this.phoneBodyEl.innerHTML = `<div class="phone-list">${itemsHtml}</div>`;
+
+      this.phoneBodyEl.innerHTML = `<div class="phone-list">${
+        postStoryUnlocked ? postStoryBlock + storyCardsHtml : storyCardsHtml + postStoryBlock
+      }</div>`;
 
       this.phoneBodyEl.querySelectorAll('[data-mission]').forEach((btn) => {
         btn.addEventListener('click', () => this.cb.onStartMission(Number((btn as HTMLElement).dataset.mission)));
       });
       this.phoneBodyEl.querySelectorAll('[data-abort]').forEach((btn) => {
         btn.addEventListener('click', () => this.cb.onAbortMission());
+      });
+      this.phoneBodyEl.querySelectorAll('[data-side-mission]').forEach((btn) => {
+        btn.addEventListener('click', () =>
+          this.cb.onStartSideMission((btn as HTMLElement).dataset.sideMission as PostStoryMissionId)
+        );
+      });
+      this.phoneBodyEl.querySelectorAll('[data-abort-side]').forEach((btn) => {
+        btn.addEventListener('click', () => this.cb.onAbortSideMission());
       });
     } else if (this.activePhoneTab === 'empire') {
       const totalPassive = BUSINESSES.filter((b) => this.lastOwnedBusinesses.has(b.id)).reduce(
@@ -1381,16 +1457,23 @@ export class HudManager {
           <span style="margin-left:12px; color:#38bdf8">Пассивный доход: <b>+$${totalPassive}/20с</b></span>
         </div>
 
-        <div class="city-label">Питомец и Активности</div>
+        <div class="city-label">Питомец и Уличные Активности</div>
         <div class="phone-list" style="margin-bottom:14px">
           <div class="shop-row">
             <div>
               <div class="shop-name">🐕 Пёс-компаньон «Рекс»</div>
-              <div class="shop-desc">Бегает за тобой по городу и кусает врагов Синдиката в бою!</div>
+              <div class="shop-desc">Бегает за тобой по городу и кусает врагов в бою!</div>
             </div>
             <button class="btn-mini ${this.lastHasDog ? 'btn-muted' : 'btn-accent'}" id="btn-adopt-dog">
               ${this.lastHasDog ? '✓ С вами' : '$800'}
             </button>
+          </div>
+          <div class="shop-row">
+            <div>
+              <div class="shop-name">🚕 Работа в такси «Санта-Вера Кэб»</div>
+              <div class="shop-desc">Подача жёлтого такси и мгновенный заказ пассажира ($450–$1,100 + чаевые)!</div>
+            </div>
+            <button class="btn-mini btn-accent" id="btn-start-taxi">Выйти на линию</button>
           </div>
           <div class="shop-row">
             <div>
@@ -1434,6 +1517,9 @@ export class HudManager {
       this.phoneBodyEl.querySelector('#btn-adopt-dog')?.addEventListener('click', () => {
         this.cb.onAdoptDog();
         setTimeout(() => this.renderPhoneContent(), 40);
+      });
+      this.phoneBodyEl.querySelector('#btn-start-taxi')?.addEventListener('click', () => {
+        this.cb.onStartTaxiJob();
       });
       this.phoneBodyEl.querySelector('#btn-start-race')?.addEventListener('click', () => {
         this.cb.onStartStreetRace();

@@ -2,11 +2,13 @@ import * as THREE from 'three';
 import {
   BLOCK_COORDS,
   BLOCK_SIZE,
+  HIDDEN_BRIEFCASES,
   INTERACTIVE_BUILDINGS,
   LANDMARKS,
   OCEAN_BOUNDS,
   ROAD_COORDS,
   ROAD_WIDTH,
+  STREET_INTERACTABLES,
   WORLD_BOUNDS,
 } from './constants';
 import { FacadeStyle, TextureLibrary } from './textures';
@@ -218,6 +220,7 @@ export class CityWorld {
     dirZ: number;
   }[] = [];
   private portalRings: { ring: THREE.Mesh; beacon: THREE.Mesh }[] = [];
+  public briefcaseMeshes: Map<number, THREE.Group> = new Map();
 
   // Living World Ambience (Helicopter, Neon Blimp, Seagulls, Sailing Boats, Traffic Lights, Beach Volleyball)
   private patrolHeli?: { group: THREE.Group; rotor: THREE.Group; strobe: THREE.Mesh; beam: THREE.Mesh };
@@ -2937,6 +2940,107 @@ export class CityWorld {
       this.scene.add(ring, beacon);
       this.portalRings.push({ ring, beacon });
     }
+
+    // === 22 PHYSICAL 3D STREET INTERACTABLES (ATMs, Vending Machines, Benches, Red Payphones & Fuel Pads!) ===
+    const metalDark = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.42, metalness: 0.65 });
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x854d27, roughness: 0.8 });
+    const redBoothMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.35, metalness: 0.35 });
+    const screenCyan = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    const screenRed = new THREE.MeshBasicMaterial({ color: 0xff2a6d });
+
+    for (const s of STREET_INTERACTABLES) {
+      const g = new THREE.Group();
+      g.position.set(s.x, 0.14, s.z);
+      g.rotation.y = s.yaw;
+
+      if (s.kind === 'atm') {
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2.05, 0.78), metalDark);
+        body.position.y = 1.02;
+        body.castShadow = true;
+        const header = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.3, 0.84), new THREE.MeshBasicMaterial({ color: 0x0284c7 }));
+        header.position.y = 2.05;
+        const scr = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.48, 0.08), screenCyan);
+        scr.position.set(0, 1.4, 0.38);
+        const pad = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.14, 0.24), new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.7 }));
+        pad.position.set(0, 1.0, 0.44);
+        g.add(body, header, scr, pad);
+      } else if (s.kind === 'vending') {
+        const body = new THREE.Mesh(new THREE.BoxGeometry(1.15, 2.15, 0.85), redBoothMat);
+        body.position.y = 1.08;
+        body.castShadow = true;
+        const front = new THREE.Mesh(new THREE.BoxGeometry(0.86, 1.25, 0.08), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+        front.position.set(0, 1.32, 0.41);
+        const slot = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.3, 0.12), metalDark);
+        slot.position.set(0, 0.42, 0.4);
+        g.add(body, front, slot);
+      } else if (s.kind === 'bench') {
+        const seat = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.12, 0.62), woodMat);
+        seat.position.y = 0.52;
+        const back = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.48, 0.1), woodMat);
+        back.position.set(0, 0.86, -0.26);
+        back.rotation.x = -0.14;
+        const legL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.52, 0.58), metalDark);
+        legL.position.set(-0.85, 0.26, 0);
+        const legR = legL.clone();
+        legR.position.x = 0.85;
+        g.add(seat, back, legL, legR);
+      } else if (s.kind === 'payphone') {
+        const booth = new THREE.Mesh(new THREE.BoxGeometry(1.05, 2.35, 1.05), redBoothMat);
+        booth.position.y = 1.18;
+        booth.castShadow = true;
+        const glass = new THREE.Mesh(
+          new THREE.BoxGeometry(1.1, 1.45, 0.72),
+          new THREE.MeshStandardMaterial({ color: 0x0ea5e9, transparent: true, opacity: 0.42, roughness: 0.15 })
+        );
+        glass.position.y = 1.35;
+        const topGlow = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.26, 1.12), screenRed);
+        topGlow.position.y = 2.42;
+        g.add(booth, glass, topGlow);
+      } else if (s.kind === 'gas_pump') {
+        const padRing = new THREE.Mesh(
+          new THREE.RingGeometry(2.8, 3.4, 24),
+          new THREE.MeshBasicMaterial({ color: 0x22c55e, side: THREE.DoubleSide, transparent: true, opacity: 0.65 })
+        );
+        padRing.rotation.x = -Math.PI / 2;
+        padRing.position.y = 0.14;
+        g.add(padRing);
+      }
+
+      this.scene.add(g);
+    }
+
+    // === 12 GLOWING ROTATING GOLDEN COLLECTIBLE BRIEFCASES ACROSS ALL 17 DISTRICTS ===
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: 0xfbbf24,
+      emissive: 0xd97706,
+      emissiveIntensity: 0.65,
+      metalness: 0.88,
+      roughness: 0.2,
+    });
+    const haloGeo = new THREE.RingGeometry(0.9, 1.3, 20);
+    haloGeo.rotateX(-Math.PI / 2);
+
+    for (const bc of HIDDEN_BRIEFCASES) {
+      const grp = new THREE.Group();
+      grp.position.set(bc.x, 0.95, bc.z);
+
+      const caseBox = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.5, 0.24), goldMat);
+      const handle = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.032, 6, 12, Math.PI), metalDark);
+      handle.position.y = 0.25;
+      const claspL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.27), metalDark);
+      claspL.position.set(-0.2, 0.2, 0);
+      const claspR = claspL.clone();
+      claspR.position.x = 0.2;
+      const halo = new THREE.Mesh(
+        haloGeo,
+        new THREE.MeshBasicMaterial({ color: 0xfde047, side: THREE.DoubleSide, transparent: true, opacity: 0.6 })
+      );
+      halo.position.y = -0.68;
+
+      grp.add(caseBox, handle, claspL, claspR, halo);
+      this.scene.add(grp);
+      this.briefcaseMeshes.set(bc.id, grp);
+    }
   }
 
   private buildHelicopter(x: number, z: number): void {
@@ -3532,6 +3636,12 @@ export class CityWorld {
     if (this.payNSprayRing) {
       const s = 1 + Math.sin(elapsed * 4) * 0.08;
       this.payNSprayRing.scale.set(s, s, s);
+    }
+
+    for (const [id, grp] of this.briefcaseMeshes.entries()) {
+      if (!grp.visible) continue;
+      grp.rotation.y = elapsed * 2.0 + id * 0.7;
+      grp.position.y = 0.95 + Math.sin(elapsed * 3.0 + id) * 0.16;
     }
 
     for (let i = 0; i < this.portalRings.length; i++) {

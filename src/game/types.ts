@@ -307,9 +307,56 @@ export type GameMode =
   | 'mission_complete'
   | 'ending';
 
+export type PostStoryMissionId =
+  | 'race_palma'
+  | 'raid_steelcity'
+  | 'heist_palma_car'
+  | 'courier_sanvalley'
+  | 'raid_fortvera'
+  | 'stunt_tour';
+
+export interface PostStoryMissionDef {
+  id: PostStoryMissionId;
+  code: string;
+  title: string;
+  district: string;
+  giverName: string;
+  rewardCash: number;
+  icon: string;
+  color: string;
+  description: string;
+  startPos: { x: number; z: number };
+}
+
+export type StreetInteractableKind = 'atm' | 'vending' | 'gas_pump' | 'bench' | 'payphone';
+
+export interface StreetInteractableDef {
+  id: string;
+  kind: StreetInteractableKind;
+  name: string;
+  x: number;
+  z: number;
+  yaw: number;
+  radius: number;
+  icon: string;
+  color: string;
+  allowInVehicle?: boolean;
+  viewTarget?: { x: number; y: number; z: number };
+}
+
+export interface HiddenBriefcaseDef {
+  id: number;
+  district: string;
+  x: number;
+  z: number;
+  reward: number;
+}
+
 export interface SaveData {
   cash: number;
   completedMissions: number[];
+  completedSideMissions?: PostStoryMissionId[];
+  collectedBriefcases?: number[];
   unlockedWeapons: WeaponId[];
   ammo: Record<WeaponId, number>;
   ownedBusinesses?: string[];
