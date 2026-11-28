@@ -268,7 +268,7 @@ export class CityWorld {
 
   private setupLightingAndSky(): void {
     this.scene.background = new THREE.Color(0x2a86dc);
-    this.scene.fog = new THREE.FogExp2(0x9bd6f2, 0.0022);
+    this.scene.fog = new THREE.FogExp2(0x9bd6f2, 0.00145);
 
     this.hemiLight = new THREE.HemisphereLight(0xc2ebff, 0x4b5563, 0.96);
     this.scene.add(this.hemiLight);
@@ -386,31 +386,31 @@ export class CityWorld {
     cityGround.receiveShadow = true;
     this.scene.add(cityGround);
 
-    // Expanded West & North playable terrain greenery (Airport SVX, Vera-Ring Raceway & Serra-Alta Hills!)
+    // Expanded West & North playable terrain greenery (Steel City, Airport SVX, Vera-Ring, Serra-Alta & San Valley!)
     const grassMat = new THREE.MeshStandardMaterial({ map: this.textures.grass, roughness: 0.95 });
-    const westStrip = new THREE.Mesh(new THREE.PlaneGeometry(340, 960), grassMat);
+    const westStrip = new THREE.Mesh(new THREE.PlaneGeometry(460, 1080), grassMat);
     westStrip.rotation.x = -Math.PI / 2;
-    westStrip.position.set(-438, -0.04, -75);
+    westStrip.position.set(-494, -0.04, -150);
     westStrip.receiveShadow = true;
     this.scene.add(westStrip);
 
-    const northStrip = new THREE.Mesh(new THREE.PlaneGeometry(980, 320), grassMat);
+    const northStrip = new THREE.Mesh(new THREE.PlaneGeometry(1140, 440), grassMat);
     northStrip.rotation.x = -Math.PI / 2;
-    northStrip.position.set(-40, -0.04, -428);
+    northStrip.position.set(-150, -0.04, -482);
     northStrip.receiveShadow = true;
     this.scene.add(northStrip);
 
-    // Towering Scenic Serra-Alta & Western Coastal Mountain Range framing the expanded mega-map!
+    // Towering Scenic Serra-Alta & Western Coastal Mountain Range framing the mega-map!
     const hillMat = new THREE.MeshStandardMaterial({ color: 0x264148, roughness: 0.94 });
     const hillPositions: [number, number, number, number][] = [
-      [-575, -340, 128, 96],
-      [-590, -110, 136, 112],
-      [-585, 110, 126, 94],
-      [-560, 290, 112, 78],
-      [-370, -545, 132, 102],
-      [-140, -560, 148, 122],
-      [95, -555, 140, 114],
-      [310, -535, 118, 86],
+      [-760, -480, 148, 118],
+      [-775, -200, 152, 128],
+      [-770, 90, 146, 116],
+      [-750, 320, 134, 96],
+      [-510, -720, 152, 124],
+      [-210, -735, 165, 138],
+      [110, -730, 158, 128],
+      [390, -700, 138, 106],
     ];
     for (const [hx, hz, hr, hh] of hillPositions) {
       const hill = new THREE.Mesh(new THREE.ConeGeometry(hr, hh, 7), hillMat);
@@ -433,12 +433,12 @@ export class CityWorld {
       '#05d9e8'
     );
 
-    // Rio-style Morro-Sol tiered hillside favelas perched along the dramatic far-west ridge behind the Airport!
+    // Rio-style tiered hillside favelas perched along the dramatic far-west ridge behind Steel City!
     const favelaColors = [0xd97706, 0xe11d48, 0x0284c7, 0xdc2626, 0xea580c, 0x16a34a, 0xf59e0b, 0x9333ea];
     const favelaMats = favelaColors.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 }));
     for (let tier = 0; tier < 3; tier++) {
       for (let i = 0; i < 16; i++) {
-        const fx = -496 - tier * 12 - ((i * 7) % 5);
+        const fx = -690 - tier * 12 - ((i * 7) % 5);
         const fz = -240 + i * 32 + (tier % 2) * 8;
         const fy = 4.5 + tier * 8.2;
         const fw = 7.2 + ((i + tier) % 4) * 1.4;
@@ -630,7 +630,52 @@ export class CityWorld {
       parapet.position.set(x, h + 0.35, z);
       group.add(parapet);
 
-      // Mediterranean Terracotta Sloped Hip Roof!
+      // Architectural Ground-Floor Storefront Podium, Lobby Glass & Entrance Canopy!
+      if (h >= 9 && w >= 9 && d >= 9) {
+        const plinthMat =
+          style === 'deco' || style === 'mediterranean' || style === 'modern'
+            ? trimStoneMat
+            : new THREE.MeshStandardMaterial({ color: 0x1e2532, roughness: 0.72, metalness: 0.22 });
+        const plinth = new THREE.Mesh(new THREE.BoxGeometry(w + 0.45, 3.6, d + 0.45), plinthMat);
+        plinth.position.set(x, 1.8, z);
+        const lobbyGlass = new THREE.Mesh(
+          new THREE.BoxGeometry(w + 0.52, 2.35, d + 0.52),
+          new THREE.MeshStandardMaterial({
+            color: 0x0f1f33,
+            emissive: style === 'neon' ? 0x3b0764 : 0x261d12,
+            emissiveIntensity: 0.5,
+            roughness: 0.16,
+            metalness: 0.85,
+          })
+        );
+        lobbyGlass.position.set(x, 1.65, z);
+        const beltCornice = new THREE.Mesh(new THREE.BoxGeometry(w + 0.9, 0.42, d + 0.9), plinthMat);
+        beltCornice.position.set(x, 3.72, z);
+        group.add(plinth, lobbyGlass, beltCornice);
+      }
+
+      // Sculpted Corner Pilasters & Mid-Tower Cornice Ledges for rich 3D architectural depth!
+      if (h >= 15 && w >= 12 && d >= 12) {
+        const pierMat =
+          style === 'glass' || style === 'glassGold'
+            ? new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.38, metalness: 0.65 })
+            : trimStoneMat;
+        const pierGeo = new THREE.BoxGeometry(0.72, h, 0.72);
+        for (const sx of [-1, 1]) {
+          for (const sz of [-1, 1]) {
+            const pier = new THREE.Mesh(pierGeo, pierMat);
+            pier.position.set(x + sx * (w * 0.5 + 0.08), h * 0.5, z + sz * (d * 0.5 + 0.08));
+            group.add(pier);
+          }
+        }
+        if (h >= 24) {
+          const midCornice = new THREE.Mesh(new THREE.BoxGeometry(w + 0.85, 0.48, d + 0.85), pierMat);
+          midCornice.position.set(x, h * 0.52, z);
+          group.add(midCornice);
+        }
+      }
+
+      // Mediterranean Terracotta Sloped Hip Roof + Chimney + Front Entry Portico!
       if (opts?.pitchedRoof) {
         const roofH = Math.min(6.5, Math.min(w, d) * 0.28);
         const tileMat = new THREE.MeshStandardMaterial({ map: this.textures.roofTile, roughness: 0.75 });
@@ -639,7 +684,9 @@ export class CityWorld {
         hip.scale.set(w / Math.max(w, d), 1, d / Math.max(w, d));
         hip.position.set(x, h + 0.6 + roofH * 0.5, z);
         hip.castShadow = true;
-        group.add(hip);
+        const chimney = new THREE.Mesh(new THREE.BoxGeometry(1.15, roofH * 0.85, 1.15), trimStoneMat);
+        chimney.position.set(x + w * 0.22, h + roofH * 0.62, z - d * 0.18);
+        group.add(hip, chimney);
         topH = h + roofH;
       }
 
@@ -720,31 +767,64 @@ export class CityWorld {
       board.position.set(x, topH + 2.5 + bh * 0.5, z + d * 0.32);
       group.add(legL, legR, board);
     } else if (topH > 28 && !opts?.pitchedRoof) {
+      // Sculpted Rooftop Glass Penthouse Pavilion + Spire Antenna + Aviation Beacon
+      if (!opts?.cylindrical && w >= 16 && d >= 16) {
+        const pent = new THREE.Mesh(
+          new THREE.BoxGeometry(w * 0.42, 3.2, d * 0.42),
+          new THREE.MeshStandardMaterial({
+            color: 0x0f2744,
+            emissive: 0x1e3a5f,
+            emissiveIntensity: 0.45,
+            roughness: 0.18,
+            metalness: 0.8,
+          })
+        );
+        pent.position.set(x, topH + 1.6, z);
+        const pentRoof = new THREE.Mesh(new THREE.BoxGeometry(w * 0.46, 0.45, d * 0.46), trimStoneMat);
+        pentRoof.position.set(x, topH + 3.35, z);
+        group.add(pent, pentRoof);
+      }
       const spire = new THREE.Mesh(
         new THREE.CylinderGeometry(0.16, 0.42, 11, 6),
         new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.75, roughness: 0.25 })
       );
-      spire.position.set(x, topH + 5.5, z);
+      spire.position.set(x, topH + 7.2, z);
       const beacon = new THREE.Mesh(
         new THREE.SphereGeometry(0.48, 8, 8),
         new THREE.MeshBasicMaterial({ color: 0xff2a6d })
       );
-      beacon.position.set(x, topH + 11.2, z);
+      beacon.position.set(x, topH + 12.8, z);
       group.add(spire, beacon);
     } else if (opts?.waterTower && !opts?.pitchedRoof) {
       const wtMat = new THREE.MeshStandardMaterial({ color: 0x7c5438, roughness: 0.85 });
+      const legMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7, metalness: 0.5 });
+      const wx = x + w * 0.22;
+      const wz = z - d * 0.2;
+      for (const [lx, lz] of [
+        [-0.95, -0.95],
+        [0.95, -0.95],
+        [-0.95, 0.95],
+        [0.95, 0.95],
+      ]) {
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 1.8, 6), legMat);
+        leg.position.set(wx + lx, topH + 0.9, wz + lz);
+        group.add(leg);
+      }
       const tank = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.55, 2.8, 10), wtMat);
-      tank.position.set(x + w * 0.22, topH + 2.4, z - d * 0.2);
+      tank.position.set(wx, topH + 2.9, wz);
       const cap = new THREE.Mesh(new THREE.ConeGeometry(1.75, 1.2, 10), roofMat);
-      cap.position.set(x + w * 0.22, topH + 4.35, z - d * 0.2);
+      cap.position.set(wx, topH + 4.85, wz);
       group.add(tank, cap);
     } else if (!opts?.pitchedRoof && !opts?.cylindrical && h >= 12) {
-      const hvac = new THREE.Mesh(
-        new THREE.BoxGeometry(3.2, 1.4, 2.4),
-        new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.65, metalness: 0.4 })
-      );
-      hvac.position.set(x - w * 0.2, topH + 0.7, z + d * 0.15);
-      group.add(hvac);
+      const hvacMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.6, metalness: 0.45 });
+      const fanMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.7 });
+      const hvac = new THREE.Mesh(new THREE.BoxGeometry(3.6, 1.45, 2.4), hvacMat);
+      hvac.position.set(x - w * 0.2, topH + 0.72, z + d * 0.15);
+      const fan1 = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.18, 10), fanMat);
+      fan1.position.set(x - w * 0.2 - 0.85, topH + 1.48, z + d * 0.15);
+      const fan2 = fan1.clone();
+      fan2.position.x = x - w * 0.2 + 0.85;
+      group.add(hvac, fan1, fan2);
     }
 
     if (opts?.awningColor !== undefined && !opts?.cylindrical) {
@@ -1541,8 +1621,8 @@ export class CityWorld {
     foam.position.set(361, -0.01, 5);
     this.scene.add(foam);
 
-    // 3) Vast Sparkling Turquoise Ocean (East & South)
-    const waterGeo = new THREE.PlaneGeometry(1300, 1300, 16, 16);
+    // 3) Vast Sparkling Turquoise Ocean (East, South & Bay around Palma Keys & Fort Vera!)
+    const waterGeo = new THREE.PlaneGeometry(2100, 2000, 20, 20);
     waterGeo.rotateX(-Math.PI / 2);
     const waterMat = new THREE.MeshStandardMaterial({
       color: 0x0b6b94,
@@ -1552,7 +1632,7 @@ export class CityWorld {
       metalness: 0.58,
     });
     this.waterMesh = new THREE.Mesh(waterGeo, waterMat);
-    this.waterMesh.position.set(420, -0.45, 220);
+    this.waterMesh.position.set(360, -0.45, 160);
     this.scene.add(this.waterMesh);
 
     // 4) Grand Wooden Sunset Pier extending out into ocean at z = 0 (x: 288..406)
@@ -2152,6 +2232,533 @@ export class CityWorld {
       [20, -4],
     ]) {
       this.addPalmTree(smgX + px, smgZ + pz);
+    }
+
+    // === 4 NEW MEGA-MAP DISTRICTS ===
+    this.buildSteelCityDistrict();
+    this.buildPalmaKeysAndGoldenBridge();
+    this.buildSanValleySuburbs();
+    this.buildFortVeraHarbor();
+    this.buildHighwayDirectionGantries();
+  }
+
+  /**
+   * NEW DISTRICT 1: ПРОМЗОНА «СТАЛЬ-СИТИ» (West Industrial, Oil Refinery & Freight Rail Yard)
+   * x: -662..-488, z: -255..310 — seamlessly linked to Airport SVX, Vera-Ring & Serra-Alta!
+   */
+  private buildSteelCityDistrict(): void {
+    const asphaltMat = new THREE.MeshStandardMaterial({ map: this.textures.roadNS, roughness: 0.88 });
+    const asphaltEWMat = new THREE.MeshStandardMaterial({ map: this.textures.roadEW, roughness: 0.88 });
+    const concreteMat = new THREE.MeshStandardMaterial({ color: 0x333c4a, roughness: 0.92 });
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.42, metalness: 0.68 });
+    const rustMat = new THREE.MeshStandardMaterial({ color: 0x9a3412, roughness: 0.72, metalness: 0.35 });
+    const hazardMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.5, metalness: 0.3 });
+
+    // Concrete industrial deck spanning Steel City
+    const apron = new THREE.Mesh(new THREE.PlaneGeometry(176, 560), concreteMat);
+    apron.rotation.x = -Math.PI / 2;
+    apron.position.set(-576, 0.015, 22);
+    apron.receiveShadow = true;
+    this.scene.add(apron);
+
+    // Main Industrial Boulevard N-S at x = -565 & 3 E-W connectors into Airport & Vera-Ring
+    const mainBlvd = new THREE.Mesh(new THREE.PlaneGeometry(18, 555), asphaltMat);
+    mainBlvd.rotation.x = -Math.PI / 2;
+    mainBlvd.position.set(-565, 0.032, 24);
+    mainBlvd.receiveShadow = true;
+    this.scene.add(mainBlvd);
+
+    for (const cz of [-175, 165, 248]) {
+      const conn = new THREE.Mesh(new THREE.PlaneGeometry(165, 16), asphaltEWMat);
+      conn.rotation.x = -Math.PI / 2;
+      conn.position.set(-512, 0.03, cz);
+      conn.receiveShadow = true;
+      this.scene.add(conn);
+    }
+
+    // 1. Oil Refinery Complex (-618, -115): 4 Metallic Storage Silos + Pipe Bridge + Twin 38m Smokestacks!
+    const siloPositions: [number, number][] = [
+      [-618, -145],
+      [-618, -112],
+      [-646, -145],
+      [-646, -112],
+    ];
+    const tankMat = new THREE.MeshStandardMaterial({ color: 0xdbeafe, roughness: 0.35, metalness: 0.65 });
+    for (const [sx, sz] of siloPositions) {
+      const tank = new THREE.Mesh(new THREE.CylinderGeometry(10.5, 10.5, 14, 16), tankMat);
+      tank.position.set(sx, 7, sz);
+      tank.castShadow = true;
+      tank.receiveShadow = true;
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(10.5, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.38), steelMat);
+      dome.position.set(sx, 13.8, sz);
+      const stripe = new THREE.Mesh(new THREE.CylinderGeometry(10.7, 10.7, 1.4, 16), hazardMat);
+      stripe.position.set(sx, 10.5, sz);
+      this.scene.add(tank, dome, stripe);
+      this.colliders.push({ minX: sx - 10.8, maxX: sx + 10.8, minZ: sz - 10.8, maxZ: sz + 10.8, height: 18, tag: 'refinery' });
+      this.footprints.push({ x: sx, z: sz, w: 21, d: 21, color: '#64748b' });
+    }
+
+    // Overhead steel pipe bridge spanning across the refinery & boulevard
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 76, 10), steelMat);
+    pipe.rotation.z = Math.PI / 2;
+    pipe.position.set(-600, 12.5, -128);
+    this.scene.add(pipe);
+
+    // Twin 38m Refinery Smokestacks with red/white warning bands & glowing aviation beacons!
+    for (const sz of [-66, -42]) {
+      const sx = -626;
+      const stack = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 4.4, 38, 12), steelMat);
+      stack.position.set(sx, 19, sz);
+      stack.castShadow = true;
+      const redBand = new THREE.Mesh(
+        new THREE.CylinderGeometry(3.0, 3.3, 4.5, 12),
+        new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.5 })
+      );
+      redBand.position.set(sx, 31, sz);
+      const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.75, 8, 8), new THREE.MeshBasicMaterial({ color: 0xff2a6d }));
+      beacon.position.set(sx, 38.8, sz);
+      this.scene.add(stack, redBand, beacon);
+      this.colliders.push({ minX: sx - 4.5, maxX: sx + 4.5, minZ: sz - 4.5, maxZ: sz + 4.5, height: 39, tag: 'smokestack' });
+      this.footprints.push({ x: sx, z: sz, w: 9, d: 9, color: '#94a3b8' });
+    }
+
+    // Refinery Foundry Hall & Logistics Depot
+    this.addBuilding(-520, -95, 34, 48, 14, 'industrial', 0xcbd5e1, 'refinery', 0xf97316);
+    this.addBuilding(-520, 22, 34, 42, 13, 'industrial', 0x94a3b8, 'refinery', 0xf59e0b);
+    this.addSignBoard(-502.6, 11.5, -95, 22, 4.2, Math.PI / 2, 'СТАЛЬ-СИТИ', 'НЕФТЕПЕРЕРАБОТКА И ДЕПО', '#1c1917', '#fdba74', '#f97316');
+
+    // 2. Interactive «Сталь-Моторс» Industrial Tuning Garage (-535, 132)
+    this.addBuilding(-515, 122, 28, 22, 10.5, 'industrial', 0x334155, 'garage', 0xf97316);
+    this.addSignBoard(-529.4, 9.2, 122, 16, 3.2, -Math.PI / 2, 'СТАЛЬ-МОТОРС', 'ТЮНИНГ • ПОКРАСКА • СЕРВИС', '#1e293b', '#facc15', '#f97316');
+
+    // 3. Freight Rail Yard (-622, 25..195): Steel Tracks + Detailed 3D Diesel Locomotive + 3 Boxcars + Gantry Crane!
+    const railMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.85, roughness: 0.3 });
+    for (const rx of [-624.2, -621.8, -608.2, -605.8]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, 210), railMat);
+      rail.position.set(rx, 0.09, 110);
+      this.scene.add(rail);
+    }
+    // Diesel Locomotive at (-623, 52)
+    const locoG = new THREE.Group();
+    locoG.position.set(-623, 0.16, 52);
+    const locoBody = new THREE.Mesh(new THREE.BoxGeometry(3.4, 3.6, 16), hazardMat);
+    locoBody.position.y = 2.4;
+    locoBody.castShadow = true;
+    const locoCab = new THREE.Mesh(new THREE.BoxGeometry(3.5, 1.4, 4.8), rustMat);
+    locoCab.position.set(0, 4.5, 4.5);
+    const locoWin = new THREE.Mesh(new THREE.BoxGeometry(3.56, 0.9, 1.8), new THREE.MeshStandardMaterial({ color: 0x0ea5e9, metalness: 0.9, roughness: 0.15 }));
+    locoWin.position.set(0, 4.5, 6.2);
+    const locoChassis = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.9, 17.2), steelMat);
+    locoChassis.position.y = 0.65;
+    locoG.add(locoBody, locoCab, locoWin, locoChassis);
+    this.scene.add(locoG);
+    this.colliders.push({ minX: -625.1, maxX: -620.9, minZ: 43, maxZ: 61, height: 5.5, tag: 'train' });
+    this.footprints.push({ x: -623, z: 52, w: 4, d: 17, color: '#f59e0b' });
+
+    // 3 Freight Boxcars coupled behind the locomotive
+    const carColors = [0xb91c1c, 0x1d4ed8, 0x15803d];
+    carColors.forEach((col, idx) => {
+      const bz = 74 + idx * 19;
+      const box = new THREE.Mesh(new THREE.BoxGeometry(3.3, 3.8, 15.5), new THREE.MeshStandardMaterial({ color: col, roughness: 0.68 }));
+      box.position.set(-623, 2.5, bz);
+      box.castShadow = true;
+      this.scene.add(box);
+      this.colliders.push({ minX: -624.9, maxX: -621.1, minZ: bz - 8, maxZ: bz + 8, height: 4.5, tag: 'train' });
+      this.footprints.push({ x: -623, z: bz, w: 4, d: 16, color: '#64748b' });
+    });
+
+    // Towering Yellow Rail Gantry Crane spanning the yard at (-615, 118)
+    for (const lx of [-632, -598]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(1.4, 18, 2.2), hazardMat);
+      leg.position.set(lx, 9, 118);
+      this.scene.add(leg);
+      this.colliders.push({ minX: lx - 1, maxX: lx + 1, minZ: 116.8, maxZ: 119.2, height: 18, tag: 'crane' });
+    }
+    const gantryBeam = new THREE.Mesh(new THREE.BoxGeometry(38, 2.2, 2.6), hazardMat);
+    gantryBeam.position.set(-615, 18.4, 118);
+    this.scene.add(gantryBeam);
+
+    // Industrial Stunt Ramp #5 launching northbound on Steel City Boulevard!
+    this.addStuntRamp(-565, 224, 10, 15, 4.2, 0, -1);
+  }
+
+  /**
+   * NEW DISTRICT 2: МОСТ ЗОЛОТОЙ ЗАРИ + КУРОРТНЫЙ ОСТРОВ «ПАЛЬМА-КИС»
+   * Cable-Stayed Golden Suspension Bridge (x: 274..468, z = -140) -> Luxury Island (x: 465..668, z: -252..78)!
+   */
+  private buildPalmaKeysAndGoldenBridge(): void {
+    const asphaltEWMat = new THREE.MeshStandardMaterial({ map: this.textures.roadEW, roughness: 0.84 });
+    const asphaltNSMat = new THREE.MeshStandardMaterial({ map: this.textures.roadNS, roughness: 0.84 });
+    const towerRedMat = new THREE.MeshStandardMaterial({ color: 0xc2410c, roughness: 0.42, metalness: 0.48 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.28, metalness: 0.8 });
+    const cableMat = new THREE.MeshBasicMaterial({ color: 0xfef3c7 });
+    const railMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45, metalness: 0.6 });
+
+    // === 1. МОСТ ЗОЛОТОЙ ЗАРИ (DRIVEABLE 4-LANE CABLE-STAYED SUSPENSION BRIDGE, x: 272..472, z = -140) ===
+    const bridgeDeck = new THREE.Mesh(new THREE.BoxGeometry(202, 0.7, 20), asphaltEWMat);
+    bridgeDeck.position.set(372, -0.05, -140);
+    bridgeDeck.receiveShadow = true;
+    this.scene.add(bridgeDeck);
+
+    // Bridge side guardrails (keep cars cleanly on the bridge!)
+    for (const rz of [-150.2, -129.8]) {
+      const curb = new THREE.Mesh(new THREE.BoxGeometry(198, 1.35, 0.85), railMat);
+      curb.position.set(372, 0.82, rz);
+      this.scene.add(curb);
+      this.colliders.push({ minX: 280, maxX: 464, minZ: rz - 0.5, maxZ: rz + 0.5, height: 2.2, tag: 'bridge_rail' });
+    }
+
+    // Two Iconic 42m Golden-Gate / Cable-Stayed Towers at x = 338 & x = 412 with fanned diagonal cables!
+    for (const tx of [338, 412]) {
+      for (const tz of [-151.2, -128.8]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(3.2, 42, 3.2), towerRedMat);
+        leg.position.set(tx, 19.5, tz);
+        leg.castShadow = true;
+        const spire = new THREE.Mesh(new THREE.SphereGeometry(0.95, 8, 8), new THREE.MeshBasicMaterial({ color: 0xfbbf24 }));
+        spire.position.set(tx, 41.2, tz);
+        this.scene.add(leg, spire);
+      }
+      // Upper & mid tower cross-braces
+      const crossTop = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.8, 25.5), towerRedMat);
+      crossTop.position.set(tx, 36.5, -140);
+      const crossMid = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.2, 25.5), goldMat);
+      crossMid.position.set(tx, 21, -140);
+      this.scene.add(crossTop, crossMid);
+
+      // Fanned diagonal steel suspension cables from tower peak down to deck
+      for (const side of [-1, 1]) {
+        for (let k = 1; k <= 4; k++) {
+          const spanX = side * (k * 12.5);
+          const dy = 36 - k * 2.2;
+          const len = Math.hypot(spanX, dy);
+          for (const tz of [-150.4, -129.6]) {
+            const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, len, 5), cableMat);
+            cable.position.set(tx + spanX * 0.5, 1.0 + dy * 0.5, tz);
+            cable.rotation.z = Math.atan2(spanX, dy);
+            this.scene.add(cable);
+          }
+        }
+      }
+    }
+
+    // === 2. ОСТРОВ «ПАЛЬМА-КИС» (LUXURY RESORT ISLAND, x: 465..668, z: -252..78) ===
+    const sandMat = new THREE.MeshStandardMaterial({ map: this.textures.sand, roughness: 0.92 });
+    const islandBeach = new THREE.Mesh(new THREE.BoxGeometry(212, 1.4, 336), sandMat);
+    islandBeach.position.set(568, -0.66, -86);
+    islandBeach.receiveShadow = true;
+    this.scene.add(islandBeach);
+
+    const grassMat = new THREE.MeshStandardMaterial({ map: this.textures.grass, roughness: 0.9 });
+    const islandGreen = new THREE.Mesh(new THREE.BoxGeometry(182, 0.2, 298), grassMat);
+    islandGreen.position.set(566, 0.0, -86);
+    islandGreen.receiveShadow = true;
+    this.scene.add(islandGreen);
+
+    // Resort Palma Boulevard Loop (N-S at x=505 & x=632, E-W at z=-215, z=-140 & z=25)
+    for (const rx of [505, 632]) {
+      const roadNS = new THREE.Mesh(new THREE.PlaneGeometry(16, 256), asphaltNSMat);
+      roadNS.rotation.x = -Math.PI / 2;
+      roadNS.position.set(rx, 0.13, -95);
+      roadNS.receiveShadow = true;
+      this.scene.add(roadNS);
+    }
+    for (const rz of [-215, -140, 25]) {
+      const roadEW = new THREE.Mesh(new THREE.PlaneGeometry(142, 16), asphaltEWMat);
+      roadEW.rotation.x = -Math.PI / 2;
+      roadEW.position.set(568, 0.132, rz);
+      roadEW.receiveShadow = true;
+      this.scene.add(roadEW);
+    }
+    // Connector strip from Golden Bridge onto Palma Boulevard West
+    const bridgeLanding = new THREE.Mesh(new THREE.PlaneGeometry(46, 18), asphaltEWMat);
+    bridgeLanding.rotation.x = -Math.PI / 2;
+    bridgeLanding.position.set(486, 0.135, -140);
+    this.scene.add(bridgeLanding);
+
+    // Central Palma Fountain Plaza (565, -105)
+    const plazaPad = new THREE.Mesh(
+      new THREE.CylinderGeometry(24, 25, 0.25, 24),
+      new THREE.MeshStandardMaterial({ map: this.textures.sidewalk, roughness: 0.78 })
+    );
+    plazaPad.position.set(568, 0.14, -82);
+    const fountainBasin = new THREE.Mesh(
+      new THREE.CylinderGeometry(8.5, 9.5, 1.2, 18),
+      new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45 })
+    );
+    fountainBasin.position.set(568, 0.72, -82);
+    const fountainWater = new THREE.Mesh(
+      new THREE.CylinderGeometry(7.6, 7.6, 0.9, 18),
+      new THREE.MeshStandardMaterial({ color: 0x06b6d4, emissive: 0x0891b2, emissiveIntensity: 0.55, roughness: 0.12 })
+    );
+    fountainWater.position.set(568, 0.95, -82);
+    const fountainSpire = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 2.2, 6.5, 12), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 }));
+    fountainSpire.position.set(568, 3.4, -82);
+    this.scene.add(plazaPad, fountainBasin, fountainWater, fountainSpire);
+    this.colliders.push({ minX: 559.5, maxX: 576.5, minZ: -90.5, maxZ: -73.5, height: 6, tag: 'fountain' });
+
+    // Гранд-Отель «Пальма-Кис» (Twin White Luxury Resort Towers + Skybridge! Interactive entrance at 615, -170)
+    this.addBuilding(598, -196, 22, 22, 38, 'modern', 0xffffff, 'safehouse', 0x2dd4bf, { balconies: true, stepped: true });
+    this.addBuilding(634, -196, 22, 22, 34, 'modern', 0xffffff, 'safehouse', 0x38bdf8, { balconies: true, stepped: true });
+    const skybridge = new THREE.Mesh(
+      new THREE.BoxGeometry(20, 4.2, 9),
+      new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.18, metalness: 0.82 })
+    );
+    skybridge.position.set(616, 24, -196);
+    this.scene.add(skybridge);
+    this.addSignBoard(616, 10.5, -184.6, 24, 4.2, 0, 'ГРАНД-ОТЕЛЬ ПАЛЬМА-КИС', 'ЛЮКСЫ • ПЛЯЖ • УБЕЖИЩЕ', '#0f172a', '#5eead4', '#2dd4bf');
+
+    // Бутик «Пальма-Люкс» (entrance at 520, -38)
+    this.addBuilding(534, -54, 24, 18, 12, 'deco', 0xfce7f3, 'shop', 0xf472b6, { awningColor: 0xf472b6 });
+    this.addSignBoard(534, 9.5, -44.6, 16, 3.2, 0, 'БУТИК ПАЛЬМА-ЛЮКС', 'КУРОРТНАЯ МОДА', '#500724', '#fbcfe8', '#f472b6');
+
+    // Oceanfront Luxury Condos & Resort Villas lining Palma Keys
+    this.addBuilding(534, -186, 26, 22, 26, 'modern', 0xf8fafc, 'resort', 0x38bdf8, { balconies: true });
+    this.addBuilding(602, -32, 26, 24, 22, 'deco', 0xffedd5, 'resort', 0xfbbf24, { balconies: true });
+    this.addBuilding(534, -12, 22, 20, 14, 'mediterranean', 0xffffff, 'resort', undefined, { pitchedRoof: true });
+
+    // Luxury Resort Pool Deck overlooking the eastern bay
+    const pool = new THREE.Mesh(
+      new THREE.BoxGeometry(22, 0.25, 14),
+      new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x06b6d4, emissiveIntensity: 0.55, roughness: 0.12 })
+    );
+    pool.position.set(576, 0.2, -166);
+    this.scene.add(pool);
+
+    // Palm groves framing Palma Keys shores
+    for (let pz = -235; pz <= 55; pz += 36) {
+      this.addPalmTree(480, pz);
+      this.addPalmTree(658, pz);
+    }
+
+    // Coastal Stunt Ramp #6 on Palma Keys South Promenade!
+    this.addStuntRamp(575, 44, 10, 14, 4.2, -1, 0);
+  }
+
+  /**
+   * NEW DISTRICT 3: ПРИГОРОД «САН-ВАЛЛИ» И ШОССЕ-66 (Far-North Suburbs, Diner, Gas Station & Ranch)
+   * x: -440..360, z: -632..-460 — linked via 3 scenic passes north of Serra-Alta!
+   */
+  private buildSanValleySuburbs(): void {
+    const asphaltEWMat = new THREE.MeshStandardMaterial({ map: this.textures.roadEW, roughness: 0.86 });
+    const asphaltNSMat = new THREE.MeshStandardMaterial({ map: this.textures.roadNS, roughness: 0.86 });
+
+    // Wide Suburban Highway-66 running E-W at z = -545 (x: -435..345)
+    const hwy66 = new THREE.Mesh(new THREE.PlaneGeometry(785, 18), asphaltEWMat);
+    hwy66.rotation.x = -Math.PI / 2;
+    hwy66.position.set(-45, 0.032, -545);
+    hwy66.receiveShadow = true;
+    this.scene.add(hwy66);
+
+    // 3 North-South mountain pass avenues linking Serra-Alta Highway (z=-305) -> Highway-66 (z=-545)
+    for (const px of [-245, 35, 245]) {
+      const pass = new THREE.Mesh(new THREE.PlaneGeometry(16, 250), asphaltNSMat);
+      pass.rotation.x = -Math.PI / 2;
+      pass.position.set(px, 0.028, -425);
+      pass.receiveShadow = true;
+      this.scene.add(pass);
+    }
+
+    // Cozy Suburban Houses with pitched terracotta roofs, driveways & backyard pools!
+    const houseCoords: [number, number, number][] = [
+      [-375, -586, 0xfef3c7],
+      [-320, -586, 0xe0f2fe],
+      [-270, -586, 0xfce7f3],
+      [-190, -586, 0xdcfce7],
+      [-120, -586, 0xffedd5],
+      [-55, -586, 0xfef3c7],
+      [92, -586, 0xe0f2fe],
+      [152, -586, 0xfce7f3],
+      [-355, -504, 0xffedd5],
+      [-295, -504, 0xdcfce7],
+      [-30, -504, 0xfef3c7],
+    ];
+    for (const [hx, hz, tint] of houseCoords) {
+      this.addBuilding(hx, hz, 22, 16, 8.2, 'mediterranean', tint, 'suburbs', undefined, { pitchedRoof: true });
+      // Driveway pad
+      const drive = new THREE.Mesh(
+        new THREE.PlaneGeometry(6.5, 22),
+        new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.9 })
+      );
+      drive.rotation.x = -Math.PI / 2;
+      drive.position.set(hx + 7, 0.02, hz > -545 ? hz - 18 : hz + 18);
+      this.scene.add(drive);
+    }
+
+    // Interactive Roadside Diner «Кафе Шоссе-66» (-140, -504, entrance -140, -522)
+    this.addBuilding(-140, -502, 26, 15, 7.2, 'deco', 0xfef2f2, 'shop', 0xf97316, { awningColor: 0xdc2626 });
+    this.addSignBoard(-140, 9.2, -510, 18, 3.6, Math.PI, 'КАФЕ ШОССЕ-66', 'БУРГЕРЫ • КОФЕ • 24 ЧАСА', '#450a0a', '#fde047', '#f97316');
+
+    // Classic Illuminated Roadside Gas Station «Вера-Ойл 24» (115, -505)
+    const canopyMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 });
+    const canopyTrim = new THREE.MeshBasicMaterial({ color: 0x22c55e });
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(28, 1.3, 14), canopyMat);
+    canopy.position.set(115, 6.2, -512);
+    const canopyGlow = new THREE.Mesh(new THREE.BoxGeometry(28.4, 0.45, 14.4), canopyTrim);
+    canopyGlow.position.set(115, 6.75, -512);
+    this.scene.add(canopy, canopyGlow);
+    for (const gx of [105, 115, 125]) {
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 6.2, 8), canopyMat);
+      col.position.set(gx, 3.1, -512);
+      const pump = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.9, 0.7), new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.4 }));
+      pump.position.set(gx, 0.95, -509.6);
+      this.scene.add(col, pump);
+    }
+    this.addBuilding(115, -492, 22, 11, 5.8, 'modern', 0xf8fafc, 'shop', 0x22c55e);
+    this.addSignBoard(115, 7.6, -519.2, 18, 2.8, Math.PI, 'ВЕРА-ОЙЛ 24', 'ТОПЛИВО • МИНИ-МАРКЕТ', '#052e16', '#86efac', '#22c55e');
+
+    // Rustic Red Timber Ranch Barn + Cylindrical Grain Silo (275, -592)
+    this.addBuilding(275, -592, 28, 20, 11, 'brick', 0xb91c1c, 'ranch', undefined, { pitchedRoof: true });
+    const grainSilo = new THREE.Mesh(
+      new THREE.CylinderGeometry(4.8, 4.8, 19, 14),
+      new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.45, metalness: 0.65 })
+    );
+    grainSilo.position.set(296, 9.5, -592);
+    const siloCap = new THREE.Mesh(
+      new THREE.SphereGeometry(4.8, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5),
+      new THREE.MeshStandardMaterial({ color: 0x9ca3af, metalness: 0.7, roughness: 0.35 })
+    );
+    siloCap.position.set(296, 19, -592);
+    this.scene.add(grainSilo, siloCap);
+    this.colliders.push({ minX: 291, maxX: 301, minZ: -597, maxZ: -587, height: 23, tag: 'silo' });
+
+    // Suburban Pine & Leafy Trees framing Highway-66
+    for (let tx = -420; tx <= 330; tx += 44) {
+      this.addLeafyTree(tx, -622);
+      if (Math.abs(tx + 245) > 22 && Math.abs(tx - 35) > 22 && Math.abs(tx - 245) > 22) {
+        this.addLeafyTree(tx + 15, -478);
+      }
+    }
+  }
+
+  /**
+   * NEW DISTRICT 4: ВОЕННО-МОРСКОЙ ПРИЧАЛ «ФОРТ-ВЕРА» И ГЛУБОКОВОДНАЯ ГАВАНЬ
+   * x: -350..270, z: 370..515 — linked south from Port San Lazaro via twin harbor causeways!
+   */
+  private buildFortVeraHarbor(): void {
+    const asphaltNSMat = new THREE.MeshStandardMaterial({ map: this.textures.roadNS, roughness: 0.88 });
+    const asphaltEWMat = new THREE.MeshStandardMaterial({ map: this.textures.roadEW, roughness: 0.88 });
+    const pierMat = new THREE.MeshStandardMaterial({ color: 0x3b4454, roughness: 0.88 });
+
+    // Twin Harbor Causeways connecting Port San Lazaro (z=332) -> Fort Vera Peninsula (z=372)
+    for (const cx of [-140, 120]) {
+      const causeway = new THREE.Mesh(new THREE.BoxGeometry(20, 0.65, 52), asphaltNSMat);
+      causeway.position.set(cx, 0.0, 352);
+      causeway.receiveShadow = true;
+      this.scene.add(causeway);
+    }
+
+    // Massive Deep-Water Concrete Harbor Peninsula (x: -350..270, z: 372..516)
+    const harborDeck = new THREE.Mesh(new THREE.BoxGeometry(620, 1.6, 146), pierMat);
+    harborDeck.position.set(-40, -0.68, 444);
+    harborDeck.receiveShadow = true;
+    this.scene.add(harborDeck);
+
+    // Harbor Boulevard E-W along the pier at z = 415
+    const harborRoad = new THREE.Mesh(new THREE.PlaneGeometry(580, 18), asphaltEWMat);
+    harborRoad.rotation.x = -Math.PI / 2;
+    harborRoad.position.set(-40, 0.14, 415);
+    harborRoad.receiveShadow = true;
+    this.scene.add(harborRoad);
+
+    // === 1. DOCKED 88m 3D CARGO CONTAINER SHIP AT (-165, 488) ===
+    const shipG = new THREE.Group();
+    shipG.position.set(-165, 0.2, 488);
+    const hullMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.55, metalness: 0.35 });
+    const hullTopMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.45 });
+    const bridgeMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 });
+    const hullLow = new THREE.Mesh(new THREE.BoxGeometry(84, 5.5, 19), hullMat);
+    hullLow.position.y = 2.0;
+    const hullUp = new THREE.Mesh(new THREE.BoxGeometry(88, 4.2, 20), hullTopMat);
+    hullUp.position.y = 6.2;
+    const bow = new THREE.Mesh(new THREE.ConeGeometry(10.5, 16, 4), hullTopMat);
+    bow.rotation.z = -Math.PI / 2;
+    bow.rotation.y = Math.PI / 4;
+    bow.position.set(51, 5.2, 0);
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(13, 16, 17), bridgeMat);
+    bridge.position.set(-30, 16, 0);
+    bridge.castShadow = true;
+    const bridgeWin = new THREE.Mesh(
+      new THREE.BoxGeometry(13.4, 2.4, 15.5),
+      new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.12, metalness: 0.9 })
+    );
+    bridgeWin.position.set(-30, 21.5, 0);
+    shipG.add(hullLow, hullUp, bow, bridge, bridgeWin);
+
+    // Colorful cargo containers stacked right on the ship's deck!
+    const boxPalette = [0xe11d48, 0x0284c7, 0xd97706, 0x15803d, 0x7c3aed];
+    for (let cx = -14; cx <= 30; cx += 11) {
+      for (let cz of [-4.8, 4.8]) {
+        for (let tier = 0; tier < 2; tier++) {
+          const cont = new THREE.Mesh(
+            new THREE.BoxGeometry(9.6, 3.0, 4.2),
+            new THREE.MeshStandardMaterial({ color: boxPalette[Math.abs(cx + tier * 3) % boxPalette.length], roughness: 0.72 })
+          );
+          cont.position.set(cx, 9.8 + tier * 3.1, cz);
+          shipG.add(cont);
+        }
+      }
+    }
+    this.scene.add(shipG);
+    this.colliders.push({ minX: -215, maxX: -108, minZ: 477, maxZ: 499, height: 25, tag: 'cargo_ship' });
+    this.footprints.push({ x: -162, z: 488, w: 96, d: 22, color: '#991b1b' });
+
+    // === 2. NAVAL RADAR DOME, COMMAND WAREHOUSE & GANTRY CRANES (150, 445) ===
+    const baseBunker = new THREE.Mesh(
+      new THREE.CylinderGeometry(14, 16, 7.5, 8),
+      new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.78 })
+    );
+    baseBunker.position.set(150, 3.8, 466);
+    const radome = new THREE.Mesh(
+      new THREE.SphereGeometry(11.5, 16, 12),
+      new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.32, metalness: 0.2 })
+    );
+    radome.position.set(150, 14.5, 466);
+    radome.castShadow = true;
+    this.scene.add(baseBunker, radome);
+    this.colliders.push({ minX: 135, maxX: 165, minZ: 451, maxZ: 481, height: 26, tag: 'radar' });
+    this.footprints.push({ x: 150, z: 466, w: 28, d: 28, color: '#cbd5e1' });
+
+    this.addBuilding(222, 462, 42, 26, 14, 'industrial', 0x94a3b8, 'docks', 0x38bdf8);
+    this.addBuilding(-280, 456, 46, 28, 15, 'industrial', 0xcbd5e1, 'docks', 0xf97316);
+    this.addSignBoard(222, 11.5, 448.6, 24, 4.0, Math.PI, 'ФОРТ-ВЕРА', 'ГЛУБОКОВОДНЫЙ ТЕРМИНАЛ', '#0f172a', '#7dd3fc', '#38bdf8');
+
+    // Harbor Helipad at (72, 466)
+    const fHeli = new THREE.Mesh(
+      new THREE.PlaneGeometry(18, 18),
+      new THREE.MeshStandardMaterial({ map: this.textures.helipad, roughness: 0.85 })
+    );
+    fHeli.rotation.x = -Math.PI / 2;
+    fHeli.position.set(72, 0.16, 466);
+    this.scene.add(fHeli);
+
+    // Harbor Pier Stunt Ramp #7 at (10, 466) launching west along the waterfront!
+    this.addStuntRamp(10, 466, 11, 15, 4.4, -1, 0);
+  }
+
+  /**
+   * Illuminated Overhead Highway Direction Gantries guiding drivers to the new districts!
+   */
+  private buildHighwayDirectionGantries(): void {
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.7 });
+    const gantries: { x: number; z: number; rotY: number; title: string; sub: string; border: string }[] = [
+      { x: 268, z: -140, rotY: Math.PI / 2, title: 'МОСТ ЗОЛОТОЙ ЗАРИ →', sub: 'ОСТРОВ ПАЛЬМА-КИС • ОТЕЛЬ', border: '#2dd4bf' },
+      { x: -482, z: 165, rotY: Math.PI / 2, title: '← СТАЛЬ-СИТИ', sub: 'ПРОМЗОНА • ТЮНИНГ • ДЕПО', border: '#f97316' },
+      { x: 35, z: -458, rotY: 0, title: '↑ САН-ВАЛЛИ • ШОССЕ-66', sub: 'ПРИГОРОД • КАФЕ • ЗАПРАВКА', border: '#84cc16' },
+      { x: -140, z: 332, rotY: Math.PI, title: '↓ ФОРТ-ВЕРА', sub: 'ГЛУБОКОВОДНАЯ ГАВАНЬ', border: '#38bdf8' },
+    ];
+    for (const g of gantries) {
+      const grp = new THREE.Group();
+      grp.position.set(g.x, 0, g.z);
+      grp.rotation.y = g.rotY;
+      const postL = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 9.5, 8), steelMat);
+      postL.position.set(-10.2, 4.75, 0);
+      const postR = postL.clone();
+      postR.position.x = 10.2;
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(21.4, 0.55, 0.55), steelMat);
+      beam.position.set(0, 9.2, 0);
+      grp.add(postL, postR, beam);
+      this.scene.add(grp);
+      this.addSignBoard(g.x, 9.2, g.z, 17, 3.4, g.rotY, g.title, g.sub, '#064e3b', '#ecfdf5', g.border);
     }
   }
 
@@ -3075,7 +3682,7 @@ export class CityWorld {
     let winEmissive = THREE.MathUtils.lerp(a.winEmissive, b.winEmissive, smoothF);
     let lampEmissive = THREE.MathUtils.lerp(a.lampEmissive, b.lampEmissive, smoothF);
     let starOpacity = THREE.MathUtils.lerp(a.starOpacity, b.starOpacity, smoothF);
-    let fogDensity = 0.0021;
+    let fogDensity = 0.00145;
     let sunGlow = 1.0 - THREE.MathUtils.lerp(a.nightFactor, b.nightFactor, smoothF) * 0.85;
     this.nightFactor = THREE.MathUtils.lerp(a.nightFactor, b.nightFactor, smoothF);
 

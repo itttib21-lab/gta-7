@@ -203,7 +203,7 @@ export class Game {
     this.mountEl.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.25, 1100);
+    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.25, 1650);
 
     const textures = createTextureLibrary();
     this.world = new CityWorld(this.scene, textures);
@@ -340,10 +340,32 @@ export class Game {
     this.spawnVehicle('suv', LANDMARKS.hillsVilla.x + 14, LANDMARKS.hillsVilla.z + 12, -Math.PI / 2, 'parked', 0x0f172a);
     this.spawnVehicle('hovercar', LANDMARKS.observatory.x + 28, LANDMARKS.observatory.z + 22, Math.PI, 'parked', 0xf59e0b);
 
-    // 4. Smuggler's Island (Southeast Ocean): Hidden contraband sub + getaway classic GT!
+    // 4. Smuggler's Island (Southeast Ocean): Hidden contraband sub + getaway SUV!
     const smugglerSub = this.spawnVehicle('sub', LANDMARKS.smugglersIsland.x - 42, LANDMARKS.smugglersIsland.z, -Math.PI / 2, 'parked', 0x22c55e);
     smugglerSub.y = -0.1;
     this.spawnVehicle('suv', LANDMARKS.smugglersIsland.x + 10, LANDMARKS.smugglersIsland.z + 16, -Math.PI / 2, 'parked', 0x1e293b);
+
+    // === 5–8. 4 NEW MEGA-EXPANSION DISTRICT VEHICLES ===
+    // 5. Steel City Industrial Park (West): Heavy cargo van, classic GT coupe & off-road SUV
+    this.spawnVehicle('van', LANDMARKS.steelCityTuning.x - 16, LANDMARKS.steelCityTuning.z + 8, 0, 'parked', 0xf97316);
+    this.spawnVehicle('hovercar', LANDMARKS.steelCityTuning.x - 16, LANDMARKS.steelCityTuning.z - 12, Math.PI, 'parked', 0xfacc15);
+    this.spawnVehicle('suv', -565, -80, 0, 'parked', 0x334155);
+
+    // 6. Palma Keys Resort Island (East across Golden Suspension Bridge): Luxury supercars & resort classic GT!
+    this.spawnVehicle('sports', LANDMARKS.palmaKeysHotel.x - 14, LANDMARKS.palmaKeysHotel.z + 12, Math.PI / 2, 'parked', 0x2dd4bf);
+    this.spawnVehicle('hovercar', LANDMARKS.palmaKeysBoutique.x - 8, LANDMARKS.palmaKeysBoutique.z + 12, 0, 'parked', 0xf43f5e);
+    this.spawnVehicle('sports', 595, -82, -Math.PI / 2, 'parked', 0xf8fafc);
+
+    // 7. San Valley Suburbs & Highway-66 (Far North): Diner cruiser, gas station SUV & ranch sedan!
+    this.spawnVehicle('hovercar', LANDMARKS.sanValleyCafe.x - 14, LANDMARKS.sanValleyCafe.z - 8, Math.PI / 2, 'parked', 0xef4444);
+    this.spawnVehicle('suv', LANDMARKS.sanValleyGas.x + 16, LANDMARKS.sanValleyGas.z - 8, -Math.PI / 2, 'parked', 0x16a34a);
+    this.spawnVehicle('sedan', -270, -562, Math.PI / 2, 'parked', 0x3b82f6);
+
+    // 8. Fort Vera Naval Harbor (Far South): Harbor armored van, sports car & ocean sub!
+    this.spawnVehicle('van', LANDMARKS.fortVeraHarbor.x + 36, LANDMARKS.fortVeraHarbor.z - 22, -Math.PI / 2, 'parked', 0x475569);
+    this.spawnVehicle('sports', -120, 415, Math.PI / 2, 'parked', 0x38bdf8);
+    const fortSub = this.spawnVehicle('sub', 280, 445, Math.PI / 2, 'parked', 0x06b6d4);
+    fortSub.y = -0.1;
 
     // 36 Ambient smart traffic cars (including Yellow Taxis, Delivery Vans & calm patrolling Cruisers!)
     const trafficTypes: VehicleType[] = ['sedan', 'sedan', 'suv', 'sports', 'van', 'sedan'];
@@ -387,6 +409,24 @@ export class Game {
     for (const [bx, bz, act] of beachSpots) {
       const safe = this.world.resolveCircleCollision(bx, bz, 0.7);
       this.spawnActor('civilian', safe.x, safe.z, 'fists', 45, undefined, act, 'beach');
+    }
+
+    // Living NPCs across the 4 New Districts (Palma Keys Resort, Steel City, San Valley & Fort Vera)!
+    const newDistrictNpcs: [number, number, CivilianActivity, CharacterAppearance][] = [
+      [568, -68, 'beach_chill', 'beach'],
+      [608, -162, 'walk', 'suit'],
+      [530, -34, 'walk', 'clubber'],
+      [584, -158, 'beach_chill', 'beach'],
+      [-544, 128, 'walk', 'vendor'],
+      [-554, -92, 'walk', 'civilian'],
+      [-146, -526, 'walk', 'civilian'],
+      [118, -518, 'walk', 'vendor'],
+      [62, 430, 'walk', 'civilian'],
+      [-125, 428, 'walk', 'vendor'],
+    ];
+    for (const [nx, nz, act, app] of newDistrictNpcs) {
+      const safe = this.world.resolveCircleCollision(nx, nz, 0.7);
+      this.spawnActor('civilian', safe.x, safe.z, 'fists', 45, undefined, act, app);
     }
 
     // 8 Nightlife Clubbers & Casino Guests socializing & dancing outside Club Mirage & Casino Palace!
@@ -1063,7 +1103,7 @@ export class Game {
     this.world.timePreset = 'dynamic';
     this.setMode('playing');
     this.hud.showToast(
-      'Свободная Санта-Вера! Исследуй 15 интерьеров [E], аэропорт SVX, гоночную трассу «Вера-Ринг» и классическое купе «Вера GT»!',
+      'Свободная Санта-Вера (17 районов, 19 локаций): Мост на Пальма-Кис, Сталь-Сити, Сан-Валли, Форт-Вера и SVX!',
       '#05d9e8'
     );
   }
@@ -3919,7 +3959,7 @@ export class Game {
       this.renderer.shadowMap.needsUpdate = true;
     }
 
-    this.camera.far = q === 'low' ? 720 : q === 'medium' ? 980 : 1250;
+    this.camera.far = q === 'low' ? 880 : q === 'medium' ? 1250 : 1650;
     this.camera.fov = this.settings.fov;
     this.camera.updateProjectionMatrix();
 

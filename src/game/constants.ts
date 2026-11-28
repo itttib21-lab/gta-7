@@ -21,17 +21,17 @@ export const BLOCK_SIZE = 54;
 export const LANE_OFFSET = 3.8;
 
 export const WORLD_BOUNDS = {
-  minX: -480,
-  maxX: 365,
-  minZ: -465,
-  maxZ: 342,
+  minX: -670,
+  maxX: 675,
+  minZ: -640,
+  maxZ: 530,
 };
 
 export const OCEAN_BOUNDS = {
-  minX: -495,
-  maxX: 645,
-  minZ: -480,
-  maxZ: 560,
+  minX: -690,
+  maxX: 840,
+  minZ: -660,
+  maxZ: 740,
 };
 
 export const LANDMARKS = {
@@ -65,7 +65,7 @@ export const LANDMARKS = {
   lighthouseIsland: { x: 435, z: -85 },
   docksEntry: { x: 0, z: 265 },
   docksHelipad: { x: 95, z: 295 },
-  // === MASSIVE MAP EXPANSION LANDMARKS ===
+  // === EXPANDED WORLD LANDMARKS ===
   airportTerminal: { x: -332, z: -12 },
   airportRunwayStart: { x: -422, z: 150 },
   airportHangar: { x: -348, z: -102 },
@@ -75,6 +75,21 @@ export const LANDMARKS = {
   observatory: { x: -95, z: -385 },
   hillsVilla: { x: 115, z: -334 },
   smugglersIsland: { x: 485, z: 175 },
+  // === 4 NEW MEGA-EXPANSION DISTRICTS ===
+  steelCityCenter: { x: -570, z: 10 },
+  steelCityTuning: { x: -535, z: 132 },
+  steelCityRefinery: { x: -610, z: -115 },
+  goldenBridgeWest: { x: 280, z: -140 },
+  goldenBridgeMid: { x: 382, z: -140 },
+  palmaKeysPlaza: { x: 565, z: -105 },
+  palmaKeysHotel: { x: 615, z: -170 },
+  palmaKeysBoutique: { x: 520, z: -38 },
+  sanValleyCenter: { x: -20, z: -545 },
+  sanValleyCafe: { x: -140, z: -522 },
+  sanValleyGas: { x: 115, z: -525 },
+  fortVeraHarbor: { x: -20, z: 445 },
+  fortVeraShip: { x: -165, z: 472 },
+  fortVeraRadar: { x: 150, z: 438 },
 } as const;
 
 export const INTERACTIVE_BUILDINGS: InteractiveBuildingDef[] = [
@@ -266,7 +281,7 @@ export const INTERACTIVE_BUILDINGS: InteractiveBuildingDef[] = [
     id: 'airport_hangar',
     type: 'dealership',
     name: 'Ангар «SVX Экзотик»',
-    subtitle: 'Аэромобиль X1 • Суперкары прямо у взлётной полосы!',
+    subtitle: 'Классик-купе «Вера GT» • Суперкары прямо у взлётной полосы!',
     district: 'Аэропорт Санта-Вера (SVX)',
     x: LANDMARKS.airportHangar.x,
     z: LANDMARKS.airportHangar.z,
@@ -275,6 +290,59 @@ export const INTERACTIVE_BUILDINGS: InteractiveBuildingDef[] = [
     colorHex: 0x38bdf8,
     icon: '✈️',
     allowInVehicle: true,
+  },
+  {
+    id: 'steel_city_tuning',
+    type: 'tuning',
+    name: 'Мастерская «Сталь-Моторс»',
+    subtitle: 'Тюнинг • Ремонт • Покраска и сброс розыска',
+    district: 'Промзона «Сталь-Сити»',
+    x: LANDMARKS.steelCityTuning.x,
+    z: LANDMARKS.steelCityTuning.z,
+    radius: 5.6,
+    color: '#f97316',
+    colorHex: 0xf97316,
+    icon: '🔧',
+    allowInVehicle: true,
+  },
+  {
+    id: 'palma_keys_hotel',
+    type: 'safehouse',
+    name: 'Гранд-Отель «Пальма-Кис»',
+    subtitle: 'Курортный люкс • Отдых (+8ч) • Гардероб и сохранение',
+    district: 'Остров Пальма-Кис',
+    x: LANDMARKS.palmaKeysHotel.x,
+    z: LANDMARKS.palmaKeysHotel.z,
+    radius: 5.0,
+    color: '#2dd4bf',
+    colorHex: 0x2dd4bf,
+    icon: '🌴',
+  },
+  {
+    id: 'palma_keys_boutique',
+    type: 'boutique',
+    name: 'Бутик «Пальма-Люкс»',
+    subtitle: 'Курортная одежда • Смокинги и костюмы',
+    district: 'Остров Пальма-Кис',
+    x: LANDMARKS.palmaKeysBoutique.x,
+    z: LANDMARKS.palmaKeysBoutique.z,
+    radius: 4.8,
+    color: '#f472b6',
+    colorHex: 0xf472b6,
+    icon: '👔',
+  },
+  {
+    id: 'san_valley_cafe',
+    type: 'cafe',
+    name: 'Придорожное кафе «Шоссе-66»',
+    subtitle: 'Горячая еда (+HP) • Кофе и новости пригорода',
+    district: 'Пригород Сан-Валли',
+    x: LANDMARKS.sanValleyCafe.x,
+    z: LANDMARKS.sanValleyCafe.z,
+    radius: 4.8,
+    color: '#fb923c',
+    colorHex: 0xfb923c,
+    icon: '🍔',
   },
 ];
 
@@ -414,13 +482,17 @@ export const BUSINESSES: BusinessDef[] = [
 ];
 
 export const DISTRICTS: District[] = [
-  { id: 'smugglers', name: 'Остров Контрабандистов', minX: 430, maxX: 640, minZ: 100, maxZ: 280, accent: '#f59e0b' },
-  { id: 'lighthouse', name: 'Остров Маяка и Океан', minX: 360, maxX: 645, minZ: -480, maxZ: 560, accent: '#38bdf8' },
+  { id: 'steelcity', name: 'Промзона «Сталь-Сити»', minX: -690, maxX: -485, minZ: -320, maxZ: 345, accent: '#f97316' },
+  { id: 'sanvalley', name: 'Пригород «Сан-Валли» и Шоссе-66', minX: -690, maxX: 420, minZ: -660, maxZ: -465, accent: '#84cc16' },
+  { id: 'fortvera', name: 'Причал «Форт-Вера» и Гавань', minX: -390, maxX: 365, minZ: 335, maxZ: 560, accent: '#38bdf8' },
+  { id: 'palmakeys', name: 'Остров «Пальма-Кис» и Золотой Мост', minX: 365, maxX: 700, minZ: -280, maxZ: 105, accent: '#2dd4bf' },
+  { id: 'smugglers', name: 'Остров Контрабандистов', minX: 430, maxX: 700, minZ: 105, maxZ: 280, accent: '#f59e0b' },
+  { id: 'lighthouse', name: 'Остров Маяка и Океан', minX: 360, maxX: 840, minZ: -660, maxZ: 740, accent: '#38bdf8' },
   { id: 'veraring', name: 'Гоночный трек «Вера-Ринг»', minX: -495, maxX: -268, minZ: 175, maxZ: 345, accent: '#ef4444' },
   { id: 'airport', name: 'Международный аэропорт SVX', minX: -495, maxX: -268, minZ: -310, maxZ: 175, accent: '#38bdf8' },
-  { id: 'hills', name: 'Холмы Серра-Альта и Обсерватория', minX: -495, maxX: 365, minZ: -480, maxZ: -268, accent: '#4ade80' },
+  { id: 'hills', name: 'Холмы Серра-Альта и Обсерватория', minX: -495, maxX: 365, minZ: -465, maxZ: -268, accent: '#4ade80' },
   { id: 'beach', name: 'Пляж Сол-Бич и Пирс', minX: 252, maxX: 365, minZ: -268, maxZ: 252, accent: '#ff7eb6' },
-  { id: 'docks', name: 'Порт Сан-Лазаро', minX: -268, maxX: 365, minZ: 252, maxZ: 560, accent: '#ff9f43' },
+  { id: 'docks', name: 'Порт Сан-Лазаро', minX: -268, maxX: 365, minZ: 252, maxZ: 335, accent: '#ff9f43' },
   { id: 'resort', name: 'Курортная аллея Сол-Бич', minX: 175, maxX: 252, minZ: -175, maxZ: 252, accent: '#fb7185' },
   { id: 'neon', name: 'Неон-Драйв', minX: 35, maxX: 252, minZ: -268, maxZ: -35, accent: '#f43f8e' },
   { id: 'boulevard', name: 'Набережная Эдема', minX: 105, maxX: 175, minZ: -35, maxZ: 252, accent: '#38bdf8' },

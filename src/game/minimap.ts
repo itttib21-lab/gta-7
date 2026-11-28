@@ -47,10 +47,26 @@ export class MinimapRenderer {
     const toX = (wx: number) => (wx - playerX) * scale;
     const toY = (wz: number) => (wz - playerZ) * scale;
 
-    // Expanded Western & Northern Green Landmass (Airport, Raceway & Serra-Alta Hills!)
+    // Expanded Western & Northern Green Landmass (Steel City, Airport, Raceway, Serra-Alta & San Valley!)
     ctx.fillStyle = '#1c3b2c';
-    ctx.fillRect(toX(-488), toY(-470), 850 * scale, 206 * scale);
-    ctx.fillRect(toX(-488), toY(-268), 224 * scale, 610 * scale);
+    ctx.fillRect(toX(-675), toY(-645), 1080 * scale, 380 * scale);
+    ctx.fillRect(toX(-675), toY(-268), 410 * scale, 615 * scale);
+
+    // Steel City Industrial Concrete & Boulevard (West of Airport, x: -662..-488)
+    ctx.fillStyle = '#2b323d';
+    ctx.fillRect(toX(-664), toY(-258), 176 * scale, 560 * scale);
+    ctx.fillStyle = '#384152';
+    ctx.fillRect(toX(-574), toY(-254), 18 * scale, 555 * scale);
+    for (const cz of [-175, 165, 248]) {
+      ctx.fillRect(toX(-595), toY(cz - 8), 165 * scale, 16 * scale);
+    }
+
+    // San Valley Suburban Highway-66 & 3 Mountain Passes (Far North, z = -545)
+    ctx.fillStyle = '#384152';
+    ctx.fillRect(toX(-438), toY(-554), 785 * scale, 18 * scale);
+    for (const px of [-245, 35, 245]) {
+      ctx.fillRect(toX(px - 8), toY(-545), 16 * scale, 245 * scale);
+    }
 
     // Airport SVX Concrete Apron & Runway
     ctx.fillStyle = '#2b3342';
@@ -92,9 +108,29 @@ export class MinimapRenderer {
     ctx.fillStyle = '#b59a64';
     ctx.fillRect(toX(274), toY(-268), 90 * scale, 540 * scale);
 
-    // Expanded Port San Lazaro docks south (-260..276, 254..332)
+    // Cable-Stayed Golden Suspension Bridge -> Palma Keys Resort Island!
+    ctx.fillStyle = '#b59a64';
+    ctx.fillRect(toX(462), toY(-254), 212 * scale, 336 * scale);
+    ctx.fillStyle = '#224a36';
+    ctx.fillRect(toX(475), toY(-235), 182 * scale, 298 * scale);
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(toX(272), toY(-150), 202 * scale, 20 * scale);
+    ctx.fillStyle = '#384152';
+    for (const rx of [505, 632]) {
+      ctx.fillRect(toX(rx - 8), toY(-223), 16 * scale, 256 * scale);
+    }
+    for (const rz of [-215, -140, 25]) {
+      ctx.fillRect(toX(497), toY(rz - 8), 142 * scale, 16 * scale);
+    }
+
+    // Expanded Port San Lazaro docks south (-260..276, 254..332) + Fort Vera Naval Peninsula!
     ctx.fillStyle = '#2d3544';
     ctx.fillRect(toX(-260), toY(254), 536 * scale, 78 * scale);
+    ctx.fillRect(toX(-350), toY(372), 620 * scale, 146 * scale);
+    ctx.fillStyle = '#384152';
+    ctx.fillRect(toX(-150), toY(326), 20 * scale, 52 * scale);
+    ctx.fillRect(toX(110), toY(326), 20 * scale, 52 * scale);
+    ctx.fillRect(toX(-330), toY(406), 580 * scale, 18 * scale);
 
     // Grand Sunset Pier (288..406, z=0)
     ctx.fillStyle = '#855836';
