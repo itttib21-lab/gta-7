@@ -177,6 +177,27 @@ export interface CutsceneActorSpec {
   x: number;
   z: number;
   yaw: number;
+  weapon?: WeaponId;
+  defaultPose?: string;
+}
+
+export interface CutsceneCarSpec {
+  type: VehicleType;
+  color: number;
+  startX: number;
+  startZ: number;
+  endX?: number;
+  endZ?: number;
+  yaw: number;
+  headlights?: boolean;
+}
+
+export interface CutsceneActorCue {
+  pose?: string;
+  lookAt?: CharacterId;
+  walkTo?: [number, number];
+  weapon?: WeaponId;
+  yaw?: number;
 }
 
 export interface CutsceneShot {
@@ -194,12 +215,14 @@ export interface CutsceneShot {
   titleSub?: string;
   timeOfDay?: number;
   weather?: WeatherType;
+  actorCues?: Partial<Record<CharacterId, CutsceneActorCue>>;
 }
 
 export interface CutsceneDef {
   id: string;
   chapterLabel?: string;
   actors?: CutsceneActorSpec[];
+  cars?: CutsceneCarSpec[];
   shots: CutsceneShot[];
 }
 

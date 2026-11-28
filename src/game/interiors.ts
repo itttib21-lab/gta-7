@@ -707,7 +707,7 @@ export class InteriorManager {
     // 3 REAL 3D SHOWCASE VEHICLES rotating on glowing display turntables!!
     const showcase: { type: VehicleType; color: number; rx: number; rz: number; name: string; price: number }[] = [
       { type: 'sports', color: 0xff2a6d, rx: -6.8, rz: -2.0, name: 'Спорткар «Аврора GT»', price: 1400 },
-      { type: 'hovercar', color: 0x05d9e8, rx: 0, rz: -4.2, name: 'Летающий «Вера-Аэро X1»', price: 2800 },
+      { type: 'hovercar', color: 0x05d9e8, rx: 0, rz: -4.2, name: 'Классик-купе «Вера GT»', price: 1900 },
       { type: 'suv', color: 0xf59e0b, rx: 6.8, rz: -2.0, name: 'Внедорожник «Тайфун 4×4»', price: 950 },
     ];
 

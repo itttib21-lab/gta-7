@@ -34,7 +34,14 @@ export type IdlePose =
   | 'jump'
   | 'reload'
   | 'surrender'
-  | 'tumble';
+  | 'tumble'
+  | 'talk_emphatic'
+  | 'point'
+  | 'cross_arms'
+  | 'phone_call'
+  | 'lean_cool'
+  | 'aim_standoff'
+  | 'nod_agree';
 
 export interface PetDogRig {
   root: THREE.Group;
@@ -428,6 +435,8 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
     body.rotation.z *= 0.72;
     leftArm.rotation.z *= 0.72;
     rightArm.rotation.z *= 0.72;
+    head.rotation.x *= 0.75;
+    head.rotation.z *= 0.75;
 
     if (idlePose === 'roll') {
       // Full 360-degree forward combat dive-roll!
@@ -579,9 +588,95 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
         body.position.y = Math.sin(idlePhase * 0.8) * 0.015;
         leftArm.rotation.x = -0.55 + Math.sin(idlePhase * 1.3) * 0.25;
         rightArm.rotation.x = -0.65 + Math.cos(idlePhase * 1.5) * 0.28;
-        leftArm.rotation.z *= 0.8;
-        rightArm.rotation.z *= 0.8;
+        leftArm.rotation.z = -0.14 + Math.sin(idlePhase * 1.1) * 0.1;
+        rightArm.rotation.z = 0.14 - Math.cos(idlePhase * 1.2) * 0.1;
         head.rotation.y = Math.sin(idlePhase * 0.9) * 0.24;
+        head.rotation.x = Math.sin(idlePhase * 1.6) * 0.08;
+      } else if (idlePose === 'talk_emphatic') {
+        // Expressive cinema dialogue: rhythmic two-hand gestures, shoulder weight shift, expressive head beats!
+        const g1 = Math.sin(idlePhase * 1.7);
+        const g2 = Math.cos(idlePhase * 1.35);
+        body.position.y = Math.abs(g1) * 0.025;
+        body.rotation.y = g2 * 0.14;
+        body.rotation.x = 0.06 + Math.max(0, g1) * 0.06;
+        leftArm.rotation.x = -0.95 + g1 * 0.42;
+        rightArm.rotation.x = -1.05 - g2 * 0.48;
+        leftArm.rotation.z = -0.28 + g2 * 0.18;
+        rightArm.rotation.z = 0.28 - g1 * 0.18;
+        head.rotation.y = g2 * 0.22;
+        head.rotation.x = g1 * 0.11;
+      } else if (idlePose === 'point') {
+        // Dramatic pointing toward landmark/car/city with torso twist!
+        const pulse = Math.sin(idlePhase * 1.4);
+        body.position.y = 0.015 * pulse;
+        body.rotation.y = -0.22;
+        body.rotation.x = 0.05;
+        rightArm.rotation.x = -1.52 + pulse * 0.1;
+        rightArm.rotation.z = 0.12 + pulse * 0.06;
+        leftArm.rotation.x = -0.35 + pulse * 0.1;
+        leftArm.rotation.z = -0.14;
+        head.rotation.y = 0.18 + pulse * 0.12;
+        head.rotation.x = -0.05;
+      } else if (idlePose === 'cross_arms') {
+        // Street-noir folded arms listening stance with attentive slow head nod!
+        const breath = Math.sin(idlePhase * 0.65);
+        body.position.y = breath * 0.012;
+        body.rotation.y = 0.16;
+        body.rotation.x = -0.04;
+        leftArm.rotation.x = -1.05;
+        rightArm.rotation.x = -1.05;
+        leftArm.rotation.z = 0.46;
+        rightArm.rotation.z = -0.46;
+        head.rotation.x = Math.sin(idlePhase * 1.1) * 0.09;
+        head.rotation.y = Math.sin(idlePhase * 0.45) * 0.14;
+      } else if (idlePose === 'phone_call') {
+        // Holding smartphone to ear with left hand gesturing while talking!
+        const g = Math.sin(idlePhase * 1.6);
+        body.position.y = Math.abs(g) * 0.015;
+        body.rotation.y = Math.sin(idlePhase * 0.55) * 0.12;
+        rightArm.rotation.x = -2.15;
+        rightArm.rotation.z = -0.28;
+        leftArm.rotation.x = -0.65 + g * 0.32;
+        leftArm.rotation.z = -0.22 + g * 0.12;
+        head.rotation.z = 0.12;
+        head.rotation.x = g * 0.08;
+        head.rotation.y = Math.sin(idlePhase * 0.7) * 0.18;
+      } else if (idlePose === 'lean_cool') {
+        // Relaxed street stance leaning slightly back with one hand near pocket!
+        const sway = Math.sin(idlePhase * 0.6);
+        body.position.y = -0.03 + sway * 0.01;
+        body.rotation.x = -0.09;
+        body.rotation.z = 0.06 * sway;
+        leftLeg.rotation.x = 0.16;
+        rightLeg.rotation.x = -0.1;
+        leftArm.rotation.x = -0.25;
+        leftArm.rotation.z = -0.18;
+        rightArm.rotation.x = -0.5 + sway * 0.16;
+        rightArm.rotation.z = 0.12;
+        head.rotation.y = sway * 0.22;
+      } else if (idlePose === 'aim_standoff') {
+        // Tense armed standoff pose in dramatic Act II/III cutscenes!
+        const breath = Math.sin(idlePhase * 1.2);
+        body.position.y = -0.04 + breath * 0.015;
+        body.rotation.y = -0.25;
+        body.rotation.x = 0.07;
+        rightArm.rotation.x = -Math.PI * 0.48 + breath * 0.04;
+        rightArm.rotation.z = 0.04;
+        leftArm.rotation.x = -1.25 + breath * 0.04;
+        leftArm.rotation.z = 0.35;
+        leftLeg.rotation.x = 0.22;
+        rightLeg.rotation.x = -0.22;
+        head.rotation.y = 0.22;
+      } else if (idlePose === 'nod_agree') {
+        // Warm affirmative listening reaction with subtle palm-open gesture!
+        const nod = Math.sin(idlePhase * 1.9);
+        body.position.y = Math.max(0, nod) * 0.014;
+        head.rotation.x = Math.max(-0.04, nod * 0.18);
+        head.rotation.y = Math.sin(idlePhase * 0.5) * 0.1;
+        leftArm.rotation.x = -0.42 + nod * 0.12;
+        rightArm.rotation.x = -0.52 - nod * 0.12;
+        leftArm.rotation.z = -0.14;
+        rightArm.rotation.z = 0.14;
       } else {
         leftArm.rotation.x *= 0.8;
         leftArm.rotation.z *= 0.8;
@@ -589,6 +684,8 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
         rightArm.rotation.x = aiming && currentWeapon !== 'fists' ? -Math.PI * 0.47 : rightArm.rotation.x * 0.8;
         body.position.y *= 0.8;
         head.rotation.y = Math.sin(idlePhase * 0.35) * 0.12;
+        head.rotation.x *= 0.8;
+        head.rotation.z *= 0.8;
       }
     }
 
@@ -915,33 +1012,27 @@ export function createVehicleMesh(type: VehicleType, colorHex?: number, isTaxi =
     sideBand.position.set(0, 1.02, -0.15);
     bodyGroup.add(sideBand);
   } else if (type === 'hovercar') {
-    // Sleek futuristic flying hypercar aero wings + 4 glowing cyan hover thrusters!
-    const wingMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.25, metalness: 0.8 });
-    const wingL = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.14, 2.2), wingMat);
-    wingL.position.set(-w * 0.68, 0.72, -0.4);
-    const wingR = wingL.clone();
-    wingR.position.x = w * 0.68;
-    const tailFin = new THREE.Mesh(new THREE.BoxGeometry(w * 1.18, 0.1, 0.45), trimMat);
-    tailFin.position.set(0, 1.32, -l * 0.44);
+    // Grounded Classic Noir Grand-Touring Coupe («Вера GT-Классик»): racing stripes, hood intake, chrome rear lip & twin exhausts!
+    const stripeMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.25, metalness: 0.35 });
+    const stripeL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.03, l * 0.88), stripeMat);
+    stripeL.position.set(-0.22, h * 0.65, 0.02);
+    const stripeR = stripeL.clone();
+    stripeR.position.x = 0.22;
 
-    const thrustMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
-    for (const [tx, tz] of [
-      [-w * 0.62, l * 0.3],
-      [w * 0.62, l * 0.3],
-      [-w * 0.62, -l * 0.32],
-      [w * 0.62, -l * 0.32],
-    ]) {
-      const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.42, 0.2, 14), thrustMat);
-      ring.position.set(tx, 0.36, tz);
-      bodyGroup.add(ring);
-    }
-    bodyGroup.add(wingL, wingR, tailFin);
+    const intake = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.14, 0.85), trimMat);
+    intake.position.set(0, h * 0.7, l * 0.24);
 
-    const glowMat = new THREE.MeshBasicMaterial({ color: 0x05d9e8, transparent: true, opacity: 0.62 });
-    underglow = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.45, l * 1.02), glowMat);
-    underglow.rotation.x = -Math.PI / 2;
-    underglow.position.y = 0.08;
-    root.add(underglow);
+    const rearLip = new THREE.Mesh(new THREE.BoxGeometry(w * 0.96, 0.08, 0.3), trimMat);
+    rearLip.position.set(0, h * 0.78, -l * 0.45);
+
+    const pipeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.18, metalness: 0.92 });
+    const pipeL = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.32, 10), pipeMat);
+    pipeL.rotation.x = Math.PI / 2;
+    pipeL.position.set(-0.55, 0.34, -l * 0.51);
+    const pipeR = pipeL.clone();
+    pipeR.position.x = 0.55;
+
+    bodyGroup.add(stripeL, stripeR, intake, rearLip, pipeL, pipeR);
   } else if (type === 'sub') {
     // Hydrofoil boat / compact submersible hull details
     const dome = new THREE.Mesh(

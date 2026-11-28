@@ -57,7 +57,7 @@ export interface HudCallbacks {
   onSetWeather: (weather: WeatherType) => void;
   onToggleMute: () => void;
   onCycleRadio: () => void;
-  onTriggerCheat: (code: 'HESOYAM' | 'AEZAKMI' | 'TURBO' | 'ARSENAL' | 'FLYCAR' | 'HURRICANE') => void;
+  onTriggerCheat: (code: 'HESOYAM' | 'AEZAKMI' | 'TURBO' | 'ARSENAL' | 'CLASSIC' | 'HURRICANE') => void;
   onReturnToMenu: () => void;
   // Cutscene controls
   onCutsceneNext: () => void;
@@ -306,7 +306,7 @@ export class HudManager {
 
         <div class="hud-top-right">
           <div class="hud-meta-row">
-            <span id="hud-vera-id" class="hud-vera-id clean">VERA-ID: ЧИСТ</span>
+            <span id="hud-vera-id" class="hud-vera-id clean">СТАТУС: ЧИСТ</span>
             <span id="hud-district" class="hud-district">Склоны Морро-Сол</span>
             <span id="hud-time-phase" class="hud-time-phase">☀ День</span>
             <span id="hud-clock" class="hud-clock">08:45</span>
@@ -406,12 +406,12 @@ export class HudManager {
             <button id="btn-menu-settings" class="btn-action btn-ghost">⚙ НАСТРОЙКИ</button>
           </div>
           <div class="menu-controls-grid">
-            <div><b>WASD</b> — Ходьба / Вождение / Полёт</div>
+            <div><b>WASD</b> — Ходьба и вождение</div>
             <div><b>Мышь / Q E</b> — Камера и прицел</div>
             <div><b>E / G (у входа)</b> — Войти в здание (15 локаций)</div>
             <div><b>T / V</b> — Смена героя (3) / Способность</div>
             <div><b>F</b> — Угон (выкинуть водителя) / Прыжок на ходу</div>
-            <div><b>Пробел / X</b> — Перекат • Прыжок • Дрифт • Полёт</div>
+            <div><b>Пробел / X</b> — Перекат • Прыжок • Дрифт • Погружение</div>
             <div><b>1 – 5 / ЛКМ / R</b> — Комбо-удары • Стрельба • Перезарядка</div>
             <div><b>Tab / O</b> — Смартфон • Настройки звука и графики</div>
           </div>
@@ -857,8 +857,8 @@ export class HudManager {
         { type: 'suv', name: 'Титан 4x4', desc: 'Тяжёлый внедорожник с усиленной броней кузова', price: 950 },
         { type: 'sports', name: 'Аврора GT Turbo', desc: 'Легендарное купе с нитро и неоновой подсветкой', price: 1400 },
         { type: 'van', name: 'Бронефургон «Гром»', desc: 'Максимальная прочность 460 HP для штурмов', price: 1800 },
-        { type: 'sub', name: '🌊 Катер-субмарина «Нептун-7»', desc: 'Швартуется у Пирса Сол-Бич — ходи по океану и ныряй!', price: 2000 },
-        { type: 'hovercar', name: '✈ Летающий гиперкар «Вера-Аэро X1»', desc: 'Вертикальный взлёт над небоскрёбами (Пробел ↑ / X ↓)!', price: 2800 },
+        { type: 'sub', name: '🌊 Катер-субмарина «Нептун-7»', desc: 'Швартуется у Пирса Сол-Бич — ходи по океану к островам!', price: 2000 },
+        { type: 'hovercar', name: '🏁 Классик-купе «Вера GT»', desc: 'Сбалансированный гран-турер с полосами, отличным держаком и тягой', price: 1900 },
       ];
       content = `
         <div class="phone-list">
@@ -1075,14 +1075,14 @@ export class HudManager {
 
     this.cashEl.textContent = `$${Math.floor(data.cash).toLocaleString('en-US').padStart(6, '0')}`;
 
-    if (data.wantedLevel >= 3) {
-      this.veraIdEl.textContent = 'VERA-ID: КРАСНАЯ ЗОНА';
+    if (data.wantedLevel >= 4) {
+      this.veraIdEl.textContent = 'СТАТУС: ОБЛАВА';
       this.veraIdEl.className = 'hud-vera-id danger';
     } else if (data.wantedLevel > 0) {
-      this.veraIdEl.textContent = 'VERA-ID: РОЗЫСК';
+      this.veraIdEl.textContent = 'СТАТУС: РОЗЫСК';
       this.veraIdEl.className = 'hud-vera-id warn';
     } else {
-      this.veraIdEl.textContent = 'VERA-ID: ЧИСТ';
+      this.veraIdEl.textContent = 'СТАТУС: ЧИСТ';
       this.veraIdEl.className = 'hud-vera-id clean';
     }
 
@@ -1309,7 +1309,7 @@ export class HudManager {
           <div class="banner-kicker">ФИНАЛ СЮЖЕТА • VERA NOIR: САНТА-ВЕРА</div>
           <div class="banner-big">РАССВЕТ НАД САНТА-ВЕРОЙ!</div>
           <p class="banner-ending-text">
-            Пройдены все 10 миссий и 3 акта истории. Ураган «Кассандра» стих, Синдикат и ошейник VERA-ID пали.
+            Пройдены все 10 миссий и 3 акта истории. Синдикат Красса и продажная верхушка в доках сломлены — кварталы Санта-Веры дышат свободно.
             Весь мегаполис, 13 интерактивных зданий, пляж Сол-Бич, Маяк и небо открыты для свободной жизни!
           </p>
           <div class="banner-reward">+$30,000 • СВОБОДНАЯ ИГРА ОТКРЫТА</div>
@@ -1457,7 +1457,7 @@ export class HudManager {
         { id: 'armor', name: 'Кевларовый бронежилет', desc: '+100% брони против пуль', price: 450 },
         { id: 'ammo', name: 'Ящик патронов (все слоты)', desc: 'Пополняет боезапас открытого оружия', price: 400 },
         { id: 'sports_car', name: 'Доставка «Аврора GT Turbo»', desc: 'Спорткар прямо на улицу рядом', price: 900 },
-        { id: 'hovercar', name: '✈ Летающий гиперкар «Вера-Аэро X1»', desc: 'Летай над небоскрёбами! (Пробел — взлёт, X — снижение)', price: 2200 },
+        { id: 'hovercar', name: '🏁 Доставка «Вера GT-Классик»', desc: 'Классическое гран-туринг купе с отличной управляемостью', price: 1500 },
         { id: 'smg', name: 'ПП «Ураган-М»', desc: 'Скорострельный пистолет-пулемёт', price: WEAPONS.smg.price },
         { id: 'rifle', name: 'Автомат «АК-77»', desc: 'Мощная штурмовая винтовка', price: WEAPONS.rifle.price },
         { id: 'grenade', name: 'Гранаты «РГД-7» (+5 шт.)', desc: 'Взрывает технику и отряды Синдиката', price: WEAPONS.grenade.price },
@@ -1576,19 +1576,19 @@ export class HudManager {
       });
     } else if (this.activePhoneTab === 'cheats') {
       const cheats: {
-        code: 'HESOYAM' | 'AEZAKMI' | 'TURBO' | 'ARSENAL' | 'FLYCAR' | 'HURRICANE';
+        code: 'HESOYAM' | 'AEZAKMI' | 'TURBO' | 'ARSENAL' | 'CLASSIC' | 'HURRICANE';
         title: string;
         desc: string;
       }[] = [
         { code: 'HESOYAM', title: 'HESOYAM', desc: '100% Здоровье, 100% Броня и +$5,000' },
-        { code: 'AEZAKMI', title: 'AEZAKMI', desc: 'Мгновенно сбросить розыск и VERA-ID (0 ★)' },
-        { code: 'FLYCAR', title: 'FLYCAR (АЭРО X1)', desc: 'Заспавнить летающий гиперкар «Вера-Аэро X1» перед тобой!' },
+        { code: 'AEZAKMI', title: 'AEZAKMI', desc: 'Мгновенно сбросить розыск (0 ★)' },
+        { code: 'CLASSIC', title: 'CLASSIC GT', desc: 'Заспавнить классическое купе «Вера GT» перед тобой' },
         { code: 'TURBO', title: 'TURBO GT', desc: 'Заспавнить спорткар «Аврора GT» прямо перед тобой' },
         { code: 'ARSENAL', title: 'FULL ARSENAL', desc: 'Открыть всё оружие (ПП, АК-77, Гранаты) и полные патроны' },
-        { code: 'HURRICANE', title: 'CASSANDRA', desc: 'Переключить тропический ураган «Кассандра» с молниями' },
+        { code: 'HURRICANE', title: 'STORM', desc: 'Переключить шторм с грозой и дождём' },
       ];
       this.phoneBodyEl.innerHTML = `
-        <div class="cheat-intro">Чит-коды VERA NOIR — тестируй полёты, ураган и хаос в Санта-Вере:</div>
+        <div class="cheat-intro">Чит-коды VERA NOIR — для свободных экспериментов в Санта-Вере:</div>
         <div class="phone-list">
           ${cheats
             .map(
@@ -1612,7 +1612,7 @@ export class HudManager {
             | 'AEZAKMI'
             | 'TURBO'
             | 'ARSENAL'
-            | 'FLYCAR'
+            | 'CLASSIC'
             | 'HURRICANE';
           this.cb.onTriggerCheat(code);
         });
@@ -1775,7 +1775,7 @@ export class HudManager {
         <div class="setting-row">
           <div class="setting-info">
             <div class="setting-label">👁 Угол обзора (FOV)</div>
-            <div class="setting-desc">Базовый угол камеры (при нитро и полёте расширяется динамически)</div>
+            <div class="setting-desc">Базовый угол камеры (при нитро и высокой скорости расширяется динамически)</div>
           </div>
           <div class="setting-control">
             <input class="setting-slider" type="range" min="52" max="85" value="${s.fov}" data-range="fov" data-suffix="°" />

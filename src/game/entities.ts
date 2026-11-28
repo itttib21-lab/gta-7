@@ -220,56 +220,54 @@ export class Actor {
       const dirZ = dz / Math.max(0.01, dist);
 
       if (!lethal) {
-        // 1★ ARREST MODE: Sprint directly to apprehend the suspect!
-        const arrestSpd = 5.4;
-        if (dist > 2.0) {
+        // 1★ ARREST MODE: Jog to apprehend suspect (easy to outrun on foot or by car!)
+        const arrestSpd = 4.3;
+        if (dist > 2.2) {
           moveX = dirX * arrestSpd;
           moveZ = dirZ * arrestSpd;
           speed = arrestSpd;
         }
       } else {
-        // 2★–5★ TACTICAL FLANKING & COVER COMBAT
+        // 2★–5★ FAIR TACTICAL POLICE COMBAT
         this.strafeTimer -= dt;
         if (this.strafeTimer <= 0) {
           this.strafeDir *= -1;
-          this.strafeTimer = (this.isSwat ? 1.0 : 1.45) + Math.random() * 1.6;
+          this.strafeTimer = (this.isSwat ? 1.5 : 1.9) + Math.random() * 1.6;
         }
         const perpX = -dirZ * this.strafeDir;
         const perpZ = dirX * this.strafeDir;
-        const idealDist = this.isSwat ? 17 : 13;
-        const moveSpd = this.isSwat ? 5.25 : 4.55;
+        const idealDist = this.isSwat ? 16 : 13;
+        const moveSpd = this.isSwat ? 4.35 : 3.85;
 
         if (!hasLOS && !this.isRoadblockGuard) {
-          // Push aggressively around building corner to re-acquire LOS!
-          moveX = (dirX + perpX * 0.45) * moveSpd;
-          moveZ = (dirZ + perpZ * 0.45) * moveSpd;
+          moveX = (dirX + perpX * 0.38) * moveSpd;
+          moveZ = (dirZ + perpZ * 0.38) * moveSpd;
         } else if (this.isRoadblockGuard) {
-          // Hold roadblock line with small tactical sidestep
-          moveX = perpX * 1.8;
-          moveZ = perpZ * 1.8;
+          moveX = perpX * 1.4;
+          moveZ = perpZ * 1.4;
         } else if (dist > idealDist + 3.5) {
-          moveX = (dirX + perpX * 0.35) * moveSpd;
-          moveZ = (dirZ + perpZ * 0.35) * moveSpd;
+          moveX = (dirX + perpX * 0.3) * moveSpd;
+          moveZ = (dirZ + perpZ * 0.3) * moveSpd;
         } else if (dist < 6.5) {
-          moveX = (-dirX + perpX * 0.55) * (moveSpd * 0.85);
-          moveZ = (-dirZ + perpZ * 0.55) * (moveSpd * 0.85);
+          moveX = (-dirX + perpX * 0.45) * (moveSpd * 0.8);
+          moveZ = (-dirZ + perpZ * 0.45) * (moveSpd * 0.8);
         } else {
-          moveX = perpX * (moveSpd * 0.72);
-          moveZ = perpZ * (moveSpd * 0.72);
+          moveX = perpX * (moveSpd * 0.6);
+          moveZ = perpZ * (moveSpd * 0.6);
         }
         speed = Math.hypot(moveX, moveZ);
 
-        const shootDist = this.isSwat ? 44 : 35;
+        const shootDist = this.isSwat ? 32 : 26;
         if (dist < shootDist && hasLOS && this.fireCooldown <= 0) {
           onShootPlayer(this, dist);
           const baseCd = this.isSwat
-            ? 0.28
+            ? 0.66
             : this.weapon === 'smg'
-            ? 0.36
+            ? 0.72
             : this.weapon === 'rifle'
-            ? 0.4
-            : 0.74;
-          this.fireCooldown = baseCd + Math.random() * 0.22;
+            ? 0.78
+            : 1.15;
+          this.fireCooldown = baseCd + Math.random() * 0.38;
         }
       }
     } else if (isSyndicateHostile && dist < this.aggroRange) {
@@ -302,19 +300,19 @@ export class Actor {
       speed = Math.hypot(moveX, moveZ);
 
       // Shoot at player if clear line of sight
-      const shootDist = this.role === 'boss' ? 46 : 36;
+      const shootDist = this.role === 'boss' ? 38 : 30;
       if (dist < shootDist && this.fireCooldown <= 0) {
         if (world.hasLineOfSight(this.x, 1.35, this.z, playerX, 1.15, playerZ)) {
           onShootPlayer(this, dist);
           const baseCd =
             this.role === 'boss'
-              ? 0.24
+              ? 0.45
               : this.weapon === 'smg'
-              ? 0.35
+              ? 0.58
               : this.weapon === 'rifle'
-              ? 0.42
-              : 0.78;
-          this.fireCooldown = baseCd + Math.random() * 0.22;
+              ? 0.65
+              : 0.98;
+          this.fireCooldown = baseCd + Math.random() * 0.3;
         } else {
           this.fireCooldown = 0.25;
         }

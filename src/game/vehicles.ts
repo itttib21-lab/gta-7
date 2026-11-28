@@ -201,17 +201,8 @@ export class Vehicle {
       return;
     }
 
-    // Vertical flight (Hovercar) or Diving (Submarine)
-    if (this.spec.canFly) {
-      if (verticalInput > 0.1) {
-        this.vy = THREE.MathUtils.lerp(this.vy, 17, Math.min(1, dt * 6));
-      } else if (verticalInput < -0.1) {
-        this.vy = THREE.MathUtils.lerp(this.vy, -17, Math.min(1, dt * 6));
-      } else {
-        this.vy *= Math.exp(-5.5 * dt);
-      }
-      this.y = THREE.MathUtils.clamp(this.y + this.vy * dt, 0, 78);
-    } else if (this.spec.isAquatic) {
+    // Diving (Submarine) or Grounded Stunt Ramp / Gravity Physics (no unbalanced flying cars!)
+    if (this.spec.isAquatic) {
       if (verticalInput > 0.1) {
         this.vy = THREE.MathUtils.lerp(this.vy, 5.5, Math.min(1, dt * 6));
       } else if (verticalInput < -0.1) {
@@ -592,17 +583,17 @@ export class Vehicle {
     if (isPursuit) {
       this.policeSearchTarget = null;
       const targetSpd = Math.hypot(goalVx, goalVz);
-      if (targetSpd > 4.5 && directDist > 12) {
-        const leadT = Math.min(1.15, directDist / Math.max(14, speedCap));
+      if (targetSpd > 5.5 && directDist > 16) {
+        const leadT = Math.min(0.65, directDist / Math.max(18, speedCap * 1.4));
         destX += goalVx * leadT;
         destZ += goalVz * leadT;
       }
-      // Subtle lateral flanking offset so cruisers surround/PIT instead of single-file conga line
-      if (directDist > 11 && directDist < 65 && this.policeFlankSide !== 0) {
+      // Gentle pursuit spacing so cruisers don't rubberband-ram cleanly around every corner
+      if (directDist > 14 && directDist < 52 && this.policeFlankSide !== 0) {
         const nx = -(goalZ - this.z) / Math.max(1, directDist);
         const nz = (goalX - this.x) / Math.max(1, directDist);
-        destX += nx * this.policeFlankSide * 5.2;
-        destZ += nz * this.policeFlankSide * 5.2;
+        destX += nx * this.policeFlankSide * 3.4;
+        destZ += nz * this.policeFlankSide * 3.4;
       }
     } else {
       // SEARCH MODE: sweep road intersections around Last Known Position (goalX, goalZ)

@@ -64,11 +64,11 @@ const SAVE_KEY = 'vera_noir_santa_vera_save_v3';
 const SETTINGS_KEY = 'vera_noir_settings_v1';
 
 const BARTENDER_RUMORS = [
-  'Говорят, в самом центре парка стоит экспериментальный летающий «Вера-Аэро X1» — жми Пробел, чтобы взлететь выше Torre Veritas!',
-  'На конце длинного Пирса Сол-Бич у Колеса обозрения пришвартована жёлтая субмарина «Нептун-7». На ней можно доплыть до Острова Маяка!',
-  'В супермаркетах «Вера-Март 24/7» держат наличку в обход VERA-ID... но если ограбить кассу, копы «Центуриона» прилетят мгновенно.',
-  'Устал от темноты? Зайди в свою Квартиру-Убежище в Морро-Сол [E] и поспи — заодно восстановишь силы и сохранишь прогресс.',
-  'В Бутике «Неон-Мода» на Неон-Драйв можно сменить 3D-костюм, а в «Турбо-Бич» у пляжа — перекрасить машину в любой цвет.',
+  'Говорят, в центре парка припарковано редкое коллекционное купе «Вера GT-Классик» — идеальная машина для ночных заездов по трассе «Вера-Ринг»!',
+  'На конце длинного Пирса Сол-Бич у Колеса обозрения пришвартована жёлтая субмарина «Нептун-7». На ней можно доплыть до Острова Маяка и Острова Контрабандистов!',
+  'На западной окраине открыт Международный аэропорт SVX — на взлётной полосе стоят трамплины для прыжков и ангар с редким спорткаром.',
+  'Устал от темноты? Зайди в свою Квартиру-Убежище в Морро-Сол [E] или виллу в горах Серра-Альта и поспи — восстановишь силы и сохранишь прогресс.',
+  'В Бутике «Неон-Мода» на Неон-Драйв можно сменить 3D-костюм, а в «Турбо-Бич» у пляжа — перекрасить машину в любой цвет и сбросить хвост.',
 ];
 
 export class Game {
@@ -318,13 +318,13 @@ export class Game {
     this.spawnVehicle('sedan', -132, 160, Math.PI / 2, 'parked', 0xf59e0b); // Near Safehouse
     this.spawnVehicle('sedan', 245, -72, 0, 'parked', 0xfacc15, true); // Parked Yellow Taxi at Sol-Beach!
 
-    // Next-Gen Signature Vehicles ready to explore!
+    // Grounded Signature Vehicles ready to explore (no unbalanced flying cars!)
     this.spawnVehicle('hovercar', LANDMARKS.hovercarPad.x, LANDMARKS.hovercarPad.z, 0, 'parked', 0x0ea5e9);
     const boat = this.spawnVehicle('sub', LANDMARKS.pierBoat.x, LANDMARKS.pierBoat.z, Math.PI / 2, 'parked', 0xfacc15);
     boat.y = -0.1;
 
     // ─── EXPANDED WORLD VEHICLES: Airport SVX, Vera-Ring GP, Serra Alta Hills & Smuggler's Island ───
-    // 1. Airport SVX (West): Hangar supercar, runway hovercar, airport security patrol & cargo van
+    // 1. Airport SVX (West): Hangar supercar, classic GT coupe on runway, airport security patrol & cargo van
     this.spawnVehicle('sports', LANDMARKS.airportHangar.x + 8, LANDMARKS.airportHangar.z + 18, Math.PI / 2, 'parked', 0xf97316);
     this.spawnVehicle('hovercar', LANDMARKS.airportRunwayStart.x, LANDMARKS.airportRunwayStart.z - 25, Math.PI, 'parked', 0x38bdf8);
     this.spawnVehicle('police', LANDMARKS.airportTerminal.x + 14, LANDMARKS.airportTerminal.z - 16, Math.PI, 'parked', 0x0f172a);
@@ -335,15 +335,15 @@ export class Game {
     this.spawnVehicle('sports', LANDMARKS.veraRingStart.x - 4, LANDMARKS.veraRingStart.z + 5, Math.PI / 2, 'parked', 0x22d3ee);
     this.spawnVehicle('sports', LANDMARKS.veraRingStart.x - 14, LANDMARKS.veraRingStart.z, Math.PI / 2, 'parked', 0xa855f7);
 
-    // 3. Serra Alta Hills & Observatory (North): Luxury cliffside supercars & Observatory hovercar!
+    // 3. Serra Alta Hills & Observatory (North): Luxury cliffside supercars & Observatory GT coupe!
     this.spawnVehicle('sports', LANDMARKS.hillsVilla.x - 24, LANDMARKS.hillsVilla.z + 20, Math.PI / 2, 'parked', 0xf43f5e);
     this.spawnVehicle('suv', LANDMARKS.hillsVilla.x + 14, LANDMARKS.hillsVilla.z + 12, -Math.PI / 2, 'parked', 0x0f172a);
-    this.spawnVehicle('hovercar', LANDMARKS.observatory.x + 28, LANDMARKS.observatory.z + 22, Math.PI, 'parked', 0xec4899);
+    this.spawnVehicle('hovercar', LANDMARKS.observatory.x + 28, LANDMARKS.observatory.z + 22, Math.PI, 'parked', 0xf59e0b);
 
-    // 4. Smuggler's Island (Southeast Ocean): Hidden contraband sub + getaway hovercar!
+    // 4. Smuggler's Island (Southeast Ocean): Hidden contraband sub + getaway classic GT!
     const smugglerSub = this.spawnVehicle('sub', LANDMARKS.smugglersIsland.x - 42, LANDMARKS.smugglersIsland.z, -Math.PI / 2, 'parked', 0x22c55e);
     smugglerSub.y = -0.1;
-    this.spawnVehicle('hovercar', LANDMARKS.smugglersIsland.x + 10, LANDMARKS.smugglersIsland.z + 16, -Math.PI / 2, 'parked', 0xf59e0b);
+    this.spawnVehicle('suv', LANDMARKS.smugglersIsland.x + 10, LANDMARKS.smugglersIsland.z + 16, -Math.PI / 2, 'parked', 0x1e293b);
 
     // 36 Ambient smart traffic cars (including Yellow Taxis, Delivery Vans & calm patrolling Cruisers!)
     const trafficTypes: VehicleType[] = ['sedan', 'sedan', 'suv', 'sports', 'van', 'sedan'];
@@ -439,7 +439,7 @@ export class Game {
     ];
     for (const [px, pz] of beatPatrolSpots) {
       const safe = this.world.resolveCircleCollision(px, pz, 0.7);
-      this.spawnActor('police', safe.x, safe.z, 'pistol', 95, 'ambient_patrol', undefined, 'police');
+      this.spawnActor('police', safe.x, safe.z, 'pistol', 60, 'ambient_patrol', undefined, 'police');
     }
 
     // Ambient open-world pickups
@@ -731,12 +731,12 @@ export class Game {
       this.storeRobCooldowns.set(payload, this.elapsed + 45);
       const loot = 550 + Math.floor(Math.random() * 400);
       this.cash += loot;
-      this.addCrime(2);
+      this.addCrime(1, 'Ограбление магазина «Вера-Март» — патруль направлен на место.', false);
       this.interiors.triggerAlarm();
       this.audio.playMissionComplete();
       this.saveProgress();
       this.setMode('playing');
-      this.hud.showToast(`🚨 ОГРАБЛЕНИЕ МАГАЗИНА: +$${loot}! Сработала сигнализация VERA-ID ★★ — беги к выходу!`, '#ef4444');
+      this.hud.showToast(`🚨 ОГРАБЛЕНИЕ МАГАЗИНА: +$${loot}! Сработала сигнализация ★ — уходи с улицы!`, '#ef4444');
       return;
     }
 
@@ -765,7 +765,7 @@ export class Game {
         sports: 1400,
         van: 1800,
         sub: 2000,
-        hovercar: 2800,
+        hovercar: 1900,
         police: 2500,
         swat: 7200,
         boss: 5000,
@@ -1063,7 +1063,7 @@ export class Game {
     this.world.timePreset = 'dynamic';
     this.setMode('playing');
     this.hud.showToast(
-      'Свободная Санта-Вера! Исследуй 13 магазинов [E], пляж Сол-Бич, Маяк и летающий «Вера-Аэро X1»!',
+      'Свободная Санта-Вера! Исследуй 15 интерьеров [E], аэропорт SVX, гоночную трассу «Вера-Ринг» и классическое купе «Вера GT»!',
       '#05d9e8'
     );
   }
@@ -1663,16 +1663,24 @@ export class Game {
     this.audio.playCarDoor(false);
     this.exitPointerLock();
 
-    if (v.spec.canFly) {
-      this.hud.showToast('✈ «Вера-Аэро X1»: Пробел — Взлёт, X — Снижение, Shift — Форсаж!', '#05d9e8');
-    } else if (v.spec.isAquatic) {
+    if (v.spec.isAquatic) {
       this.hud.showToast('🌊 Субмарина «Нептун-7»: X — Погружение, Пробел — Всплытие!', '#facc15');
     } else if (v.role === 'police') {
-      this.addCrime(2, 'Угон патрульного перехватчика ДПС! Требуется подкрепление!', true);
-      this.hud.showToast('🚨 Угон перехватчика ДПС! Нажми [B] чтобы запустить режим Патруля', '#38bdf8');
+      this.addCrime(1, 'Угон патрульной машины! Свободный патруль выехал на перехват.', false);
+      this.hud.showToast('🚨 Угон патрульной машины! Нажми [B] чтобы запустить режим Патруля', '#38bdf8');
     } else if (v.role === 'traffic') {
       v.role = 'parked';
-      this.addCrime(1, 'Угон автомобиля в городе — патруль выдвинулся на задержание.', false);
+      // Only raise 1★ if a police unit is actually nearby to witness the carjacking!
+      const copWitness =
+        this.actors.some(
+          (a) => a.alive && a.role === 'police' && Math.hypot(a.x - v.x, a.z - v.z) < 62
+        ) ||
+        this.vehicles.some(
+          (pv) => !pv.destroyed && pv.role === 'police' && Math.hypot(pv.x - v.x, pv.z - v.z) < 68
+        );
+      if (copWitness) {
+        this.addCrime(1, 'Патрульный заметил угон машины — попробуй уйти за угол.', false);
+      }
     }
   }
 
@@ -1783,7 +1791,7 @@ export class Game {
           dropPos.x,
           dropPos.z,
           isCop ? 'pistol' : 'fists',
-          isCop ? 95 : 45,
+          isCop ? 60 : 45,
           undefined,
           'walk',
           isCop ? 'police' : undefined
@@ -1882,7 +1890,7 @@ export class Game {
       armor: 420,
       ammo: 350,
       sports_car: 900,
-      hovercar: 2200,
+      hovercar: 1500,
       pistol: WEAPONS.pistol.price,
       smg: WEAPONS.smg.price,
       rifle: WEAPONS.rifle.price,
@@ -1923,7 +1931,7 @@ export class Game {
       );
       this.hud.showToast(
         item === 'hovercar'
-          ? '✈ Летающий «Вера-Аэро X1» доставлен рядом! Пробел — Взлёт!'
+          ? '🏁 Классик-купе «Вера GT» доставлено рядом!'
           : 'Спорткар «Аврора GT Turbo» доставлен рядом!',
         '#05d9e8'
       );
@@ -1938,7 +1946,7 @@ export class Game {
     this.saveProgress();
   }
 
-  private applyCheat(code: 'HESOYAM' | 'AEZAKMI' | 'TURBO' | 'ARSENAL' | 'FLYCAR' | 'HURRICANE'): void {
+  private applyCheat(code: 'HESOYAM' | 'AEZAKMI' | 'TURBO' | 'ARSENAL' | 'CLASSIC' | 'HURRICANE'): void {
     this.audio.playPayNSpray();
     if (code === 'HESOYAM') {
       this.player.hp = this.player.maxHp;
@@ -1948,22 +1956,22 @@ export class Game {
       this.hud.showToast('ЧИТ HESOYAM: 100% HP/Броня/Способность + $5,000!', '#fbbf24');
     } else if (code === 'AEZAKMI') {
       this.setWantedLevel(0);
-      this.hud.showToast('ЧИТ AEZAKMI: VERA-ID очищен, розыск снят!', '#38bdf8');
-    } else if (code === 'TURBO' || code === 'FLYCAR') {
+      this.hud.showToast('ЧИТ AEZAKMI: Розыск полностью снят!', '#38bdf8');
+    } else if (code === 'TURBO' || code === 'CLASSIC') {
       const sx = this.player.x + Math.sin(this.camYaw) * 6.5;
       const sz = this.player.z + Math.cos(this.camYaw) * 6.5;
       const safe = this.world.resolveCircleCollision(sx, sz, 2.6);
       this.spawnVehicle(
-        code === 'FLYCAR' ? 'hovercar' : 'sports',
+        code === 'CLASSIC' ? 'hovercar' : 'sports',
         safe.x,
         safe.z,
         this.camYaw,
         'parked',
-        code === 'FLYCAR' ? 0x05d9e8 : 0xff2a6d
+        code === 'CLASSIC' ? 0x05d9e8 : 0xff2a6d
       );
       this.hud.showToast(
-        code === 'FLYCAR'
-          ? 'ЧИТ FLYCAR: Летающий гиперкар «Вера-Аэро X1» перед тобой! (Пробел — Взлёт)'
+        code === 'CLASSIC'
+          ? 'ЧИТ CLASSIC: Классическое купе «Вера GT» перед тобой!'
           : 'ЧИТ TURBO: Спорткар «Аврора GT» заспавнен!',
         '#05d9e8'
       );
@@ -1977,7 +1985,7 @@ export class Game {
       const next: WeatherType = this.world.weather === 'storm' ? 'clear' : 'storm';
       this.world.setWeather(next);
       this.hud.showToast(
-        next === 'storm' ? '⛈ УРАГАН «КАССАНДРА» АКТИВИРОВАН!' : '☀ Погода снова ясная!',
+        next === 'storm' ? '⛈ Тропический шторм включён!' : '☀ Погода снова ясная!',
         '#60a5fa'
       );
     }
@@ -2304,7 +2312,7 @@ export class Game {
   private setWantedLevel(stars: number, fromCrime = false): void {
     const prev = this.wantedLevel;
     this.wantedLevel = Math.max(0, Math.min(5, stars));
-    this.evadeDuration = 14 + this.wantedLevel * 4.5;
+    this.evadeDuration = 8 + this.wantedLevel * 2.5;
     this.wantedCooldown = this.wantedLevel > 0 ? this.evadeDuration : 0;
     this.evadeTimer = this.evadeDuration;
     this.wantedCooling = false;
@@ -2338,18 +2346,18 @@ export class Game {
       this.timeSincePoliceSawPlayer = 0;
       if (this.wantedLevel >= 2) this.policeLethalAuthorized = true;
 
-      // Escalation Russian Police Dispatch Callouts!
+      // Escalation Russian Police Dispatch Callouts (grounded & fair!)
       if (this.wantedLevel > prev) {
         if (this.wantedLevel === 1 && !fromCrime) {
-          this.pushPoliceDispatch('10-31', 'Патрулю: провести задержание нарушителя без огня.');
+          this.pushPoliceDispatch('10-31', 'Патрулю: провести задержание нарушителя без стрельбы.');
         } else if (this.wantedLevel === 2) {
-          this.pushPoliceDispatch('10-78', 'Уровень 2★ — подозреваемый вооружён, разрешён огонь на поражение!');
+          this.pushPoliceDispatch('10-78', 'Уровень 2★ — подключён второй экипаж, патрульным разрешён огонь.');
         } else if (this.wantedLevel === 3) {
-          this.pushPoliceDispatch('ОРЁЛ-1', 'Уровень 3★ — вертолёт с прожектором в воздухе! Выставляем блокпосты!');
+          this.pushPoliceDispatch('10-80', 'Уровень 3★ — усиленные патрули с ПП перекрывают соседние кварталы.');
         } else if (this.wantedLevel === 4) {
-          this.pushPoliceDispatch('СВАТ', 'Уровень 4★ — выезжает броневик «Кобальт» и штурмовая группа СВАТ!');
+          this.pushPoliceDispatch('СВАТ', 'Уровень 4★ — выставлен блокпост и вызван броневик спецназа.');
         } else if (this.wantedLevel === 5) {
-          this.pushPoliceDispatch('КОД КРАСНЫЙ', 'Уровень 5★ — полная блокировка Санта-Веры! Всем силам на перехват!');
+          this.pushPoliceDispatch('ОРЁЛ-1', 'Уровень 5★ — в воздух поднят вертолёт полиции! Уходи в переулки!');
         }
       }
     }
@@ -2894,7 +2902,7 @@ export class Game {
         v.updateTrafficAI(dt, this.world, this.particles, this.vehicles, this.player.x, this.player.z);
       } else if (v.role === 'police' && this.wantedLevel > 0) {
         v.sirenActive = true;
-        const speedCap = v.type === 'swat' ? 24 + this.wantedLevel * 1.4 : 26 + this.wantedLevel * 2.1;
+        const speedCap = v.type === 'swat' ? 16 + this.wantedLevel * 1.1 : 19 + this.wantedLevel * 1.35;
         const { wantsDisembark } = v.updateSmartPoliceAI(
           dt,
           insideRoom && this.lastKnownPos ? this.lastKnownPos.x : goalX,
@@ -2968,12 +2976,12 @@ export class Game {
 
   private deployPoliceCrewFromVehicle(v: Vehicle): void {
     const aliveFootPolice = this.actors.filter((a) => a.alive && a.role === 'police').length;
-    if (aliveFootPolice >= 10 || v.policeCrewCount <= 0) return;
+    if (aliveFootPolice >= 6 || v.policeCrewCount <= 0) return;
 
     const isSwatVan = v.type === 'swat';
-    const toDeploy = Math.min(v.policeCrewCount, isSwatVan ? 3 : 2, 10 - aliveFootPolice);
+    const toDeploy = Math.min(v.policeCrewCount, isSwatVan ? 2 : 1, 6 - aliveFootPolice);
     v.policeCrewCount -= toDeploy;
-    v.policeDisembarkCooldown = 14;
+    v.policeDisembarkCooldown = 20;
 
     const rightX = Math.cos(v.yaw);
     const rightZ = -Math.sin(v.yaw);
@@ -2984,7 +2992,7 @@ export class Game {
       const sz = v.z + rightZ * side * offset;
       const col = this.world.resolveCircleCollision(sx, sz, 0.65);
       const weapon: WeaponId = isSwatVan
-        ? 'rifle'
+        ? 'smg'
         : this.wantedLevel >= 3
         ? 'smg'
         : 'pistol';
@@ -2993,7 +3001,7 @@ export class Game {
         col.x,
         col.z,
         weapon,
-        isSwatVan ? 165 : 95,
+        isSwatVan ? 100 : 60,
         undefined,
         undefined,
         isSwatVan ? 'swat' : 'police'
@@ -3002,7 +3010,7 @@ export class Game {
     }
 
     if (isSwatVan) {
-      this.pushPoliceDispatch('СВАТ', 'Штурмовая группа СВАТ десантировалась! Заходим с флангов!');
+      this.pushPoliceDispatch('СВАТ', 'Отряд спецназа вышел из броневика.');
     }
   }
 
@@ -3028,24 +3036,33 @@ export class Game {
           const from = new THREE.Vector3(shooter.x, 1.35, shooter.z);
           const accuracy =
             shooter.role === 'boss'
-              ? 0.58
+              ? 0.45
               : shooter.isSwat
-              ? 0.5
+              ? 0.3
               : shooter.role === 'syndicate'
-              ? 0.42
-              : 0.37;
-          const hits = Math.random() < accuracy * (this.player.vehicle ? 0.62 : 1.0);
-          const missOffset = hits ? 0 : (Math.random() - 0.5) * 2.8;
+              ? 0.32
+              : 0.22;
+          const hits = Math.random() < accuracy * (this.player.vehicle ? 0.55 : 1.0);
+          const missOffset = hits ? 0 : (Math.random() - 0.5) * 3.2;
           const to = new THREE.Vector3(this.player.x + missOffset, this.player.y + 1.15, this.player.z + missOffset);
 
           this.particles.spawnBulletTracer(from, to, shooter.role === 'boss' ? 0xff4466 : shooter.isSwat ? 0x38bdf8 : 0xffaa44);
           this.audio.playWeaponSound(shooter.weapon, Math.max(0.15, 1 - dist / 65));
 
           if (hits) {
-            const baseDmg = shooter.role === 'boss' ? 11 : shooter.isSwat ? 10 : shooter.weapon === 'rifle' ? 9 : 6;
+            const baseDmg =
+              shooter.role === 'boss'
+                ? 9
+                : shooter.isSwat
+                ? 6
+                : shooter.role === 'police'
+                ? 4
+                : shooter.weapon === 'rifle'
+                ? 7
+                : 5;
             if (this.player.vehicle) {
-              this.player.vehicle.applyDamage(baseDmg * 1.1);
-              this.damagePlayer(baseDmg * 0.3);
+              this.player.vehicle.applyDamage(baseDmg * 0.85);
+              this.damagePlayer(baseDmg * 0.2);
             } else {
               this.damagePlayer(baseDmg);
             }
@@ -3138,30 +3155,30 @@ export class Game {
       }
     }
 
-    // 1b. Nearby calm patrolling traffic police cruisers immediately flip sirens ON and join the chase!
+    // 1b. Nearby calm patrolling traffic police cruisers only join if reasonably close (42m)
     for (const v of this.vehicles) {
       if (v.type === 'police' && v.role === 'traffic' && !v.destroyed && v !== this.player.vehicle) {
-        if (Math.hypot(v.x - this.player.x, v.z - this.player.z) < 75) {
+        if (Math.hypot(v.x - this.player.x, v.z - this.player.z) < 42) {
           v.role = 'police';
           v.sirenActive = true;
-          v.policeCrewCount = 2;
+          v.policeCrewCount = 1;
         }
       }
     }
 
-    // 2. Spawn scaled tactical police forces (1★ Patrol -> 2★ Armed -> 3★ Chopper & Roadblocks -> 4★–5★ SWAT Vans)
+    // 2. Spawn FAIR, escapable police forces (1★=1 cruiser, 2-3★=2, 4-5★=3 + max 1 SWAT van)
     const activePoliceCars = this.vehicles.filter((v) => v.role === 'police' && !v.destroyed && !v.isRoadblockCar);
     const activeSwatVans = activePoliceCars.filter((v) => v.type === 'swat');
-    const desiredCruisers = Math.min(4, this.wantedLevel === 5 ? 5 : this.wantedLevel);
-    const desiredSwatVans = this.wantedLevel >= 5 ? 2 : this.wantedLevel >= 4 ? 1 : 0;
+    const desiredCruisers = this.wantedLevel <= 1 ? 1 : this.wantedLevel <= 3 ? 2 : 3;
+    const desiredSwatVans = this.wantedLevel >= 4 ? 1 : 0;
 
     this.policeSpawnTimer -= dt;
     if (!insideRoom && activePoliceCars.length < desiredCruisers && this.policeSpawnTimer <= 0) {
-      this.policeSpawnTimer = Math.max(3.2, 6.2 - this.wantedLevel * 0.55);
+      this.policeSpawnTimer = Math.max(7.2, 10.5 - this.wantedLevel * 0.6);
       const anchorX = this.wantedPhase === 'searching' && this.lastKnownPos ? this.lastKnownPos.x : this.player.x;
       const anchorZ = this.wantedPhase === 'searching' && this.lastKnownPos ? this.lastKnownPos.z : this.player.z;
       const angle = Math.random() * Math.PI * 2;
-      const spawnDist = 82 + Math.random() * 28;
+      const spawnDist = 86 + Math.random() * 28;
       const sx = THREE.MathUtils.clamp(anchorX + Math.cos(angle) * spawnDist, -242, 242);
       const sz = THREE.MathUtils.clamp(anchorZ + Math.sin(angle) * spawnDist, -242, 242);
       const nearestRoadX = ROAD_COORDS.reduce((a, b) => (Math.abs(b - sx) < Math.abs(a - sx) ? b : a));
@@ -3177,21 +3194,21 @@ export class Game {
       pCar.sirenActive = true;
     }
 
-    // Deploy 3★+ Police Roadblocks ahead of player's escape avenue!
+    // Deploy 4★+ Police Roadblocks ahead of player's escape avenue (max 1!)
     this.roadblockSpawnTimer -= dt;
-    const maxRoadblocks = this.wantedLevel >= 4 ? 2 : this.wantedLevel >= 3 ? 1 : 0;
+    const maxRoadblocks = this.wantedLevel >= 4 ? 1 : 0;
     if (
       !insideRoom &&
       this.wantedPhase === 'pursuit' &&
       this.roadblocks.length < maxRoadblocks &&
       this.roadblockSpawnTimer <= 0
     ) {
-      this.roadblockSpawnTimer = 15;
+      this.roadblockSpawnTimer = 26;
       this.spawnPoliceRoadblock();
     }
 
-    // Deploy & update 3★+ Pursuit Helicopter «Орёл-1» with volumetric 3D spotlight!
-    if (this.wantedLevel >= 3 && !this.pursuitChopper) {
+    // Deploy & update Pursuit Helicopter ONLY at maximum 5★!
+    if (this.wantedLevel >= 5 && !this.pursuitChopper) {
       const rig = createPursuitHelicopterMesh();
       const hx = this.player.x + 80;
       const hz = this.player.z - 80;
@@ -3206,14 +3223,14 @@ export class Game {
         spotX: this.player.x,
         spotZ: this.player.z,
         orbitAngle: 0,
-        fireCooldown: 1.5,
+        fireCooldown: 2.2,
       };
-    } else if (this.wantedLevel < 3 && this.pursuitChopper) {
+    } else if (this.wantedLevel < 5 && this.pursuitChopper) {
       this.scene.remove(this.pursuitChopper.rig.root);
       this.pursuitChopper = null;
     }
 
-    // 3. Real Raycast Line-of-Sight + Vision Cones across all Cruisers, Foot Cops, SWAT & Helicopter
+    // 3. Fair Line-of-Sight + Shorter Vision Cones so slipping into alleys works reliably!
     const cones: PoliceVisionCone[] = [];
     let spottedNow = false;
     const px = this.player.x;
@@ -3221,11 +3238,11 @@ export class Game {
     const pz = this.player.z;
 
     if (!insideRoom && py < 32) {
-      // Cruisers & SWAT vans vision cones
+      // Cruisers & SWAT vans vision cones (36m range)
       for (const v of this.vehicles) {
         if (v.role !== 'police' || v.destroyed || v === this.player.vehicle) continue;
-        const range = 58;
-        const halfAngle = 0.96; // ~55 deg half-cone
+        const range = 36;
+        const halfAngle = 0.84; // ~48 deg half-cone
         const dx = px - v.x;
         const dz = pz - v.z;
         const dist = Math.hypot(dx, dz);
@@ -3234,7 +3251,7 @@ export class Game {
           const fwdX = Math.sin(v.yaw);
           const fwdZ = Math.cos(v.yaw);
           const dot = (dx * fwdX + dz * fwdZ) / Math.max(0.01, dist);
-          const inCone = dist < 18 || dot > Math.cos(halfAngle);
+          const inCone = dist < 11 || dot > Math.cos(halfAngle);
           if (inCone && this.world.hasLineOfSight(v.x, 1.5, v.z, px, py + 1.25, pz)) {
             sees = true;
             spottedNow = true;
@@ -3250,11 +3267,11 @@ export class Game {
         });
       }
 
-      // Foot officers & SWAT operatives vision cones
+      // Foot officers & SWAT operatives vision cones (26m / 30m)
       for (const a of this.actors) {
         if (!a.alive || a.role !== 'police') continue;
-        const range = a.isSwat ? 48 : 42;
-        const halfAngle = 1.05; // ~60 deg half-cone
+        const range = a.isSwat ? 30 : 26;
+        const halfAngle = 0.88; // ~50 deg half-cone
         const dx = px - a.x;
         const dz = pz - a.z;
         const dist = Math.hypot(dx, dz);
@@ -3263,7 +3280,7 @@ export class Game {
           const fwdX = Math.sin(a.yaw);
           const fwdZ = Math.cos(a.yaw);
           const dot = (dx * fwdX + dz * fwdZ) / Math.max(0.01, dist);
-          const inCone = dist < 13 || dot > Math.cos(halfAngle);
+          const inCone = dist < 9 || dot > Math.cos(halfAngle);
           if (inCone && this.world.hasLineOfSight(a.x, 1.5, a.z, px, py + 1.2, pz)) {
             sees = true;
             spottedNow = true;
@@ -3311,50 +3328,50 @@ export class Game {
       this.hiddenBonusActive = false;
     } else {
       this.timeSincePoliceSawPlayer += dt;
-      if (this.wantedPhase === 'pursuit' && this.timeSincePoliceSawPlayer >= 2.5) {
+      if (this.wantedPhase === 'pursuit' && this.timeSincePoliceSawPlayer >= 1.8) {
         this.wantedPhase = 'searching';
         this.wantedCooling = true;
         this.evadeTimer = this.evadeDuration;
-        this.pushPoliceDispatch('10-80', 'Визуальный контакт потерян — переход в режим ПОИСКА в секторе!');
+        this.pushPoliceDispatch('10-80', 'Контакт потерян — патрули перешли в режим поиска!');
       }
       if (this.wantedPhase === 'searching') {
         this.wantedCooling = true;
         const playerSpeed = this.player.vehicle ? Math.abs(this.player.vehicle.speed) : 0;
-        // Hiding bonus (2x faster cooldown!) when stopped/hidden in an alley or laying low indoors
-        this.hiddenBonusActive = insideRoom || playerSpeed < 3.5;
-        const evadeMult = this.hiddenBonusActive ? 1.95 : 1.0;
+        // Hiding bonus (2.2x faster cooldown!) when stopped/hidden in an alley or laying low indoors
+        this.hiddenBonusActive = insideRoom || playerSpeed < 4.0;
+        const evadeMult = this.hiddenBonusActive ? 2.2 : 1.15;
         this.evadeTimer -= dt * evadeMult;
         this.wantedCooldown = Math.max(0, this.evadeTimer);
 
         if (this.evadeTimer <= 0) {
           this.setWantedLevel(0);
-          this.pushPoliceDispatch('КОД 4', 'Подозреваемый скрылся. Преследование прекращено, возвращаемся к патрулю.');
+          this.pushPoliceDispatch('КОД 4', 'Подозреваемый скрылся. Преследование прекращено.');
           this.hud.showToast('🕶️ ВЫ УШЛИ ОТ ПОГОНИ! Розыск полностью снят!', '#22c55e');
           return;
         }
       }
     }
 
-    // 5. 1★ Realistic Non-Lethal Arrest Mechanic (BUSTED if officer pins you down!)
+    // 5. 1★ Fair Non-Lethal Arrest Mechanic (easy to escape, takes 4.2s standing right next to a cop!)
     if (this.wantedLevel === 1 && !this.policeLethalAuthorized && !insideRoom) {
       const playerSpeed = this.player.vehicle ? Math.abs(this.player.vehicle.speed) : 0;
-      const canBeGrabbed = !this.player.vehicle || playerSpeed < 3.6;
+      const canBeGrabbed = !this.player.vehicle || playerSpeed < 2.5;
       let officerGrabbing = false;
       if (canBeGrabbed) {
         for (const a of this.actors) {
-          if (a.alive && a.role === 'police' && Math.hypot(a.x - px, a.z - pz) < 3.7) {
+          if (a.alive && a.role === 'police' && Math.hypot(a.x - px, a.z - pz) < 2.6) {
             officerGrabbing = true;
             break;
           }
         }
       }
       if (officerGrabbing) {
-        this.arrestTimer += dt / 2.2;
+        this.arrestTimer += dt / 4.2;
         if (this.arrestTimer >= 1.0) {
           this.triggerBusted();
         }
       } else {
-        this.arrestTimer = Math.max(0, this.arrestTimer - dt * 0.75);
+        this.arrestTimer = Math.max(0, this.arrestTimer - dt * 1.1);
       }
     } else {
       this.arrestTimer = Math.max(0, this.arrestTimer - dt * 1.5);
@@ -3407,8 +3424,8 @@ export class Game {
         'police',
         bx + ox * 1.45,
         bz + oz * 1.45,
-        isSwat ? 'rifle' : 'smg',
-        isSwat ? 165 : 100,
+        isSwat ? 'smg' : 'pistol',
+        isSwat ? 95 : 60,
         undefined,
         undefined,
         isSwat ? 'swat' : 'police'
@@ -3485,22 +3502,22 @@ export class Game {
       }
     }
 
-    // At 4★–5★, Helicopter sniper opens fire when locked onto player in pursuit!
+    // At 5★ only, Helicopter fires occasional warning/suppressive bursts (fair cooldown & damage)
     ch.fireCooldown = Math.max(0, ch.fireCooldown - dt);
-    if (spotted && this.wantedLevel >= 4 && this.wantedPhase === 'pursuit' && ch.fireCooldown <= 0 && this.player.alive) {
-      ch.fireCooldown = this.wantedLevel === 5 ? 0.65 : 1.05;
+    if (spotted && this.wantedLevel >= 5 && this.wantedPhase === 'pursuit' && ch.fireCooldown <= 0 && this.player.alive) {
+      ch.fireCooldown = 1.5;
       const from = new THREE.Vector3(ch.x, ch.y - 1.4, ch.z);
-      const hits = Math.random() < (this.player.vehicle ? 0.3 : 0.42);
-      const miss = hits ? 0 : (Math.random() - 0.5) * 4.5;
+      const hits = Math.random() < (this.player.vehicle ? 0.2 : 0.28);
+      const miss = hits ? 0 : (Math.random() - 0.5) * 5.2;
       const to = new THREE.Vector3(this.player.x + miss, this.player.y + 1.1, this.player.z + miss);
       this.particles.spawnBulletTracer(from, to, 0x38bdf8);
-      this.audio.playWeaponSound('rifle', 0.35);
+      this.audio.playWeaponSound('rifle', 0.3);
       if (hits) {
         if (this.player.vehicle) {
-          this.player.vehicle.applyDamage(12);
-          this.damagePlayer(3.5);
+          this.player.vehicle.applyDamage(7);
+          this.damagePlayer(2);
         } else {
-          this.damagePlayer(7);
+          this.damagePlayer(4);
         }
       }
     }
@@ -3690,9 +3707,7 @@ export class Game {
     const radio = this.audio.getRadioStation();
 
     let vehicleExtraHint = '';
-    if (pv?.spec.canFly) {
-      vehicleExtraHint = `✈ Высота: ${Math.round(pv.y)}м • Пробел ↑ / X ↓`;
-    } else if (pv?.spec.isAquatic) {
+    if (pv?.spec.isAquatic) {
       vehicleExtraHint = `🌊 Глубина: ${pv.y < -0.2 ? `${Math.abs(pv.y).toFixed(1)}м` : 'Поверхность'} • X ↓ / Пробел ↑`;
     } else if (pv?.type === 'police') {
       vehicleExtraHint = this.vigilanteActive ? '🚓 ПАТРУЛЬ АКТИВЕН [B — стоп]' : '🚓 Нажми [B] для режима Патруля';
