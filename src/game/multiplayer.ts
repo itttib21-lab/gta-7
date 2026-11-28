@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OUTFIT_STYLES } from './constants';
+import { MqttWsClient } from './mqtt-ws';
 import { CharacterRig, createCharacterMesh, createVehicleMesh, VehicleRig } from './models';
 import {
   MpChatMessage,
@@ -109,11 +110,15 @@ export class MultiplayerManager {
 
   private ws: WebSocket | null = null;
   private bc: BroadcastChannel | null = null;
+  private mqtt: MqttWsClient | null = null;
+  private cloudTopic = '';
+  private selfJoinedAt = 0;
+  private peerJoinedAt = new Map<string, number>();
   private remotes = new Map<string, RemotePlayerEntity>();
 
   private connected = false;
   private connecting = false;
-  private mode: MpTransportMode = 'auto_ws';
+  private mode: MpTransportMode = 'quick_cloud';
   private roomCode = 'SANTA-VERA';
   private playerName = `Агент-${Math.floor(100 + Math.random() * 899)}`;
   private customUrl = '';
@@ -144,6 +149,14 @@ export class MultiplayerManager {
       if (savedName && savedName.trim()) this.playerName = savedName.trim().slice(0, 18);
     } catch {
       // ignore
+    }
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('beforeunload', () => {
+        if (this.connected) {
+          this.disconnect(true);
+        }
+      });
     }
   }
 
@@ -233,6 +246,11 @@ export class MultiplayerManager {
       localStorage.setItem('vera_noir_mp_name', this.playerName);
     } catch {
       // ignore
+    }
+
+    if (this.mode === 'quick_cloud') {
+      this.connectQuickCloud(initialState);
+      return;
     }
 
     // Automatic fallback to Local Multi-Tab mode when opened offline via file://
@@ -325,6 +343,108 @@ export class MultiplayerManager {
     }
   }
 
+  private connectQuickCloud(initialState: LocalPlayerNetSnapshot): void {
+    const palette = ['#05d9e8', '#ff2a6d', '#4ade80', '#fbbf24', '#c084fc', '#38bdf8', '#fb923c', '#f472b6'];
+    this.selfId = `cld_${Math.random().toString(36).slice(2, 9)}`;
+    this.selfColor = palette[Math.floor(Math.random() * palette.length)];
+    this.selfJoinedAt = Date.now();
+    this.peerJoinedAt.clear();
+    this.cloudTopic = `vera-noir-gta7/v1/r/${this.roomCode}`;
+    this.connecting = true;
+    this.connected = false;
+    this.isHost = true;
+    this.pingMs = 0;
+    this.statusText = `Подключение к облаку • ${this.roomCode}...`;
+    this.cb.onStateChange();
+
+    const client = new MqttWsClient({
+      clientId: `vn_${this.selfId}`,
+      onStatus: (st) => {
+        if (this.mqtt !== client) return;
+        this.statusText = st;
+        this.cb.onStateChange();
+      },
+      onConnect: () => {
+        if (this.mqtt !== client) return;
+        this.connected = true;
+        this.connecting = false;
+        this.statusText = `⚡ Облако • Комната ${this.roomCode}`;
+        client.subscribe(this.cloudTopic);
+
+        // Announce presence & measure real RTT ping
+        this.sendRaw({
+          type: 'tab_hello',
+          name: this.playerName,
+          color: this.selfColor,
+          joinedAt: this.selfJoinedAt,
+          state: this.lastLocalState || initialState,
+        });
+        this.sendRaw({ type: 'cloud_ping', ts: performance.now() });
+
+        this.pushSystemChat(
+          `⚡ Вы в облачной комнате «${this.roomCode}»! Скажите другу код ${this.roomCode} — сервер не нужен!`
+        );
+        this.cb.onToast(`⚡ Быстрый онлайн: комната «${this.roomCode}» активна!`, '#05d9e8');
+        this.cb.onStateChange();
+      },
+      onMessage: (_topic, payload) => {
+        if (this.mqtt !== client) return;
+        let msg: Record<string, unknown>;
+        try {
+          msg = JSON.parse(payload);
+        } catch {
+          return;
+        }
+        if (!msg) return;
+        if (msg.type === 'cloud_ping' && msg.senderId === this.selfId) {
+          this.pingMs = Math.max(1, Math.round(performance.now() - Number(msg.ts || 0)));
+          this.cb.onStateChange();
+          return;
+        }
+        if (msg.senderId === this.selfId) return;
+        this.handleLocalTabMessage(msg);
+      },
+      onDisconnect: (reason) => {
+        if (this.mqtt !== client) return;
+        const wasConnected = this.connected;
+        this.mqtt = null;
+        this.connected = false;
+        this.connecting = false;
+        this.isHost = false;
+        this.clearAllRemotes();
+        this.statusText = reason;
+        this.cb.onToast(
+          wasConnected ? `⚠️ ${reason}` : `❌ ${reason}`,
+          '#f59e0b'
+        );
+        this.cb.onStateChange();
+      },
+    });
+
+    this.mqtt = client;
+    client.connect();
+  }
+
+  private recomputePeerHost(): void {
+    let hostId = this.selfId;
+    let earliest = this.selfJoinedAt || Number.MAX_SAFE_INTEGER;
+    for (const [id, ts] of this.peerJoinedAt.entries()) {
+      if (!this.remotes.has(id)) continue;
+      if (ts < earliest || (ts === earliest && id < hostId)) {
+        earliest = ts;
+        hostId = id;
+      }
+    }
+    this.isHost = hostId === this.selfId;
+    for (const r of this.remotes.values()) {
+      const nextHost = r.id === hostId;
+      if (r.isHost !== nextHost) {
+        r.isHost = nextHost;
+        this.redrawNametag(r);
+      }
+    }
+  }
+
   private connectBroadcastChannel(initialState: LocalPlayerNetSnapshot): void {
     if (typeof BroadcastChannel === 'undefined') {
       this.statusText = 'BroadcastChannel не поддерживается браузером';
@@ -373,6 +493,21 @@ export class MultiplayerManager {
         // ignore
       }
     }
+    if (this.mqtt) {
+      const m = this.mqtt;
+      this.mqtt = null;
+      try {
+        if (m.isConnected() && this.cloudTopic) {
+          m.publish(
+            this.cloudTopic,
+            JSON.stringify({ type: 'tab_bye', senderId: this.selfId, name: this.playerName })
+          );
+        }
+        m.disconnect();
+      } catch {
+        // ignore
+      }
+    }
     if (this.bc) {
       try {
         this.bc.postMessage({ type: 'tab_bye', senderId: this.selfId, name: this.playerName });
@@ -382,6 +517,7 @@ export class MultiplayerManager {
       }
       this.bc = null;
     }
+    this.peerJoinedAt.clear();
     const was = this.connected;
     this.connected = false;
     this.connecting = false;
@@ -394,9 +530,23 @@ export class MultiplayerManager {
     this.cb.onStateChange();
   }
 
+  private isPeerBusMode(): boolean {
+    return this.bc !== null || this.mqtt !== null;
+  }
+
   private sendRaw(payload: Record<string, unknown>): void {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(payload));
+    } else if (this.mqtt && this.connected && this.cloudTopic) {
+      this.mqtt.publish(
+        this.cloudTopic,
+        JSON.stringify({
+          ...payload,
+          senderId: this.selfId,
+          senderName: this.playerName,
+          senderColor: this.selfColor,
+        })
+      );
     } else if (this.bc && this.connected) {
       this.bc.postMessage({ ...payload, senderId: this.selfId, senderName: this.playerName, senderColor: this.selfColor });
     }
@@ -405,7 +555,7 @@ export class MultiplayerManager {
   public sendChat(text: string): void {
     const clean = text.trim().slice(0, 160);
     if (!clean || !this.connected) return;
-    if (this.bc) {
+    if (this.isPeerBusMode()) {
       this.sendRaw({ type: 'chat', text: clean });
       this.cb.onChat({
         id: `c_${this.chatSeq++}`,
@@ -447,7 +597,7 @@ export class MultiplayerManager {
   public sendKilled(killerId: string, killerName: string): void {
     if (!this.connected) return;
     this.sendRaw({ type: 'killed', killerId, killerName });
-    if (this.bc) {
+    if (this.isPeerBusMode()) {
       this.pushSystemChat(`💥 ${killerName} устранил ${this.playerName}!`);
     }
   }
@@ -456,7 +606,7 @@ export class MultiplayerManager {
     this.pvpEnabled = enabled;
     if (this.connected) {
       this.sendRaw({ type: 'set_pvp', enabled });
-      if (this.bc) {
+      if (this.isPeerBusMode()) {
         this.pushSystemChat(enabled ? '⚔️ PvP-режим ВКЛЮЧЁН' : '🕊 Мирный режим ВКЛЮЧЁН (PvP выкл)');
       }
     }
@@ -466,7 +616,7 @@ export class MultiplayerManager {
   public startRoomRace(routeName: string, checkpoints: { x: number; z: number }[]): void {
     if (!this.connected) return;
     this.sendRaw({ type: 'race_start', routeName, checkpoints });
-    if (this.bc) {
+    if (this.isPeerBusMode()) {
       this.pushSystemChat(`🏁 ${this.playerName} запустил совместную гонку «${routeName}»!`);
       this.cb.onRaceChallenge(this.playerName, routeName, checkpoints);
     }
@@ -475,7 +625,7 @@ export class MultiplayerManager {
   public sendRaceFinish(timeSec: number): void {
     if (!this.connected) return;
     this.sendRaw({ type: 'race_finish', timeSec: Number(timeSec.toFixed(1)) });
-    if (this.bc) {
+    if (this.isPeerBusMode()) {
       this.pushSystemChat(`🏆 ${this.playerName} финишировал в гонке за ${timeSec.toFixed(1)} сек!`);
     }
   }
@@ -521,19 +671,24 @@ export class MultiplayerManager {
     this.lastLocalState = localState;
 
     if (this.connected) {
-      // 20 Hz state snapshots
+      // 20 Hz state snapshots on local/WS server, 14 Hz on public cloud relay (ultra-light bandwidth + silky 60 FPS interp!)
+      const sendInterval = this.mqtt ? 0.072 : 0.05;
       this.sendAccum += dt;
-      if (this.sendAccum >= 0.05) {
+      if (this.sendAccum >= sendInterval) {
         this.sendAccum = 0;
         this.sendRaw({ type: 'state', state: localState });
       }
 
-      // Ping measurement every 4s over WebSocket
-      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      // Ping measurement every 4s over WebSocket or Cloud MQTT echo
+      if ((this.ws && this.ws.readyState === WebSocket.OPEN) || this.mqtt) {
         this.pingAccum += dt;
         if (this.pingAccum >= 4.0) {
           this.pingAccum = 0;
-          this.sendRaw({ type: 'ping', ts: performance.now() });
+          if (this.mqtt) {
+            this.sendRaw({ type: 'cloud_ping', ts: performance.now() });
+          } else {
+            this.sendRaw({ type: 'ping', ts: performance.now() });
+          }
         }
       }
 
@@ -546,17 +701,23 @@ export class MultiplayerManager {
         }
       }
 
-      // Local-tab presence pruning (drop tabs closed without unload event)
-      if (this.bc) {
+      // Peer presence pruning (drop tabs/cloud peers closed without unload event)
+      if (this.isPeerBusMode()) {
         this.localTabHeartbeatAccum += dt;
         if (this.localTabHeartbeatAccum >= 3.0) {
           this.localTabHeartbeatAccum = 0;
           const now = Date.now();
+          let removedAny = false;
           for (const [id, r] of this.remotes.entries()) {
-            if (now - r.lastSeenAt > 7500) {
+            if (now - r.lastSeenAt > 9500) {
               this.removeRemoteEntity(id);
-              this.cb.onStateChange();
+              this.peerJoinedAt.delete(id);
+              removedAny = true;
             }
+          }
+          if (removedAny) {
+            this.recomputePeerHost();
+            this.cb.onStateChange();
           }
         }
       }
@@ -764,6 +925,8 @@ export class MultiplayerManager {
     const senderColor = String(msg.senderColor || msg.color || '#ff2a6d');
 
     if (t === 'tab_hello') {
+      const joinedAt = Number(msg.joinedAt) || Date.now();
+      this.peerJoinedAt.set(senderId, joinedAt);
       this.upsertRemoteFromPacket({
         id: senderId,
         name: senderName,
@@ -772,21 +935,24 @@ export class MultiplayerManager {
         isHost: false,
         state: msg.state,
       });
-      // Reply with our own presence so both tabs immediately see each other
-      this.bc?.postMessage({
+      this.recomputePeerHost();
+      // Reply with our own presence so both players immediately see each other
+      this.sendRaw({
         type: 'tab_ack',
-        senderId: this.selfId,
         name: this.playerName,
         color: this.selfColor,
+        joinedAt: this.selfJoinedAt,
         state: this.lastLocalState,
       });
-      this.pushSystemChat(`🟢 ${senderName} подключился из соседней вкладки!`);
+      this.pushSystemChat(`🟢 ${senderName} зашёл в комнату!`);
       this.cb.onToast(`🟢 ${senderName} в вашей комнате!`, '#4ade80');
       this.cb.onStateChange();
       return;
     }
     if (t === 'tab_ack') {
       const existed = this.remotes.has(senderId);
+      const joinedAt = Number(msg.joinedAt) || Date.now();
+      this.peerJoinedAt.set(senderId, joinedAt);
       this.upsertRemoteFromPacket({
         id: senderId,
         name: senderName,
@@ -795,6 +961,7 @@ export class MultiplayerManager {
         isHost: false,
         state: msg.state,
       });
+      this.recomputePeerHost();
       if (!existed) {
         this.pushSystemChat(`🟢 ${senderName} уже в комнате!`);
         this.cb.onStateChange();
@@ -803,12 +970,15 @@ export class MultiplayerManager {
     }
     if (t === 'tab_bye') {
       this.removeRemoteEntity(senderId);
-      this.pushSystemChat(`🔴 ${senderName} закрыл вкладку.`);
+      this.peerJoinedAt.delete(senderId);
+      this.recomputePeerHost();
+      this.pushSystemChat(`🔴 ${senderName} вышел из комнаты.`);
       this.cb.onStateChange();
       return;
     }
     if (t === 'state' && msg.state) {
       if (!this.remotes.has(senderId)) {
+        this.peerJoinedAt.set(senderId, Date.now());
         this.upsertRemoteFromPacket({
           id: senderId,
           name: senderName,
@@ -817,6 +987,7 @@ export class MultiplayerManager {
           isHost: false,
           state: msg.state,
         });
+        this.recomputePeerHost();
         this.cb.onStateChange();
       } else {
         this.applyRemoteState(senderId, msg.state as LocalPlayerNetSnapshot);

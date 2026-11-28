@@ -297,7 +297,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   showControlsHint: true,
 };
 
-export type MpTransportMode = 'auto_ws' | 'local_tabs' | 'custom_ws';
+export type MpTransportMode = 'quick_cloud' | 'auto_ws' | 'local_tabs' | 'custom_ws';
 
 export interface MpRemotePlayerInfo {
   id: string;

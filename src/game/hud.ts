@@ -232,7 +232,7 @@ export class HudManager {
   private settingsOpen = false;
   private mpOpen = false;
   private chatInputOpen = false;
-  private mpDraftMode: MpTransportMode = 'auto_ws';
+  private mpDraftMode: MpTransportMode = 'quick_cloud';
   private mpDraftRoom = 'SANTA-VERA';
   private mpDraftName = '';
   private mpDraftCustomUrl = '';
@@ -2311,10 +2311,17 @@ export class HudManager {
     if (!snap) return;
 
     const modeOptions: { id: MpTransportMode; label: string; desc: string }[] = [
-      { id: 'auto_ws', label: '🌐 Онлайн-сервер', desc: 'Общий сервер комнат (по ссылке игры)' },
-      { id: 'local_tabs', label: '🖥 Вкладки браузера', desc: 'Мгновенно без сервера — открой 2-ю вкладку!' },
-      { id: 'custom_ws', label: '🔌 Свой сервер', desc: 'Подключение по адресу ws:// или wss://' },
+      {
+        id: 'quick_cloud',
+        label: '⚡ Быстрый онлайн',
+        desc: 'Самый лёгкий способ! Без сервера и настроек — работает на разных ПК и даже из файла VERA_NOIR_PLAY.html!',
+      },
+      { id: 'auto_ws', label: '🌐 Сервер сайта', desc: 'Встроенный WebSocket сервер (для LAN / локального npm run dev)' },
+      { id: 'local_tabs', label: '🖥 Вкладки ПК', desc: 'Без интернета — открой игру во 2-й вкладке этого же браузера' },
+      { id: 'custom_ws', label: '🔌 Свой сервер', desc: 'Подключение по своему адресу ws:// или wss://' },
     ];
+
+    const canInviteByLink = typeof window !== 'undefined' && /^https?:/i.test(window.location.protocol);
 
     const connectedHtml = snap.connected
       ? `
@@ -2324,6 +2331,11 @@ export class HudManager {
             <div class="mp-status-sub">Игроков: <b>${snap.players.length + 1} / 16</b> • Пинг: <b>${snap.pingMs} мс</b> • Режим: <b>${snap.pvpEnabled ? '⚔️ PvP' : '🕊 Мирный'}</b></div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
+            ${
+              canInviteByLink
+                ? `<button id="btn-mp-copy-link" class="btn-mini btn-accent" type="button">🔗 Ссылка для друга</button>`
+                : ''
+            }
             <button id="btn-mp-copy-room" class="btn-mini btn-muted" type="button">📋 Копировать код</button>
             <button id="btn-mp-disconnect" class="btn-mini btn-danger" type="button">Отключиться</button>
           </div>
@@ -2453,6 +2465,15 @@ export class HudManager {
       this.mpBodyEl.querySelector('#btn-mp-room-race')?.addEventListener('click', () => {
         this.cb.onMpStartRoomRace();
         this.cb.onCloseMultiplayer();
+      });
+      this.mpBodyEl.querySelector('#btn-mp-copy-link')?.addEventListener('click', () => {
+        const url = new URL(window.location.href);
+        url.searchParams.set('room', snap.roomCode);
+        if (snap.mode === 'auto_ws' || snap.mode === 'quick_cloud') {
+          url.searchParams.set('mp', snap.mode);
+        }
+        navigator.clipboard?.writeText(url.toString()).catch(() => {});
+        this.showToast(`🔗 Ссылка-приглашение в комнату «${snap.roomCode}» скопирована! Отправь её другу!`, '#4ade80');
       });
       this.mpBodyEl.querySelector('#btn-mp-copy-room')?.addEventListener('click', () => {
         navigator.clipboard?.writeText(snap.roomCode).catch(() => {});

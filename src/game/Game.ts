@@ -418,6 +418,27 @@ export class Game {
     this.bindInputs();
     this.setMode('menu');
 
+    // Auto-join multiplayer room if opened via an invite link (?room=CODE)
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const inviteRoom = params.get('room');
+      if (inviteRoom && inviteRoom.trim()) {
+        const mpParam = params.get('mp');
+        const inviteMode: MpTransportMode =
+          mpParam === 'auto_ws' || mpParam === 'local_tabs' || mpParam === 'quick_cloud'
+            ? mpParam
+            : 'quick_cloud';
+        const savedName = this.mp.getHudSnapshot().playerName;
+        this.connectMultiplayer({
+          mode: inviteMode,
+          roomCode: inviteRoom.trim().toUpperCase(),
+          playerName: savedName,
+        });
+      }
+    } catch {
+      // ignore invalid URL search params
+    }
+
     requestAnimationFrame((t) => this.loop(t));
   }
 
