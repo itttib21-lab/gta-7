@@ -1,0 +1,309 @@
+import { INTERACTIVE_BUILDINGS, LANDMARKS, ROAD_COORDS, ROAD_WIDTH } from './constants';
+import { BuildingFootprint, MinimapBlip, PoliceVisionCone, WantedPhase } from './types';
+
+export class MinimapRenderer {
+  private ctx: CanvasRenderingContext2D;
+  private size: number;
+
+  constructor(private canvas: HTMLCanvasElement) {
+    this.ctx = canvas.getContext('2d')!;
+    this.size = canvas.width;
+  }
+
+  public render(
+    playerX: number,
+    playerZ: number,
+    cameraYaw: number,
+    playerYaw: number,
+    footprints: BuildingFootprint[],
+    blips: MinimapBlip[],
+    primaryTarget: { x: number; z: number; color: string } | null,
+    elapsed: number,
+    wantedLevel: number,
+    wantedPhase: WantedPhase = 'none',
+    visionCones: PoliceVisionCone[] = [],
+    lastKnownPos: { x: number; z: number } | null = null
+  ): void {
+    const ctx = this.ctx;
+    const s = this.size;
+    const half = s / 2;
+    const scale = 0.52; // broader radar radius (~195m) suited to the expanded 7x7 Santa Vera mega-map!
+
+    ctx.save();
+    ctx.clearRect(0, 0, s, s);
+
+    ctx.beginPath();
+    ctx.roundRect(0, 0, s, s, 14);
+    ctx.clip();
+
+    // Base ocean backdrop
+    ctx.fillStyle = '#0a253b';
+    ctx.fillRect(0, 0, s, s);
+
+    ctx.save();
+    ctx.translate(half, half);
+    ctx.rotate(cameraYaw - Math.PI);
+
+    const toX = (wx: number) => (wx - playerX) * scale;
+    const toY = (wz: number) => (wz - playerZ) * scale;
+
+    // Main 7x7 urban landmass (-268..268)
+    ctx.fillStyle = '#1b2230';
+    ctx.fillRect(toX(-268), toY(-268), 536 * scale, 536 * scale);
+
+    // Wide Golden Sol-Beach east (275..364, -268..272)
+    ctx.fillStyle = '#b59a64';
+    ctx.fillRect(toX(274), toY(-268), 90 * scale, 540 * scale);
+
+    // Expanded Port San Lazaro docks south (-260..276, 254..332)
+    ctx.fillStyle = '#2d3544';
+    ctx.fillRect(toX(-260), toY(254), 536 * scale, 78 * scale);
+
+    // Grand Sunset Pier (288..406, z=0)
+    ctx.fillStyle = '#855836';
+    ctx.fillRect(toX(288), toY(-6.5), 118 * scale, 13 * scale);
+
+    // Beach Marina Pier
+    ctx.fillRect(toX(344), toY(161.5), 44 * scale, 7 * scale);
+
+    // Lighthouse Island
+    ctx.fillStyle = '#c4a972';
+    ctx.beginPath();
+    ctx.arc(toX(LANDMARKS.lighthouseIsland.x), toY(LANDMARKS.lighthouseIsland.z), 22 * scale, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 8x8 Avenues
+    ctx.fillStyle = '#384152';
+    const roadSpan = (ROAD_COORDS[ROAD_COORDS.length - 1] - ROAD_COORDS[0] + ROAD_WIDTH) * scale;
+    const rMin = ROAD_COORDS[0] - ROAD_WIDTH * 0.5;
+    for (const r of ROAD_COORDS) {
+      ctx.fillRect(toX(r - ROAD_WIDTH * 0.5), toY(rMin), ROAD_WIDTH * scale, roadSpan);
+      ctx.fillRect(toX(rMin), toY(r - ROAD_WIDTH * 0.5), roadSpan, ROAD_WIDTH * scale);
+    }
+
+    // Central Park & North Park greenery
+    ctx.fillStyle = '#245838';
+    ctx.fillRect(toX(-25), toY(-25), 50 * scale, 50 * scale);
+    ctx.fillRect(toX(-25), toY(-235), 50 * scale, 50 * scale);
+
+    // Building footprints
+    for (const b of footprints) {
+      ctx.fillStyle = b.color;
+      ctx.fillRect(toX(b.x - b.w * 0.5), toY(b.z - b.d * 0.5), b.w * scale, b.d * scale);
+    }
+
+    // Pay 'n' Spray fixed cyan landmark
+    const pnsX = toX(LANDMARKS.payNSpray.x);
+    const pnsY = toY(LANDMARKS.payNSpray.z);
+    ctx.fillStyle = '#06b6d4';
+    ctx.beginPath();
+    ctx.arc(pnsX, pnsY, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // Interactive Buildings & Shops Markers on Radar
+    for (const ib of INTERACTIVE_BUILDINGS) {
+      const ix = toX(ib.x);
+      const iy = toY(ib.z);
+      if (Math.hypot(ix, iy) > half + 8) continue;
+      ctx.fillStyle = ib.color;
+      ctx.strokeStyle = '#090d16';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.arc(ix, iy, 3.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // GPS route dashed line to primary target
+    if (primaryTarget) {
+      ctx.save();
+      ctx.strokeStyle = primaryTarget.color;
+      ctx.lineWidth = 2.4;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(toX(primaryTarget.x), toY(primaryTarget.z));
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Smart Police GTA-Style Vision Cones & Helicopter Searchlight Zones
+    if (wantedLevel > 0 && visionCones.length > 0) {
+      for (const cone of visionCones) {
+        const cx = toX(cone.x);
+        const cy = toY(cone.z);
+        if (Math.hypot(cx, cy) > half + 80) continue;
+
+        if (cone.isChopper) {
+          // Helicopter searchlight disc + rotor cross
+          const r = cone.range * scale;
+          ctx.fillStyle = cone.alert ? 'rgba(239, 68, 68, 0.24)' : 'rgba(56, 189, 248, 0.20)';
+          ctx.strokeStyle = cone.alert ? 'rgba(248, 113, 113, 0.85)' : 'rgba(125, 211, 252, 0.72)';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(cx, cy, r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          // Chopper rotor cross icon
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.rotate(elapsed * 5);
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(-6, 0);
+          ctx.lineTo(6, 0);
+          ctx.moveTo(0, -6);
+          ctx.lineTo(0, 6);
+          ctx.stroke();
+          ctx.restore();
+        } else {
+          // Directional officer / cruiser vision wedge (forward = (sin(yaw), cos(yaw)))
+          const dirAngle = Math.atan2(Math.cos(cone.yaw), Math.sin(cone.yaw));
+          const r = cone.range * scale;
+          ctx.fillStyle = cone.alert
+            ? 'rgba(239, 68, 68, 0.22)'
+            : 'rgba(96, 165, 250, 0.19)';
+          ctx.strokeStyle = cone.alert
+            ? 'rgba(248, 113, 113, 0.45)'
+            : 'rgba(147, 197, 253, 0.42)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(cx, cy);
+          ctx.arc(cx, cy, r, dirAngle - cone.halfAngle, dirAngle + cone.halfAngle);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+    }
+
+    // Last Known Position (LKP) Search Perimeter during 'searching' phase!
+    if (wantedLevel > 0 && wantedPhase === 'searching' && lastKnownPos) {
+      const lx = toX(lastKnownPos.x);
+      const ly = toY(lastKnownPos.z);
+      const pulseR = (28 + Math.sin(elapsed * 4) * 3.5) * scale;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.85)';
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.10)';
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.arc(lx, ly, pulseR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.setLineDash([]);
+      // Center '?' beacon
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.arc(lx, ly, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#090d16';
+      ctx.font = 'bold 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('?', lx, ly + 0.5);
+      ctx.restore();
+    }
+
+    // Dynamic blips
+    for (const blip of blips) {
+      const bx = toX(blip.x);
+      const by = toY(blip.z);
+      const dist = Math.hypot(bx, by);
+      const maxR = half - 12;
+
+      let drawX = bx;
+      let drawY = by;
+      let clamped = false;
+      if (dist > maxR && (blip.shape === 'diamond' || blip.shape === 'star' || blip.pulse)) {
+        drawX = (bx / dist) * maxR;
+        drawY = (by / dist) * maxR;
+        clamped = true;
+      } else if (dist > maxR + 8) {
+        continue;
+      }
+
+      const color = blip.isPolice
+        ? Math.sin(elapsed * 16) > 0
+          ? '#ef4444'
+          : '#3b82f6'
+        : blip.color;
+
+      ctx.fillStyle = color;
+      ctx.strokeStyle = '#0b101b';
+      ctx.lineWidth = 1.5;
+
+      const rad = blip.size * (blip.pulse ? 1 + Math.sin(elapsed * 6) * 0.18 : 1);
+
+      if (blip.shape === 'diamond' || clamped) {
+        ctx.beginPath();
+        ctx.moveTo(drawX, drawY - rad - 1);
+        ctx.lineTo(drawX + rad + 1, drawY);
+        ctx.lineTo(drawX, drawY + rad + 1);
+        ctx.lineTo(drawX - rad - 1, drawY);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else if (blip.shape === 'square') {
+        ctx.fillRect(drawX - rad, drawY - rad, rad * 2, rad * 2);
+        ctx.strokeRect(drawX - rad, drawY - rad, rad * 2, rad * 2);
+      } else {
+        ctx.beginPath();
+        ctx.arc(drawX, drawY, rad, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+
+    ctx.restore();
+
+    if (wantedLevel > 0) {
+      if (wantedPhase === 'searching') {
+        const pulse = 0.45 + Math.abs(Math.sin(elapsed * 4.5)) * 0.45;
+        ctx.strokeStyle = `rgba(250, 204, 21, ${pulse.toFixed(2)})`;
+      } else {
+        const flashRed = Math.sin(elapsed * 12) > 0;
+        ctx.strokeStyle = flashRed ? 'rgba(239, 68, 68, 0.9)' : 'rgba(59, 130, 246, 0.9)';
+      }
+      ctx.lineWidth = 6;
+      ctx.strokeRect(3, 3, s - 6, s - 6);
+    }
+
+    // Player chevron
+    ctx.save();
+    ctx.translate(half, half);
+    ctx.rotate(cameraYaw - playerYaw);
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, -8);
+    ctx.lineTo(6, 7);
+    ctx.lineTo(0, 3.5);
+    ctx.lineTo(-6, 7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Rotating North ("N" = -Z) indicator
+    const nx = half - Math.sin(cameraYaw) * (half - 12);
+    const ny = half + Math.cos(cameraYaw) * (half - 12);
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.arc(nx, ny, 8.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '800 10px Inter, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('N', nx, ny + 0.5);
+
+    ctx.restore();
+  }
+}

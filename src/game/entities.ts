@@ -1,0 +1,866 @@
+import * as THREE from 'three';
+import { OUTFIT_STYLES, ROAD_COORDS, WEAPONS } from './constants';
+import { CharacterAppearance, CharacterRig, createCharacterMesh, createPetDogMesh, IdlePose, PetDogRig } from './models';
+import { ParticleSystem } from './particles';
+import { OutfitStyleId, ProtagonistId, WantedPhase, WeaponId } from './types';
+import { Vehicle } from './vehicles';
+import { CityWorld } from './world';
+
+export type ActorRole = 'civilian' | 'police' | 'syndicate' | 'boss';
+export type CivilianActivity = 'walk' | 'jog' | 'chat' | 'dance' | 'beach_chill';
+
+export class Actor {
+  public id: number;
+  public role: ActorRole;
+  public rig: CharacterRig;
+  public x: number;
+  public z: number;
+  public yaw: number;
+  public hp: number;
+  public maxHp: number;
+  public alive = true;
+  public deadTimer = 0;
+  public weapon: WeaponId;
+  public fireCooldown = 0;
+  public missionTag?: string;
+
+  // Civilian patrol & lively behavior state
+  public walkDirX = 1;
+  public walkDirZ = 0;
+  public activity: CivilianActivity = 'walk';
+  public activityTimer = 4 + Math.random() * 6;
+  public panicTimer = 0;
+  public strafeDir = Math.random() > 0.5 ? 1 : -1;
+  public strafeTimer = 1 + Math.random() * 2;
+  public aggroRange = 54;
+  public isSwat = false;
+  public searchScanPhase = Math.random() * 6;
+  public isRoadblockGuard = false;
+
+  constructor(
+    id: number,
+    role: ActorRole,
+    x: number,
+    z: number,
+    seed: number,
+    weapon: WeaponId = 'fists',
+    hpOverride?: number,
+    missionTag?: string,
+    activityOverride?: CivilianActivity,
+    appearanceOverride?: CharacterAppearance
+  ) {
+    this.id = id;
+    this.role = role;
+    this.x = x;
+    this.z = z;
+    this.yaw = Math.random() * Math.PI * 2;
+    this.weapon = weapon;
+    this.missionTag = missionTag;
+
+    // Auto-select rich district-themed outfit for civilians!
+    let appearance: CharacterAppearance =
+      appearanceOverride ??
+      (role === 'police'
+        ? 'police'
+        : role === 'syndicate'
+        ? 'syndicate'
+        : role === 'boss'
+        ? 'boss'
+        : x > 240
+        ? 'beach'
+        : x > 35 && z < -30 && z > -150
+        ? seed % 2 === 0
+          ? 'clubber'
+          : 'civilian'
+        : x > -90 && x < 75 && z > -140 && z < 45 && seed % 2 === 0
+        ? 'suit'
+        : 'civilian');
+
+    if (role === 'civilian') {
+      if (activityOverride) {
+        this.activity = activityOverride;
+      } else if (x > 258 && seed % 3 === 0) {
+        this.activity = 'jog';
+      } else if (x > 272 && seed % 3 === 1) {
+        this.activity = 'beach_chill';
+      } else if (seed % 5 === 0) {
+        this.activity = 'chat';
+      } else if (seed % 7 === 0) {
+        this.activity = 'jog';
+      }
+    }
+
+    this.isSwat = appearanceOverride === 'swat';
+    this.maxHp =
+      hpOverride ??
+      (role === 'boss'
+        ? 520
+        : this.isSwat
+        ? 165
+        : role === 'syndicate'
+        ? 90
+        : role === 'police'
+        ? 95
+        : 45);
+    this.hp = this.maxHp;
+
+    this.rig = createCharacterMesh(appearance, seed);
+    this.rig.setWeapon(weapon);
+    this.rig.root.position.set(x, 0, z);
+    this.rig.root.rotation.y = this.yaw;
+
+    const ang = (seed % 4) * (Math.PI / 2);
+    this.walkDirX = Math.cos(ang);
+    this.walkDirZ = Math.sin(ang);
+  }
+
+  public damage(amount: number, particles: ParticleSystem): boolean {
+    if (!this.alive) return false;
+    this.hp -= amount;
+    particles.spawnBurst(this.x, 1.2, this.z, 0xdc2626, 6, 4.5, 0.5, 11, 0.42);
+    if (this.hp <= 0) {
+      this.hp = 0;
+      this.alive = false;
+      this.rig.root.rotation.x = -Math.PI / 2;
+      this.rig.root.position.y = 0.22;
+      return true;
+    }
+    return false;
+  }
+
+  public update(
+    dt: number,
+    world: CityWorld,
+    playerX: number,
+    playerZ: number,
+    playerWanted: number,
+    playerAlive: boolean,
+    onShootPlayer: (actor: Actor, dist: number) => void,
+    policeContext?: {
+      phase: WantedPhase;
+      lkpX: number;
+      lkpZ: number;
+      lethalAllowed: boolean;
+    }
+  ): void {
+    if (!this.alive) {
+      this.deadTimer += dt;
+      return;
+    }
+
+    this.fireCooldown = Math.max(0, this.fireCooldown - dt);
+    const dx = playerX - this.x;
+    const dz = playerZ - this.z;
+    const dist = Math.hypot(dx, dz);
+
+    let moveX = 0;
+    let moveZ = 0;
+    let speed = 0;
+    let aiming = false;
+
+    const isSyndicateHostile = playerAlive && (this.role === 'syndicate' || this.role === 'boss');
+    const isPoliceWanted = playerAlive && this.role === 'police' && playerWanted > 0;
+
+    if (isPoliceWanted && policeContext?.phase === 'searching') {
+      // SMART POLICE SEARCH MODE: Jog to Last Known Position and sweep area with vision cone!
+      aiming = true;
+      const lx = policeContext.lkpX - this.x;
+      const lz = policeContext.lkpZ - this.z;
+      const lDist = Math.hypot(lx, lz);
+      this.searchScanPhase += dt * 1.45;
+      if (lDist > 8 && !this.isRoadblockGuard) {
+        const moveSpd = this.isSwat ? 4.4 : 3.7;
+        const dirX = lx / lDist;
+        const dirZ = lz / lDist;
+        moveX = dirX * moveSpd;
+        moveZ = dirZ * moveSpd;
+        speed = moveSpd;
+        this.yaw = Math.atan2(dirX, dirZ) + Math.sin(this.searchScanPhase) * 0.35;
+      } else {
+        // Reached LKP or guarding roadblock: stand alert sweeping left & right
+        speed = 0;
+        this.yaw += Math.sin(this.searchScanPhase) * dt * 1.3;
+      }
+    } else if (isPoliceWanted) {
+      // ACTIVE POLICE PURSUIT (1★ Non-Lethal Arrest OR 2★–5★ Armed / SWAT Tactical Combat)
+      const lethal = policeContext ? policeContext.lethalAllowed : playerWanted >= 2;
+      const hasLOS = world.hasLineOfSight(this.x, 1.35, this.z, playerX, 1.15, playerZ);
+      aiming = true;
+      this.yaw = Math.atan2(dx, dz);
+
+      const dirX = dx / Math.max(0.01, dist);
+      const dirZ = dz / Math.max(0.01, dist);
+
+      if (!lethal) {
+        // 1★ ARREST MODE: Sprint directly to apprehend the suspect!
+        const arrestSpd = 5.4;
+        if (dist > 2.0) {
+          moveX = dirX * arrestSpd;
+          moveZ = dirZ * arrestSpd;
+          speed = arrestSpd;
+        }
+      } else {
+        // 2★–5★ TACTICAL FLANKING & COVER COMBAT
+        this.strafeTimer -= dt;
+        if (this.strafeTimer <= 0) {
+          this.strafeDir *= -1;
+          this.strafeTimer = (this.isSwat ? 1.0 : 1.45) + Math.random() * 1.6;
+        }
+        const perpX = -dirZ * this.strafeDir;
+        const perpZ = dirX * this.strafeDir;
+        const idealDist = this.isSwat ? 17 : 13;
+        const moveSpd = this.isSwat ? 5.25 : 4.55;
+
+        if (!hasLOS && !this.isRoadblockGuard) {
+          // Push aggressively around building corner to re-acquire LOS!
+          moveX = (dirX + perpX * 0.45) * moveSpd;
+          moveZ = (dirZ + perpZ * 0.45) * moveSpd;
+        } else if (this.isRoadblockGuard) {
+          // Hold roadblock line with small tactical sidestep
+          moveX = perpX * 1.8;
+          moveZ = perpZ * 1.8;
+        } else if (dist > idealDist + 3.5) {
+          moveX = (dirX + perpX * 0.35) * moveSpd;
+          moveZ = (dirZ + perpZ * 0.35) * moveSpd;
+        } else if (dist < 6.5) {
+          moveX = (-dirX + perpX * 0.55) * (moveSpd * 0.85);
+          moveZ = (-dirZ + perpZ * 0.55) * (moveSpd * 0.85);
+        } else {
+          moveX = perpX * (moveSpd * 0.72);
+          moveZ = perpZ * (moveSpd * 0.72);
+        }
+        speed = Math.hypot(moveX, moveZ);
+
+        const shootDist = this.isSwat ? 44 : 35;
+        if (dist < shootDist && hasLOS && this.fireCooldown <= 0) {
+          onShootPlayer(this, dist);
+          const baseCd = this.isSwat
+            ? 0.28
+            : this.weapon === 'smg'
+            ? 0.36
+            : this.weapon === 'rifle'
+            ? 0.4
+            : 0.74;
+          this.fireCooldown = baseCd + Math.random() * 0.22;
+        }
+      }
+    } else if (isSyndicateHostile && dist < this.aggroRange) {
+      aiming = true;
+      this.yaw = Math.atan2(dx, dz);
+
+      const idealDist = this.role === 'boss' ? 18 : 14;
+      this.strafeTimer -= dt;
+      if (this.strafeTimer <= 0) {
+        this.strafeDir *= -1;
+        this.strafeTimer = 1.4 + Math.random() * 2;
+      }
+
+      const dirX = dx / Math.max(0.01, dist);
+      const dirZ = dz / Math.max(0.01, dist);
+      const perpX = -dirZ * this.strafeDir;
+      const perpZ = dirX * this.strafeDir;
+
+      const moveSpd = this.role === 'boss' ? 5.2 : 4.5;
+      if (dist > idealDist + 3) {
+        moveX = (dirX + perpX * 0.35) * moveSpd;
+        moveZ = (dirZ + perpZ * 0.35) * moveSpd;
+      } else if (dist < 6) {
+        moveX = (-dirX + perpX * 0.5) * (moveSpd * 0.8);
+        moveZ = (-dirZ + perpZ * 0.5) * (moveSpd * 0.8);
+      } else {
+        moveX = perpX * (moveSpd * 0.65);
+        moveZ = perpZ * (moveSpd * 0.65);
+      }
+      speed = Math.hypot(moveX, moveZ);
+
+      // Shoot at player if clear line of sight
+      const shootDist = this.role === 'boss' ? 46 : 36;
+      if (dist < shootDist && this.fireCooldown <= 0) {
+        if (world.hasLineOfSight(this.x, 1.35, this.z, playerX, 1.15, playerZ)) {
+          onShootPlayer(this, dist);
+          const baseCd =
+            this.role === 'boss'
+              ? 0.24
+              : this.weapon === 'smg'
+              ? 0.35
+              : this.weapon === 'rifle'
+              ? 0.42
+              : 0.78;
+          this.fireCooldown = baseCd + Math.random() * 0.22;
+        } else {
+          this.fireCooldown = 0.25;
+        }
+      }
+    } else if (this.role === 'police' && playerWanted === 0) {
+      // Calm beat patrol when no crime is active
+      const patrolSpd = 2.0;
+      moveX = this.walkDirX * patrolSpd;
+      moveZ = this.walkDirZ * patrolSpd;
+      this.yaw = Math.atan2(this.walkDirX, this.walkDirZ);
+      speed = patrolSpd;
+      if (Math.random() < dt * 0.22) {
+        const rot = Math.random() > 0.5 ? Math.PI / 2 : -Math.PI / 2;
+        const nx = this.walkDirX * Math.cos(rot) - this.walkDirZ * Math.sin(rot);
+        const nz = this.walkDirX * Math.sin(rot) + this.walkDirZ * Math.cos(rot);
+        this.walkDirX = Math.round(nx);
+        this.walkDirZ = Math.round(nz);
+      }
+    } else if (this.role === 'civilian') {
+      if (this.panicTimer > 0) {
+        this.panicTimer -= dt;
+        const awayX = -dx / Math.max(0.01, dist);
+        const awayZ = -dz / Math.max(0.01, dist);
+        moveX = awayX * 6.2;
+        moveZ = awayZ * 6.2;
+        this.yaw = Math.atan2(awayX, awayZ);
+        speed = 6.2;
+      } else if (this.activity === 'dance' || this.activity === 'beach_chill') {
+        // Stay vibing at the club entrance, beach volleyball, or boardwalk!
+        speed = 0;
+        if (dist < 6.5) {
+          this.yaw = Math.atan2(dx, dz);
+        }
+      } else if (this.activity === 'chat') {
+        this.activityTimer -= dt;
+        speed = 0;
+        if (this.activityTimer <= 0) {
+          this.activity = 'walk';
+          this.activityTimer = 7 + Math.random() * 8;
+        }
+      } else {
+        const walkSpd = this.activity === 'jog' ? 4.35 : 2.2;
+        moveX = this.walkDirX * walkSpd;
+        moveZ = this.walkDirZ * walkSpd;
+        this.yaw = Math.atan2(this.walkDirX, this.walkDirZ);
+        speed = walkSpd;
+
+        this.activityTimer -= dt;
+        if (this.activity === 'walk' && this.activityTimer <= 0) {
+          this.activity = 'chat';
+          this.activityTimer = 3.5 + Math.random() * 4;
+        }
+
+        // Occasional turn at corners
+        if (Math.random() < dt * 0.24) {
+          const rot = Math.random() > 0.5 ? Math.PI / 2 : -Math.PI / 2;
+          const nx = this.walkDirX * Math.cos(rot) - this.walkDirZ * Math.sin(rot);
+          const nz = this.walkDirX * Math.sin(rot) + this.walkDirZ * Math.cos(rot);
+          this.walkDirX = Math.round(nx);
+          this.walkDirZ = Math.round(nz);
+        }
+      }
+    }
+
+    if (speed > 0.05) {
+      const col = world.resolveCircleCollision(this.x + moveX * dt, this.z + moveZ * dt, 0.5);
+      this.x = col.x;
+      this.z = col.z;
+      if (col.hit && this.role === 'civilian') {
+        this.walkDirX = -this.walkDirX;
+        this.walkDirZ = -this.walkDirZ;
+      }
+    }
+
+    let idlePose: IdlePose = 'idle';
+    if (this.role === 'civilian') {
+      if (this.panicTimer > 0) idlePose = 'panic';
+      else if (this.activity === 'dance') idlePose = 'dance';
+      else if (this.activity === 'beach_chill') idlePose = dist < 9 ? 'wave' : 'talk';
+      else if (this.activity === 'chat') idlePose = 'talk';
+    }
+
+    this.rig.root.position.set(this.x, 0, this.z);
+    this.rig.root.rotation.y = this.yaw;
+    this.rig.animate(dt, speed, aiming, 0, idlePose);
+  }
+}
+
+export type PickupKind = 'health' | 'armor' | 'cash' | 'ammo' | 'mission_stash';
+
+export class WorldPickup {
+  public id: number;
+  public kind: PickupKind;
+  public mesh: THREE.Group;
+  public x: number;
+  public z: number;
+  public value: number;
+  public collected = false;
+  public missionTag?: string;
+
+  constructor(
+    id: number,
+    kind: PickupKind,
+    x: number,
+    z: number,
+    value: number,
+    missionTag?: string
+  ) {
+    this.id = id;
+    this.kind = kind;
+    this.x = x;
+    this.z = z;
+    this.value = value;
+    this.missionTag = missionTag;
+
+    this.mesh = new THREE.Group();
+    this.mesh.position.set(x, 0.9, z);
+
+    const color =
+      kind === 'health'
+        ? 0x22c55e
+        : kind === 'armor'
+        ? 0x3b82f6
+        : kind === 'ammo'
+        ? 0xf59e0b
+        : kind === 'mission_stash'
+        ? 0xfacc15
+        : 0x10b981;
+
+    const coreMat = new THREE.MeshStandardMaterial({
+      color,
+      emissive: color,
+      emissiveIntensity: 0.9,
+      roughness: 0.25,
+    });
+
+    if (kind === 'mission_stash' || kind === 'cash') {
+      const caseMesh = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.65, 0.35), coreMat);
+      const handle = new THREE.Mesh(
+        new THREE.BoxGeometry(0.35, 0.16, 0.14),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b })
+      );
+      handle.position.y = 0.4;
+      this.mesh.add(caseMesh, handle);
+    } else if (kind === 'health') {
+      const box = new THREE.Mesh(
+        new THREE.BoxGeometry(0.85, 0.85, 0.4),
+        new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0x22c55e, emissiveIntensity: 0.35 })
+      );
+      const c1 = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.18, 0.44), coreMat);
+      const c2 = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.55, 0.44), coreMat);
+      this.mesh.add(box, c1, c2);
+    } else {
+      const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.55, 0), coreMat);
+      this.mesh.add(gem);
+    }
+
+    const halo = new THREE.Mesh(
+      new THREE.RingGeometry(0.8, 1.1, 20),
+      new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.6 })
+    );
+    halo.rotation.x = -Math.PI / 2;
+    halo.position.y = -0.78;
+    this.mesh.add(halo);
+  }
+
+  public update(elapsed: number): void {
+    this.mesh.rotation.y = elapsed * 2.2;
+    this.mesh.position.y = 0.95 + Math.sin(elapsed * 3.5 + this.id) * 0.22;
+  }
+}
+
+export class ExplosiveProp {
+  public id: number;
+  public mesh: THREE.Group;
+  public x: number;
+  public z: number;
+  public hp: number;
+  public maxHp: number;
+  public destroyed = false;
+  public missionTag?: string;
+  public label: string;
+
+  constructor(
+    id: number,
+    x: number,
+    z: number,
+    kind: 'barrel' | 'cargo_depot',
+    missionTag?: string
+  ) {
+    this.id = id;
+    this.x = x;
+    this.z = z;
+    this.missionTag = missionTag;
+    this.maxHp = kind === 'cargo_depot' ? 140 : 40;
+    this.hp = this.maxHp;
+    this.label = kind === 'cargo_depot' ? 'Груз Синдиката' : 'Топливная бочка';
+
+    this.mesh = new THREE.Group();
+    this.mesh.position.set(x, 0, z);
+
+    const redMat = new THREE.MeshStandardMaterial({
+      color: 0xdc2626,
+      emissive: 0x7f1d1d,
+      emissiveIntensity: 0.45,
+      roughness: 0.45,
+      metalness: 0.4,
+    });
+    const hazardMat = new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      emissive: 0xca8a04,
+      emissiveIntensity: 0.5,
+    });
+
+    if (kind === 'cargo_depot') {
+      // Cluster of crates + red fuel drums + glowing target beacon ring
+      const crate = new THREE.Mesh(
+        new THREE.BoxGeometry(3.2, 2.2, 2.4),
+        new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7 })
+      );
+      crate.position.set(0, 1.1, 0);
+      crate.castShadow = true;
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.35, 2.5), hazardMat);
+      stripe.position.set(0, 1.6, 0);
+
+      for (const [bx, bz] of [
+        [-1.9, 0.8],
+        [1.9, -0.7],
+        [1.8, 0.9],
+      ]) {
+        const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 1.35, 10), redMat);
+        drum.position.set(bx, 0.68, bz);
+        drum.castShadow = true;
+        this.mesh.add(drum);
+      }
+      const markerRing = new THREE.Mesh(
+        new THREE.RingGeometry(2.6, 3.1, 24),
+        new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide, transparent: true, opacity: 0.75 })
+      );
+      markerRing.rotation.x = -Math.PI / 2;
+      markerRing.position.y = 0.12;
+      this.mesh.add(crate, stripe, markerRing);
+    } else {
+      const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 1.3, 10), redMat);
+      drum.position.y = 0.65;
+      drum.castShadow = true;
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.47, 0.47, 0.22, 10), hazardMat);
+      band.position.y = 0.65;
+      this.mesh.add(drum, band);
+    }
+  }
+}
+
+export class GrenadeProjectile {
+  public mesh: THREE.Group;
+  public x: number;
+  public y: number;
+  public z: number;
+  public vx: number;
+  public vy: number;
+  public vz: number;
+  public fuse = 1.65;
+  public exploded = false;
+
+  constructor(x: number, y: number, z: number, vx: number, vy: number, vz: number) {
+    this.x = x;
+    this.y = y;
+    this.z = z;
+    this.vx = vx;
+    this.vy = vy;
+    this.vz = vz;
+
+    this.mesh = new THREE.Group();
+    const body = new THREE.Mesh(
+      new THREE.SphereGeometry(0.19, 8, 8),
+      new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.5 })
+    );
+    const led = new THREE.Mesh(
+      new THREE.SphereGeometry(0.09, 6, 6),
+      new THREE.MeshBasicMaterial({ color: 0xff2222 })
+    );
+    led.position.y = 0.2;
+    this.mesh.add(body, led);
+    this.mesh.position.set(x, y, z);
+  }
+
+  public update(dt: number, world: CityWorld): boolean {
+    this.fuse -= dt;
+    this.vy -= 18 * dt;
+    this.x += this.vx * dt;
+    this.y += this.vy * dt;
+    this.z += this.vz * dt;
+
+    if (this.y < 0.2) {
+      this.y = 0.2;
+      this.vy = Math.abs(this.vy) * 0.42;
+      this.vx *= 0.68;
+      this.vz *= 0.68;
+    }
+
+    const col = world.resolveCircleCollision(this.x, this.z, 0.25);
+    if (col.hit) {
+      this.x = col.x;
+      this.z = col.z;
+      this.vx *= -0.45;
+      this.vz *= -0.45;
+    }
+
+    this.mesh.position.set(this.x, this.y, this.z);
+    this.mesh.rotation.x += dt * 8;
+    this.mesh.rotation.z += dt * 5;
+
+    if (this.fuse <= 0) {
+      this.exploded = true;
+      return true;
+    }
+    return false;
+  }
+}
+
+export class PetCompanion {
+  public rig: PetDogRig;
+  public x: number;
+  public z: number;
+  public yaw = 0;
+  private biteCooldown = 0;
+
+  constructor(x: number, z: number) {
+    this.x = x;
+    this.z = z;
+    this.rig = createPetDogMesh();
+    this.rig.root.position.set(x, 0, z);
+  }
+
+  public update(
+    dt: number,
+    elapsed: number,
+    world: CityWorld,
+    playerX: number,
+    playerZ: number,
+    inVehicle: boolean,
+    actors: Actor[],
+    onBiteEnemy: (enemy: Actor) => void,
+    customResolve?: (x: number, z: number, r: number) => { x: number; z: number }
+  ): void {
+    this.biteCooldown = Math.max(0, this.biteCooldown - dt);
+    if (inVehicle) {
+      this.rig.root.visible = false;
+      this.x = playerX;
+      this.z = playerZ;
+      return;
+    }
+    this.rig.root.visible = true;
+
+    const resolve = customResolve ?? ((x: number, z: number, r: number) => world.resolveCircleCollision(x, z, r));
+
+    // Teleport close if too far
+    const dPlayer = Math.hypot(playerX - this.x, playerZ - this.z);
+    if (dPlayer > 22) {
+      const safe = resolve(playerX + 1.4, playerZ + 1.4, 0.4);
+      this.x = safe.x;
+      this.z = safe.z;
+    }
+
+    // Look for nearby hostile Syndicate/Boss enemies within 16m
+    let targetEnemy: Actor | null = null;
+    let bestEnemyD = 16;
+    if (!customResolve) {
+      for (const a of actors) {
+        if (!a.alive) continue;
+        if (a.role === 'syndicate' || a.role === 'boss') {
+          const d = Math.hypot(a.x - playerX, a.z - playerZ);
+          if (d < bestEnemyD) {
+            bestEnemyD = d;
+            targetEnemy = a;
+          }
+        }
+      }
+    }
+
+    let speed = 0;
+    if (targetEnemy) {
+      const dx = targetEnemy.x - this.x;
+      const dz = targetEnemy.z - this.z;
+      const dist = Math.hypot(dx, dz);
+      this.yaw = Math.atan2(dx, dz);
+      if (dist > 1.35) {
+        const spd = 8.4;
+        const col = resolve(this.x + (dx / dist) * spd * dt, this.z + (dz / dist) * spd * dt, 0.4);
+        this.x = col.x;
+        this.z = col.z;
+        speed = spd;
+      } else if (this.biteCooldown <= 0) {
+        this.biteCooldown = 1.15;
+        onBiteEnemy(targetEnemy);
+      }
+    } else if (dPlayer > 2.4) {
+      const dx = playerX - this.x;
+      const dz = playerZ - this.z;
+      this.yaw = Math.atan2(dx, dz);
+      const spd = dPlayer > 6 ? 8.2 : 4.8;
+      const col = resolve(this.x + (dx / dPlayer) * spd * dt, this.z + (dz / dPlayer) * spd * dt, 0.4);
+      this.x = col.x;
+      this.z = col.z;
+      speed = spd;
+    }
+
+    this.rig.root.position.set(this.x, 0, this.z);
+    this.rig.root.rotation.y = this.yaw;
+    this.rig.animate(dt, speed, elapsed);
+  }
+}
+
+export class PlayerController {
+  public rig: CharacterRig;
+  public protagonist: ProtagonistId = 'mateo';
+  private rigs: Record<ProtagonistId, CharacterRig>;
+  public rootGroup: THREE.Group;
+
+  public x: number;
+  public y = 0;
+  public z: number;
+  public yaw = 0;
+  public hp = 100;
+  public maxHp = 100;
+  public armor = 25;
+  public maxArmor = 100;
+  public alive = true;
+
+  public specialMeter = 100;
+  public specialActiveTimer = 0;
+  public activeOutfit: OutfitStyleId = 'default';
+
+  public vehicle: Vehicle | null = null;
+  public weapon: WeaponId = 'fists';
+  public unlockedWeapons: Set<WeaponId> = new Set(['fists', 'pistol']);
+  public ammo: Record<WeaponId, number> = {
+    fists: 0,
+    pistol: 90,
+    smg: 0,
+    rifle: 0,
+    grenade: 0,
+  };
+
+  public fireCooldown = 0;
+  public punchTimer = 0;
+  public damageFlash = 0;
+
+  constructor(x: number, z: number) {
+    this.x = x;
+    this.z = z;
+    this.rootGroup = new THREE.Group();
+    this.rigs = {
+      mateo: createCharacterMesh('mateo', 1),
+      viki: createCharacterMesh('viki', 2),
+      danny: createCharacterMesh('danny', 3),
+    };
+    for (const [id, r] of Object.entries(this.rigs)) {
+      r.root.visible = id === 'mateo';
+      r.setWeapon('pistol');
+      this.rootGroup.add(r.root);
+    }
+    this.rig = this.rigs.mateo;
+    this.rootGroup.position.set(x, 0, z);
+    this.weapon = 'pistol';
+  }
+
+  public setProtagonist(id: ProtagonistId): void {
+    this.protagonist = id;
+    for (const [key, r] of Object.entries(this.rigs)) {
+      r.root.visible = key === id;
+      r.setWeapon(this.weapon);
+    }
+    this.rig = this.rigs[id];
+    this.rig.root.rotation.set(0, 0, 0);
+    this.rig.root.position.set(0, 0, 0);
+    this.rootGroup.visible = !this.vehicle;
+  }
+
+  public applyOutfit(styleId: OutfitStyleId): void {
+    this.activeOutfit = styleId;
+    const def = OUTFIT_STYLES[styleId];
+    for (const r of Object.values(this.rigs)) {
+      if (styleId === 'default') {
+        r.resetOutfit();
+      } else {
+        r.applyOutfit(def.jacket, def.shirt, def.pants);
+      }
+    }
+  }
+
+  public selectWeapon(id: WeaponId): boolean {
+    if (!this.unlockedWeapons.has(id)) return false;
+    this.weapon = id;
+    for (const r of Object.values(this.rigs)) {
+      r.setWeapon(id);
+    }
+    return true;
+  }
+
+  public unlockWeapon(id: WeaponId, bonusAmmo = 0): void {
+    this.unlockedWeapons.add(id);
+    if (bonusAmmo > 0) {
+      const max = WEAPONS[id].maxAmmo;
+      this.ammo[id] = Math.min(max, (this.ammo[id] ?? 0) + bonusAmmo);
+    }
+  }
+
+  public takeDamage(amount: number): boolean {
+    if (!this.alive) return false;
+    this.damageFlash = 0.42;
+    let remaining = amount;
+    if (this.armor > 0) {
+      const absorbed = Math.min(this.armor, remaining * 0.72);
+      this.armor = Math.max(0, this.armor - absorbed);
+      remaining -= absorbed;
+    }
+    this.hp = Math.max(0, this.hp - remaining);
+    if (this.hp <= 0) {
+      this.alive = false;
+      this.rootGroup.rotation.x = -Math.PI / 2;
+      this.rootGroup.position.y = 0.2;
+      return true;
+    }
+    return false;
+  }
+
+  public enterVehicle(v: Vehicle): void {
+    this.vehicle = v;
+    this.rootGroup.visible = false;
+    this.x = v.x;
+    this.y = v.y;
+    this.z = v.z;
+  }
+
+  public exitVehicle(world: CityWorld): void {
+    if (!this.vehicle) return;
+    const v = this.vehicle;
+    // Safely land flying hovercar / bring out of ocean near pier
+    if (v.y > 1.5) v.y = 0;
+    const leftX = -Math.cos(v.yaw);
+    const leftZ = Math.sin(v.yaw);
+    const exitPos = world.resolveCircleCollision(v.x + leftX * 2.4, v.z + leftZ * 2.4, 0.55);
+    this.x = exitPos.x;
+    this.y = 0;
+    this.z = exitPos.z;
+    this.yaw = v.yaw;
+    this.vehicle = null;
+    this.rootGroup.visible = true;
+    this.rootGroup.rotation.set(0, this.yaw, 0);
+    this.rootGroup.position.set(this.x, 0, this.z);
+  }
+
+  public respawnAt(x: number, z: number): void {
+    this.vehicle = null;
+    this.x = x;
+    this.y = 0;
+    this.z = z;
+    this.hp = this.maxHp;
+    this.armor = Math.max(this.armor, 25);
+    this.alive = true;
+    this.specialActiveTimer = 0;
+    this.rootGroup.visible = true;
+    this.rootGroup.rotation.set(0, 0, 0);
+    this.rootGroup.position.set(x, 0, z);
+  }
+}
+
+export function getRandomSidewalkSpawn(): { x: number; z: number } {
+  const rx = ROAD_COORDS[Math.floor(Math.random() * ROAD_COORDS.length)];
+  const rz = ROAD_COORDS[Math.floor(Math.random() * ROAD_COORDS.length)];
+  const offset = (Math.random() > 0.5 ? 1 : -1) * 10.5;
+  if (Math.random() > 0.5) {
+    return { x: rx + offset, z: rz + (Math.random() - 0.5) * 40 };
+  }
+  return { x: rx + (Math.random() - 0.5) * 40, z: rz + offset };
+}

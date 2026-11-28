@@ -1,0 +1,1543 @@
+import {
+  BUSINESSES,
+  MISSIONS,
+  OUTFIT_ORDER,
+  OUTFIT_STYLES,
+  PROTAGONIST_ORDER,
+  PROTAGONISTS,
+  RADIO_STATIONS,
+  WEAPON_ORDER,
+  WEAPONS,
+} from './constants';
+import { CutsceneHudSnapshot } from './cutscenes';
+import { MissionHudState } from './missions';
+import {
+  CharacterId,
+  DialogueLine,
+  GameMode,
+  InteractiveBuildingDef,
+  MissionDef,
+  OutfitStyleId,
+  ProtagonistId,
+  TimePreset,
+  VehicleType,
+  WantedHudState,
+  WeaponId,
+  WeatherType,
+} from './types';
+
+export interface HudCallbacks {
+  onStartNewGame: () => void;
+  onContinueGame: () => void;
+  onStartFreeRoam: () => void;
+  onResumeGame: () => void;
+  onOpenPhone: () => void;
+  onStartMission: (id: number) => void;
+  onAbortMission: () => void;
+  onSelectProtagonist: (id: ProtagonistId) => void;
+  onBuyItem: (item: 'heal' | 'armor' | 'ammo' | 'sports_car' | 'hovercar' | WeaponId) => void;
+  onBuyBusiness: (businessId: string) => void;
+  onAdoptDog: () => void;
+  onStartStreetRace: () => void;
+  onCasinoBet: (bet: 'red' | 'black' | 'zero', stake: number) => string;
+  onPlaySlots: (stake: number) => string;
+  onSetTimePreset: (preset: TimePreset) => void;
+  onAdvanceTime: (hours: number) => void;
+  onSetWeather: (weather: WeatherType) => void;
+  onToggleMute: () => void;
+  onCycleRadio: () => void;
+  onTriggerCheat: (code: 'HESOYAM' | 'AEZAKMI' | 'TURBO' | 'ARSENAL' | 'FLYCAR' | 'HURRICANE') => void;
+  onReturnToMenu: () => void;
+  // Cutscene controls
+  onCutsceneNext: () => void;
+  onCutsceneSkip: () => void;
+  // Interactive Building actions
+  onCloseInterior: () => void;
+  onExitInteriorRoom: () => void;
+  onInteriorAction: (action: string, payload?: string) => string | void;
+  onInteractButtonClick: () => void;
+}
+
+const PORTRAITS: Record<CharacterId, { bg: string; accent: string; svg: string }> = {
+  max: {
+    bg: 'linear-gradient(135deg,#0f172a,#0e7490)',
+    accent: '#22d3ee',
+    svg: `<svg viewBox="0 0 64 64"><circle cx="32" cy="24" r="13" fill="#f2c9a0"/><path d="M19 20c2-9 24-10 26 0-3-4-23-4-26 0z" fill="#18181b"/><rect x="21" y="21" width="9" height="5" rx="1" fill="#09090b"/><rect x="34" y="21" width="9" height="5" rx="1" fill="#09090b"/><rect x="30" y="22.5" width="4" height="2" fill="#09090b"/><path d="M14 58c2-14 34-14 36 0z" fill="#111827"/><path d="M27 42l5 16 5-16z" fill="#06b6d4"/></svg>`,
+  },
+  mateo: {
+    bg: 'linear-gradient(135deg,#451a03,#d97706)',
+    accent: '#f59e0b',
+    svg: `<svg viewBox="0 0 64 64"><circle cx="32" cy="24" r="13" fill="#e3b185"/><path d="M19 20c2-9 24-9 26 0z" fill="#1c1917"/><rect x="21" y="21" width="9" height="4.5" rx="1" fill="#09090b"/><rect x="34" y="21" width="9" height="4.5" rx="1" fill="#09090b"/><path d="M14 58c2-14 34-14 36 0z" fill="#1c1917"/><path d="M27 43l5 15 5-15z" fill="#f59e0b"/></svg>`,
+  },
+  viki: {
+    bg: 'linear-gradient(135deg,#2e1065,#0891b2)',
+    accent: '#05d9e8',
+    svg: `<svg viewBox="0 0 64 64"><path d="M16 42c0-24 32-24 32 0z" fill="#1e1b4b"/><circle cx="32" cy="25" r="12" fill="#f6d5b8"/><rect x="21" y="21" width="22" height="5" rx="2" fill="#05d9e8" opacity="0.85"/><path d="M16 58c3-13 29-13 32 0z" fill="#3b0764"/><path d="M28 43h8v15h-8z" fill="#05d9e8"/></svg>`,
+  },
+  danny: {
+    bg: 'linear-gradient(135deg,#4c0519,#be123c)',
+    accent: '#ff2a6d',
+    svg: `<svg viewBox="0 0 64 64"><circle cx="32" cy="24" r="13" fill="#f2c9a0"/><path d="M19 19c4-8 22-8 26 0z" fill="#52525b"/><rect x="21" y="21" width="9" height="4.5" fill="#18181b"/><rect x="34" y="21" width="9" height="4.5" fill="#18181b"/><path d="M13 58c2-14 36-14 38 0z" fill="#881337"/><path d="M28 43l4 15 4-15z" fill="#fbbf24"/></svg>`,
+  },
+  dima: {
+    bg: 'linear-gradient(135deg,#451a03,#b45309)',
+    accent: '#fbbf24',
+    svg: `<svg viewBox="0 0 64 64"><circle cx="32" cy="25" r="13" fill="#edc095"/><path d="M18 22c0-10 28-10 28 0z" fill="#78350f"/><path d="M22 31c4 5 16 5 20 0v5c-4 4-16 4-20 0z" fill="#451a03"/><path d="M14 58c2-13 34-13 36 0z" fill="#334155"/><rect x="26" y="44" width="12" height="14" fill="#f59e0b"/></svg>`,
+  },
+  elena: {
+    bg: 'linear-gradient(135deg,#4a044e,#be185d)',
+    accent: '#ff2a6d',
+    svg: `<svg viewBox="0 0 64 64"><path d="M15 44c0-26 34-26 34 0z" fill="#1e1b4b"/><circle cx="32" cy="25" r="12" fill="#f7d3b2"/><path d="M20 22c4-8 20-8 24 0-5-2-19-2-24 0z" fill="#db2777"/><circle cx="27" cy="25" r="1.8" fill="#0f172a"/><circle cx="37" cy="25" r="1.8" fill="#0f172a"/><path d="M28 31q4 3 8 0" stroke="#e11d48" stroke-width="2" fill="none"/><path d="M16 58c3-13 29-13 32 0z" fill="#be185d"/></svg>`,
+  },
+  gromov: {
+    bg: 'linear-gradient(135deg,#0f172a,#1d4ed8)',
+    accent: '#60a5fa',
+    svg: `<svg viewBox="0 0 64 64"><circle cx="32" cy="27" r="12" fill="#e5b88f"/><rect x="17" y="12" width="30" height="8" rx="2" fill="#1e3a8a"/><rect x="21" y="18" width="22" height="3" fill="#09090b"/><circle cx="32" cy="15" r="2.2" fill="#fbbf24"/><path d="M14 58c2-13 34-13 36 0z" fill="#1e3a8a"/><rect x="29" y="45" width="6" height="13" fill="#f8fafc"/></svg>`,
+  },
+  krass: {
+    bg: 'linear-gradient(135deg,#270909,#991b1b)',
+    accent: '#ef4444',
+    svg: `<svg viewBox="0 0 64 64"><circle cx="32" cy="25" r="13" fill="#e8c8ad"/><path d="M19 20c2-10 24-10 26 0z" fill="#d4d4d8"/><rect x="21" y="22" width="9" height="4.5" fill="#991b1b"/><rect x="34" y="22" width="9" height="4.5" fill="#991b1b"/><path d="M13 58c2-14 36-14 38 0z" fill="#f8fafc"/><path d="M27 42l5 16 5-16z" fill="#b91c1c"/></svg>`,
+  },
+  police: {
+    bg: 'linear-gradient(135deg,#172554,#2563eb)',
+    accent: '#38bdf8',
+    svg: `<svg viewBox="0 0 64 64"><circle cx="32" cy="26" r="12" fill="#f2c9a0"/><rect x="18" y="12" width="28" height="8" rx="2" fill="#1d4ed8"/><path d="M14 58c2-13 34-13 36 0z" fill="#1e40af"/></svg>`,
+  },
+};
+
+export class HudManager {
+  public minimapCanvas!: HTMLCanvasElement;
+
+  private root: HTMLElement;
+  private cb: HudCallbacks;
+
+  private hudLayer!: HTMLElement;
+  private cashEl!: HTMLElement;
+  private starsEl!: HTMLElement;
+  private wantedStatusEl!: HTMLElement;
+  private wantedPhaseBadgeEl!: HTMLElement;
+  private wantedForcesEl!: HTMLElement;
+  private evadeTrackEl!: HTMLElement;
+  private evadeFillEl!: HTMLElement;
+  private policeDispatchEl!: HTMLElement;
+  private policeDispatchCodeEl!: HTMLElement;
+  private policeDispatchTextEl!: HTMLElement;
+  private arrestAlertEl!: HTMLElement;
+  private arrestFillEl!: HTMLElement;
+  private clockEl!: HTMLElement;
+  private timePhaseEl!: HTMLElement;
+  private districtEl!: HTMLElement;
+  private veraIdEl!: HTMLElement;
+  private weaponNameEl!: HTMLElement;
+  private weaponAmmoEl!: HTMLElement;
+  private weaponSlotsEl!: HTMLElement;
+  private hpFillEl!: HTMLElement;
+  private armorFillEl!: HTMLElement;
+  private specialFillEl!: HTMLElement;
+  private specialLabelEl!: HTMLElement;
+  private heroSwitchEl!: HTMLElement;
+  private objectiveBoxEl!: HTMLElement;
+  private objectiveMainEl!: HTMLElement;
+  private objectiveSubEl!: HTMLElement;
+  private timerEl!: HTMLElement;
+  private bossBarBoxEl!: HTMLElement;
+  private bossNameEl!: HTMLElement;
+  private bossFillEl!: HTMLElement;
+  private vehiclePanelEl!: HTMLElement;
+  private speedValEl!: HTMLElement;
+  private vehicleNameEl!: HTMLElement;
+  private vehicleExtraEl!: HTMLElement;
+  private nitroFillEl!: HTMLElement;
+  private radioBannerEl!: HTMLElement;
+  private interactPromptEl!: HTMLElement;
+  private dialogueBoxEl!: HTMLElement;
+  private toastContainerEl!: HTMLElement;
+  private damageVignetteEl!: HTMLElement;
+  private abilityVignetteEl!: HTMLElement;
+  private crosshairEl!: HTMLElement;
+
+  // Cinema Cutscene DOM
+  private cutsceneLayerEl!: HTMLElement;
+  private csChapterEl!: HTMLElement;
+  private csShotEl!: HTMLElement;
+  private csTitleWrapEl!: HTMLElement;
+  private csTitleMainEl!: HTMLElement;
+  private csTitleSubEl!: HTMLElement;
+  private csSubWrapEl!: HTMLElement;
+  private csProgFillEl!: HTMLElement;
+
+  // Interactive Building Interior Modal DOM
+  private interiorModalEl!: HTMLElement;
+  private interiorHeaderEl!: HTMLElement;
+  private interiorBodyEl!: HTMLElement;
+  private doorFadeEl!: HTMLElement;
+  private indoorBannerEl!: HTMLElement;
+  private indoorTitleEl!: HTMLElement;
+  private activeInteriorBuilding: InteractiveBuildingDef | null = null;
+  private interiorMessage = '';
+
+  private mainMenuEl!: HTMLElement;
+  private continueBtnEl!: HTMLButtonElement;
+  private pauseMenuEl!: HTMLElement;
+  private phoneModalEl!: HTMLElement;
+  private phoneBodyEl!: HTMLElement;
+  private bannerOverlayEl!: HTMLElement;
+
+  private activePhoneTab: 'missions' | 'empire' | 'shop' | 'city' | 'cheats' = 'missions';
+  private lastCash = 0;
+  private lastCompleted: Set<number> = new Set();
+  private lastUnlocked: Set<WeaponId> = new Set();
+  private lastOwnedBusinesses: Set<string> = new Set();
+  private lastOwnedOutfits: Set<OutfitStyleId> = new Set(['default']);
+  private lastActiveOutfit: OutfitStyleId = 'default';
+  private lastHasDog = false;
+  private lastTimePreset: TimePreset = 'dynamic';
+  private lastWeather: WeatherType = 'clear';
+  private lastActiveMissionId: number | null = null;
+  private lastMuted = false;
+  private lastInVehicle = false;
+  private lastWantedLevel = 0;
+  private lastCasinoResult = 'Выбери цвет и сделай ставку ($500)';
+
+  constructor(container: HTMLElement, callbacks: HudCallbacks) {
+    this.root = container;
+    this.cb = callbacks;
+    this.buildDom();
+  }
+
+  private buildDom(): void {
+    this.root.innerHTML = `
+      <div id="door-fade" class="door-fade"></div>
+      <div id="damage-vignette"></div>
+      <div id="ability-vignette"></div>
+      <div id="crosshair"><span class="ch-dot"></span></div>
+
+      <!-- CINEMATIC WIDESCREEN CUTSCENE LAYER -->
+      <div id="cutscene-layer" class="cutscene-layer hidden">
+        <div class="cs-bar cs-bar-top">
+          <div class="cs-meta">
+            <span id="cs-chapter" class="cs-chapter">АКТ I</span>
+            <span id="cs-shot" class="cs-shot">КАДР 1 / 5</span>
+          </div>
+          <div class="cs-controls">
+            <button id="btn-cs-next" class="cs-btn">Далее [Пробел]</button>
+            <button id="btn-cs-skip" class="cs-btn cs-btn-skip">Пропустить [Enter]</button>
+          </div>
+        </div>
+
+        <div id="cs-title-wrap" class="cs-title-wrap hidden">
+          <div id="cs-title-main" class="cs-title-main"></div>
+          <div id="cs-title-sub" class="cs-title-sub"></div>
+        </div>
+
+        <div class="cs-bar cs-bar-bottom">
+          <div id="cs-sub-wrap" class="cs-sub-wrap"></div>
+          <div class="cs-prog-track"><div id="cs-prog-fill" class="cs-prog-fill"></div></div>
+        </div>
+      </div>
+
+      <!-- IN-GAME HUD -->
+      <div id="hud-layer" class="hidden">
+        <div class="hud-top-left">
+          <div class="hud-brand-pill">
+            <span class="pill-tag">GTA VII</span>
+            <span class="pill-city">САНТА-ВЕРА</span>
+          </div>
+          <div class="hud-key-hints">
+            <span><b>Tab</b> Смартфон</span>
+            <span><b>E</b> Войти / Действие</span>
+            <span><b>T / V</b> Герой / Способность</span>
+            <span><b>F</b> Авто</span>
+            <span><b>H</b> Сигнал</span>
+            <span><b>B</b> Патруль</span>
+            <span><b>R</b> Радио</span>
+          </div>
+        </div>
+
+        <div class="hud-top-center">
+          <div id="indoor-banner" class="indoor-banner hidden">
+            <div class="indoor-banner-text">
+              <span class="indoor-dot"></span>
+              <span id="indoor-title">Внутри помещения</span>
+            </div>
+            <button id="btn-exit-indoor" class="indoor-exit-btn">🚪 Выйти [Backspace]</button>
+          </div>
+
+          <div id="objective-box" class="objective-box hidden">
+            <div class="obj-header">
+              <span class="obj-badge">ЦЕЛЬ</span>
+              <span id="mission-timer" class="mission-timer hidden">01:30</span>
+            </div>
+            <div id="objective-main" class="obj-main"></div>
+            <div id="objective-sub" class="obj-sub"></div>
+          </div>
+
+          <div id="boss-bar-box" class="boss-bar-box hidden">
+            <div id="boss-name" class="boss-name"></div>
+            <div class="boss-track"><div id="boss-fill" class="boss-fill"></div></div>
+          </div>
+        </div>
+
+        <div class="hud-top-right">
+          <div class="hud-meta-row">
+            <span id="hud-vera-id" class="hud-vera-id clean">VERA-ID: ЧИСТ</span>
+            <span id="hud-district" class="hud-district">Склоны Морро-Сол</span>
+            <span id="hud-time-phase" class="hud-time-phase">☀ День</span>
+            <span id="hud-clock" class="hud-clock">08:45</span>
+          </div>
+          <div id="hud-stars" class="hud-stars"></div>
+          <div id="wanted-status-panel" class="wanted-status-panel hidden">
+            <div class="wanted-phase-row">
+              <span id="wanted-phase-badge" class="wanted-phase-badge pursuit">ПОГОНЯ</span>
+              <span id="wanted-forces" class="wanted-forces"></span>
+            </div>
+            <div id="evade-track" class="evade-track hidden">
+              <div id="evade-fill" class="evade-fill"></div>
+            </div>
+          </div>
+          <div id="hud-cash" class="hud-cash">$000,900</div>
+          <div id="police-dispatch" class="police-dispatch hidden">
+            <span id="police-dispatch-code" class="dispatch-code">10-80</span>
+            <span id="police-dispatch-text" class="dispatch-text"></span>
+          </div>
+          <div class="hud-weapon-card">
+            <div class="hud-weapon-top">
+              <span id="hud-weapon-name">СОКОЛ-9</span>
+              <span id="hud-weapon-ammo">90</span>
+            </div>
+            <div id="hud-weapon-slots" class="hud-weapon-slots"></div>
+          </div>
+        </div>
+
+        <div class="hud-bottom-left">
+          <div id="hero-switch-bar" class="hero-switch-bar"></div>
+          <div class="minimap-shell">
+            <canvas id="minimap-canvas" width="204" height="204"></canvas>
+          </div>
+          <div class="vitals-bars">
+            <div class="vital-track hp-track"><div id="hp-fill" class="vital-fill hp-fill"></div></div>
+            <div class="vital-track armor-track"><div id="armor-fill" class="vital-fill armor-fill"></div></div>
+          </div>
+          <div class="special-row">
+            <div class="vital-track special-track"><div id="special-fill" class="vital-fill special-fill"></div></div>
+            <span id="special-label" class="special-label">[V] Адреналин</span>
+          </div>
+        </div>
+
+        <div class="hud-bottom-center">
+          <div id="arrest-alert" class="arrest-alert hidden">
+            <div class="arrest-title">🚨 ПОЛИЦИЯ ПРОВОДИТ ЗАДЕРЖАНИЕ — БЕГИТЕ!</div>
+            <div class="arrest-track"><div id="arrest-fill" class="arrest-fill"></div></div>
+          </div>
+          <button id="interact-prompt" class="interact-prompt hidden" type="button"></button>
+          <div id="dialogue-box" class="dialogue-box hidden"></div>
+        </div>
+
+        <div id="vehicle-panel" class="hud-bottom-right hidden">
+          <div id="radio-banner" class="radio-banner">RADIO VERA 104.7</div>
+          <div class="speedo-card">
+            <div class="speedo-top">
+              <span id="speed-val" class="speed-val">0</span>
+              <span class="speed-unit">КМ/Ч</span>
+            </div>
+            <div id="vehicle-name" class="vehicle-name">Аврора GT Turbo</div>
+            <div id="vehicle-extra" class="vehicle-extra hidden"></div>
+            <div class="nitro-row">
+              <span>NITRO [Shift]</span>
+              <div class="nitro-track"><div id="nitro-fill" class="nitro-fill"></div></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="toast-container" class="toast-container"></div>
+      </div>
+
+      <!-- INTERACTIVE BUILDING INTERIOR MODAL -->
+      <div id="interior-modal" class="overlay-screen hidden">
+        <div class="interior-shell">
+          <div id="interior-header" class="interior-header"></div>
+          <div id="interior-body" class="interior-body"></div>
+        </div>
+      </div>
+
+      <!-- MAIN MENU -->
+      <div id="main-menu" class="overlay-screen">
+        <div class="menu-backdrop-grad"></div>
+        <div class="menu-card">
+          <div class="logo-kicker">OPEN-WORLD 3D ACTION • THREE.JS • MEGA-MAP 7×7</div>
+          <h1 class="game-logo">GTA <span>VII</span></h1>
+          <div class="game-subtitle">САНТА-ВЕРА • БОЛЬШАЯ КАРТА, КАТСЦЕНЫ И МЕДЛЕННЫЙ СЮЖЕТ</div>
+          <p class="menu-story-lead">
+            Огромный мегаполис на 49 кварталов с широким пляжем <b>Сол-Бич</b>, колесом обозрения, яхт-мариной и
+            островом с маяком. <b>Кинематографичные 3D-катсцены</b>, живая смена дня и ночи (солнце, луна и звёзды),
+            <b>13 интерактивных зданий и магазинов</b> (убежище, оружейная, супермаркет с ограблением, бутик 3D-одежды,
+            автосалон, казино, кафе, банк) и <b>неспешный 10-миссионный сюжет</b> в трёх актах!
+          </p>
+          <div class="menu-actions">
+            <button id="btn-continue" class="btn-gta btn-primary hidden">ПРОДОЛЖИТЬ СЮЖЕТ</button>
+            <button id="btn-new-game" class="btn-gta btn-primary">НАЧАТЬ СЮЖЕТ (С КАТСЦЕНОЙ)</button>
+            <button id="btn-free-roam" class="btn-gta btn-secondary">СВОБОДНАЯ ИГРА</button>
+          </div>
+          <div class="menu-controls-grid">
+            <div><b>WASD</b> — Ходьба / Вождение / Полёт</div>
+            <div><b>Мышь / Q E</b> — Камера и прицел</div>
+            <div><b>E / G (у входа)</b> — Войти в магазин / здание</div>
+            <div><b>T / V</b> — Смена героя (3) / Способность</div>
+            <div><b>F</b> — Сесть / Выйти из авто</div>
+            <div><b>Пробел / X</b> — Дрифт • Взлёт / Погружение</div>
+            <div><b>1 – 5 / ЛКМ</b> — Оружие и стрельба</div>
+            <div><b>Tab / P</b> — Смартфон (10 миссий, Погода, Время)</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- PAUSE MENU -->
+      <div id="pause-menu" class="overlay-screen hidden">
+        <div class="modal-panel">
+          <div class="modal-kicker">САНТА-ВЕРА • VERA-OS</div>
+          <h2 class="modal-title">ПАУЗА</h2>
+          <div class="modal-buttons">
+            <button id="btn-resume" class="btn-gta btn-primary">ПРОДОЛЖИТЬ</button>
+            <button id="btn-open-phone" class="btn-gta btn-secondary">СМАРТФОН (СЮЖЕТ / БИЗНЕС / ПОГОДА / ЧИТЫ)</button>
+            <button id="btn-to-menu" class="btn-gta btn-ghost">ГЛАВНОЕ МЕНЮ</button>
+          </div>
+          <div class="pause-tips">
+            Подсказка: Цветные светящиеся кольца перед магазинами, казино, кафе, автосалоном, бутиком и квартирой —
+            это <b>интерактивные здания</b>! Подходи к ним и жми <b>E</b> (или <b>G</b>). В своей квартире можно поспать (+8 часов).
+          </div>
+        </div>
+      </div>
+
+      <!-- IN-GAME SMARTPHONE -->
+      <div id="phone-modal" class="overlay-screen hidden">
+        <div class="phone-shell">
+          <div class="phone-top-bar">
+            <div class="phone-brand">VERA-OS 7.0 • СМАРТФОН САНТА-ВЕРЫ</div>
+            <button id="btn-close-phone" class="phone-close">✕</button>
+          </div>
+          <div class="phone-tabs phone-tabs-5">
+            <button class="phone-tab active" data-tab="missions">Сюжет (10)</button>
+            <button class="phone-tab" data-tab="empire">Империя</button>
+            <button class="phone-tab" data-tab="shop">Рынок</button>
+            <button class="phone-tab" data-tab="city">Город</button>
+            <button class="phone-tab" data-tab="cheats">Читы</button>
+          </div>
+          <div id="phone-body" class="phone-body"></div>
+        </div>
+      </div>
+
+      <!-- CINEMATIC BANNERS -->
+      <div id="banner-overlay" class="banner-overlay hidden"></div>
+    `;
+
+    this.minimapCanvas = this.root.querySelector('#minimap-canvas')!;
+    this.hudLayer = this.root.querySelector('#hud-layer')!;
+    this.cashEl = this.root.querySelector('#hud-cash')!;
+    this.starsEl = this.root.querySelector('#hud-stars')!;
+    this.wantedStatusEl = this.root.querySelector('#wanted-status-panel')!;
+    this.wantedPhaseBadgeEl = this.root.querySelector('#wanted-phase-badge')!;
+    this.wantedForcesEl = this.root.querySelector('#wanted-forces')!;
+    this.evadeTrackEl = this.root.querySelector('#evade-track')!;
+    this.evadeFillEl = this.root.querySelector('#evade-fill')!;
+    this.policeDispatchEl = this.root.querySelector('#police-dispatch')!;
+    this.policeDispatchCodeEl = this.root.querySelector('#police-dispatch-code')!;
+    this.policeDispatchTextEl = this.root.querySelector('#police-dispatch-text')!;
+    this.arrestAlertEl = this.root.querySelector('#arrest-alert')!;
+    this.arrestFillEl = this.root.querySelector('#arrest-fill')!;
+    this.clockEl = this.root.querySelector('#hud-clock')!;
+    this.timePhaseEl = this.root.querySelector('#hud-time-phase')!;
+    this.districtEl = this.root.querySelector('#hud-district')!;
+    this.veraIdEl = this.root.querySelector('#hud-vera-id')!;
+    this.weaponNameEl = this.root.querySelector('#hud-weapon-name')!;
+    this.weaponAmmoEl = this.root.querySelector('#hud-weapon-ammo')!;
+    this.weaponSlotsEl = this.root.querySelector('#hud-weapon-slots')!;
+    this.hpFillEl = this.root.querySelector('#hp-fill')!;
+    this.armorFillEl = this.root.querySelector('#armor-fill')!;
+    this.specialFillEl = this.root.querySelector('#special-fill')!;
+    this.specialLabelEl = this.root.querySelector('#special-label')!;
+    this.heroSwitchEl = this.root.querySelector('#hero-switch-bar')!;
+    this.objectiveBoxEl = this.root.querySelector('#objective-box')!;
+    this.objectiveMainEl = this.root.querySelector('#objective-main')!;
+    this.objectiveSubEl = this.root.querySelector('#objective-sub')!;
+    this.timerEl = this.root.querySelector('#mission-timer')!;
+    this.bossBarBoxEl = this.root.querySelector('#boss-bar-box')!;
+    this.bossNameEl = this.root.querySelector('#boss-name')!;
+    this.bossFillEl = this.root.querySelector('#boss-fill')!;
+    this.vehiclePanelEl = this.root.querySelector('#vehicle-panel')!;
+    this.speedValEl = this.root.querySelector('#speed-val')!;
+    this.vehicleNameEl = this.root.querySelector('#vehicle-name')!;
+    this.vehicleExtraEl = this.root.querySelector('#vehicle-extra')!;
+    this.nitroFillEl = this.root.querySelector('#nitro-fill')!;
+    this.radioBannerEl = this.root.querySelector('#radio-banner')!;
+    this.interactPromptEl = this.root.querySelector('#interact-prompt')!;
+    this.dialogueBoxEl = this.root.querySelector('#dialogue-box')!;
+    this.toastContainerEl = this.root.querySelector('#toast-container')!;
+    this.damageVignetteEl = this.root.querySelector('#damage-vignette')!;
+    this.abilityVignetteEl = this.root.querySelector('#ability-vignette')!;
+    this.crosshairEl = this.root.querySelector('#crosshair')!;
+
+    this.cutsceneLayerEl = this.root.querySelector('#cutscene-layer')!;
+    this.csChapterEl = this.root.querySelector('#cs-chapter')!;
+    this.csShotEl = this.root.querySelector('#cs-shot')!;
+    this.csTitleWrapEl = this.root.querySelector('#cs-title-wrap')!;
+    this.csTitleMainEl = this.root.querySelector('#cs-title-main')!;
+    this.csTitleSubEl = this.root.querySelector('#cs-title-sub')!;
+    this.csSubWrapEl = this.root.querySelector('#cs-sub-wrap')!;
+    this.csProgFillEl = this.root.querySelector('#cs-prog-fill')!;
+
+    this.interiorModalEl = this.root.querySelector('#interior-modal')!;
+    this.interiorHeaderEl = this.root.querySelector('#interior-header')!;
+    this.interiorBodyEl = this.root.querySelector('#interior-body')!;
+    this.doorFadeEl = this.root.querySelector('#door-fade')!;
+    this.indoorBannerEl = this.root.querySelector('#indoor-banner')!;
+    this.indoorTitleEl = this.root.querySelector('#indoor-title')!;
+
+    this.mainMenuEl = this.root.querySelector('#main-menu')!;
+    this.continueBtnEl = this.root.querySelector('#btn-continue')!;
+    this.pauseMenuEl = this.root.querySelector('#pause-menu')!;
+    this.phoneModalEl = this.root.querySelector('#phone-modal')!;
+    this.phoneBodyEl = this.root.querySelector('#phone-body')!;
+    this.bannerOverlayEl = this.root.querySelector('#banner-overlay')!;
+
+    this.root.querySelector('#btn-new-game')!.addEventListener('click', () => this.cb.onStartNewGame());
+    this.continueBtnEl.addEventListener('click', () => this.cb.onContinueGame());
+    this.root.querySelector('#btn-free-roam')!.addEventListener('click', () => this.cb.onStartFreeRoam());
+    this.root.querySelector('#btn-resume')!.addEventListener('click', () => this.cb.onResumeGame());
+    this.root.querySelector('#btn-open-phone')!.addEventListener('click', () => this.cb.onOpenPhone());
+    this.root.querySelector('#btn-to-menu')!.addEventListener('click', () => this.cb.onReturnToMenu());
+    this.root.querySelector('#btn-close-phone')!.addEventListener('click', () => this.cb.onResumeGame());
+
+    this.root.querySelector('#btn-cs-next')!.addEventListener('click', () => this.cb.onCutsceneNext());
+    this.root.querySelector('#btn-cs-skip')!.addEventListener('click', () => this.cb.onCutsceneSkip());
+    this.root.querySelector('#btn-exit-indoor')!.addEventListener('click', () => this.cb.onExitInteriorRoom());
+    this.interactPromptEl.addEventListener('click', () => this.cb.onInteractButtonClick());
+
+    this.root.querySelectorAll('.phone-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tab = (btn as HTMLElement).dataset.tab as 'missions' | 'empire' | 'shop' | 'city' | 'cheats';
+        this.activePhoneTab = tab;
+        this.root.querySelectorAll('.phone-tab').forEach((b) => b.classList.toggle('active', b === btn));
+        this.renderPhoneContent();
+      });
+    });
+
+    this.heroSwitchEl.innerHTML = PROTAGONIST_ORDER.map((pid) => {
+      const p = PROTAGONISTS[pid];
+      return `<button class="hero-chip" data-hero="${pid}" style="--hero-col:${p.accent}">${p.shortName}</button>`;
+    }).join('');
+    this.heroSwitchEl.querySelectorAll('[data-hero]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const pid = (el as HTMLElement).dataset.hero as ProtagonistId;
+        this.cb.onSelectProtagonist(pid);
+      });
+    });
+  }
+
+  public setHasSave(hasSave: boolean): void {
+    this.continueBtnEl.classList.toggle('hidden', !hasSave);
+  }
+
+  public setMode(mode: GameMode): void {
+    this.mainMenuEl.classList.toggle('hidden', mode !== 'menu');
+    this.pauseMenuEl.classList.toggle('hidden', mode !== 'paused');
+    this.phoneModalEl.classList.toggle('hidden', mode !== 'phone');
+    this.cutsceneLayerEl.classList.toggle('hidden', mode !== 'cutscene');
+    this.interiorModalEl.classList.toggle('hidden', mode !== 'interior');
+    this.hudLayer.classList.toggle('hidden', mode === 'menu' || mode === 'cutscene');
+
+    if (mode === 'phone') {
+      this.renderPhoneContent();
+    }
+    if (mode === 'playing') {
+      this.bannerOverlayEl.classList.add('hidden');
+    }
+  }
+
+  public updateCutscene(snap: CutsceneHudSnapshot): void {
+    if (!snap.active) return;
+    this.csChapterEl.textContent = snap.chapterLabel || 'САНТА-ВЕРА';
+    this.csShotEl.textContent = `КАДР ${snap.shotIndex} / ${snap.totalShots}`;
+    this.csProgFillEl.style.width = `${Math.round(snap.progress * 100)}%`;
+
+    if (snap.titleCard) {
+      this.csTitleWrapEl.classList.remove('hidden');
+      this.csTitleMainEl.textContent = snap.titleCard;
+      this.csTitleSubEl.textContent = snap.titleSub;
+    } else {
+      this.csTitleWrapEl.classList.add('hidden');
+    }
+
+    if (snap.subtitle) {
+      const p = snap.speaker ? PORTRAITS[snap.speaker] ?? PORTRAITS.mateo : null;
+      this.csSubWrapEl.innerHTML = `
+        ${p ? `<div class="cs-avatar" style="background:${p.bg}; border-color:${p.accent}">${p.svg}</div>` : ''}
+        <div class="cs-sub-text-col">
+          ${
+            snap.speakerName
+              ? `<div class="cs-speaker" style="color:${p?.accent ?? '#fbbf24'}">${snap.speakerName} <span>• ${snap.speakerRole}</span></div>`
+              : ''
+          }
+          <div class="cs-line">${snap.subtitle}</div>
+        </div>
+      `;
+    } else {
+      this.csSubWrapEl.innerHTML = '';
+    }
+  }
+
+  public triggerDoorFade(onMidpoint: () => void): void {
+    this.doorFadeEl.classList.add('active');
+    setTimeout(() => {
+      onMidpoint();
+      setTimeout(() => {
+        this.doorFadeEl.classList.remove('active');
+      }, 90);
+    }, 170);
+  }
+
+  public setIndoorBanner(building: InteractiveBuildingDef | null): void {
+    if (!building) {
+      this.indoorBannerEl.classList.add('hidden');
+      return;
+    }
+    this.indoorBannerEl.classList.remove('hidden');
+    this.indoorTitleEl.textContent = `${building.icon} ${building.name} — подходи к маркерам [E] или иди к зелёной двери ВЫХОД`;
+  }
+
+  public openInterior(
+    building: InteractiveBuildingDef,
+    state: {
+      cash: number;
+      unlockedWeapons: Set<WeaponId>;
+      ownedBusinesses: Set<string>;
+      ownedOutfits: Set<OutfitStyleId>;
+      activeOutfit: OutfitStyleId;
+      hasPetDog: boolean;
+      inVehicle: boolean;
+      wantedLevel: number;
+    }
+  ): void {
+    this.activeInteriorBuilding = building;
+    this.interiorMessage = '';
+    this.lastCash = state.cash;
+    this.lastUnlocked = state.unlockedWeapons;
+    this.lastOwnedBusinesses = state.ownedBusinesses;
+    this.lastOwnedOutfits = state.ownedOutfits;
+    this.lastActiveOutfit = state.activeOutfit;
+    this.lastHasDog = state.hasPetDog;
+    this.lastInVehicle = state.inVehicle;
+    this.lastWantedLevel = state.wantedLevel;
+    this.renderInterior();
+  }
+
+  public refreshInteriorState(state: {
+    cash: number;
+    unlockedWeapons: Set<WeaponId>;
+    ownedBusinesses: Set<string>;
+    ownedOutfits: Set<OutfitStyleId>;
+    activeOutfit: OutfitStyleId;
+    hasPetDog: boolean;
+    inVehicle: boolean;
+    wantedLevel: number;
+  }): void {
+    this.lastCash = state.cash;
+    this.lastUnlocked = state.unlockedWeapons;
+    this.lastOwnedBusinesses = state.ownedBusinesses;
+    this.lastOwnedOutfits = state.ownedOutfits;
+    this.lastActiveOutfit = state.activeOutfit;
+    this.lastHasDog = state.hasPetDog;
+    this.lastInVehicle = state.inVehicle;
+    this.lastWantedLevel = state.wantedLevel;
+    if (this.activeInteriorBuilding) this.renderInterior();
+  }
+
+  private renderInterior(): void {
+    const b = this.activeInteriorBuilding;
+    if (!b) return;
+
+    this.interiorHeaderEl.innerHTML = `
+      <div class="int-head-left">
+        <span class="int-icon" style="border-color:${b.color}; color:${b.color}">${b.icon}</span>
+        <div>
+          <div class="int-district" style="color:${b.color}">${b.district}</div>
+          <div class="int-title">${b.name}</div>
+          <div class="int-sub">${b.subtitle}</div>
+        </div>
+      </div>
+      <div class="int-head-right">
+        <div class="int-cash">$${Math.floor(this.lastCash).toLocaleString('en-US')}</div>
+        <button id="btn-close-interior" class="phone-close">✕ Выйти</button>
+      </div>
+    `;
+    this.interiorHeaderEl.querySelector('#btn-close-interior')!.addEventListener('click', () => this.cb.onCloseInterior());
+
+    let content = '';
+    const msgBanner = this.interiorMessage
+      ? `<div class="int-feedback">${this.interiorMessage}</div>`
+      : '';
+
+    if (b.type === 'safehouse') {
+      content = `
+        <div class="int-section-title">Отдых и время суток (Сохраняет игру и восстанавливает 100% HP)</div>
+        <div class="phone-list">
+          <div class="shop-row">
+            <div><div class="shop-name">🛏 Поспать (+8 часов)</div><div class="shop-desc">Плавный переход ко следующему времени суток, полное лечение и автосохранение</div></div>
+            <button class="btn-mini btn-accent" data-int-act="sleep_8h">Поспать</button>
+          </div>
+          <div class="shop-row">
+            <div><div class="shop-name">🌅 Встать на рассвете (06:30) / 🌇 До заката (18:45) / 🌙 До ночи (22:30)</div><div class="shop-desc">Выбери атмосферу города перед следующей миссией</div></div>
+            <div style="display:flex;gap:6px">
+              <button class="btn-mini btn-muted" data-int-act="sleep_to" data-payload="6.5">Утро</button>
+              <button class="btn-mini btn-muted" data-int-act="sleep_to" data-payload="18.75">Закат</button>
+              <button class="btn-mini btn-muted" data-int-act="sleep_to" data-payload="22.5">Ночь</button>
+            </div>
+          </div>
+          <div class="shop-row">
+            <div><div class="shop-name">🐕 Пёс-компаньон «Рекс»</div><div class="shop-desc">Ваш верный охранник в Морро-Сол</div></div>
+            <button class="btn-mini ${this.lastHasDog ? 'btn-muted' : 'btn-accent'}" data-int-act="adopt_dog">${this.lastHasDog ? '✓ Уже с вами' : 'Приютить $800'}</button>
+          </div>
+        </div>
+        <div class="int-section-title" style="margin-top:14px">Быстрая смена протагониста</div>
+        <div class="preset-grid">
+          ${PROTAGONIST_ORDER.map(
+            (pid) =>
+              `<button class="btn-mini btn-muted" data-int-act="switch_hero" data-payload="${pid}">${PROTAGONISTS[pid].name}</button>`
+          ).join('')}
+        </div>
+      `;
+    } else if (b.type === 'gunshop') {
+      const gunItems: { id: string; name: string; desc: string; price: number; owned?: boolean }[] = [
+        { id: 'pistol', name: WEAPONS.pistol.name, desc: 'Надёжный 9мм пистолет (+90 патр.)', price: WEAPONS.pistol.price, owned: this.lastUnlocked.has('pistol') },
+        { id: 'smg', name: WEAPONS.smg.name, desc: 'Скорострельный ПП (+160 патр.)', price: WEAPONS.smg.price, owned: this.lastUnlocked.has('smg') },
+        { id: 'rifle', name: WEAPONS.rifle.name, desc: 'Штурмовая винтовка (+150 патр.)', price: WEAPONS.rifle.price, owned: this.lastUnlocked.has('rifle') },
+        { id: 'grenade', name: WEAPONS.grenade.name, desc: 'Осколочные гранаты (+5 шт.)', price: WEAPONS.grenade.price },
+        { id: 'ammo', name: 'Полный боекомплект (все слоты)', desc: 'Максимальный запас патронов для всего оружия', price: 350 },
+        { id: 'armor', name: 'Тяжёлый кевларовый жилет (+100%)', desc: 'Поглощает 72% урона от пуль', price: 420 },
+      ];
+      content = `
+        <div class="phone-list">
+          ${gunItems
+            .map(
+              (it) => `
+              <div class="shop-row">
+                <div><div class="shop-name">${it.name}</div><div class="shop-desc">${it.desc}</div></div>
+                <button class="btn-mini btn-accent" data-int-act="buy_shop" data-payload="${it.id}">${it.owned ? 'Докупить патр.' : `$${it.price}`}</button>
+              </div>
+            `
+            )
+            .join('')}
+        </div>
+      `;
+    } else if (b.type === 'supermarket') {
+      content = `
+        <div class="phone-list">
+          <div class="shop-row">
+            <div><div class="shop-name">☕ Эспрессо «Санта-Вера»</div><div class="shop-desc">+50% к шкале способности героя и +15 HP</div></div>
+            <button class="btn-mini btn-accent" data-int-act="buy_food" data-payload="coffee">$40</button>
+          </div>
+          <div class="shop-row">
+            <div><div class="shop-name">⚡ Энергетик «Неон-Шок»</div><div class="shop-desc">100% шкала способности героя и +25 HP</div></div>
+            <button class="btn-mini btn-accent" data-int-act="buy_food" data-payload="energy">$90</button>
+          </div>
+          <div class="shop-row">
+            <div><div class="shop-name">🥪 Горячий ланч-бокс</div><div class="shop-desc">Восстанавливает +65 здоровья</div></div>
+            <button class="btn-mini btn-accent" data-int-act="buy_food" data-payload="meal">$120</button>
+          </div>
+          <div class="shop-row">
+            <div><div class="shop-name">🩹 Дорожная аптечка</div><div class="shop-desc">Полное восстановление 100% HP</div></div>
+            <button class="btn-mini btn-accent" data-int-act="buy_food" data-payload="medkit">$220</button>
+          </div>
+          <div class="shop-row" style="border-color:rgba(239,68,68,0.45); background:rgba(239,68,68,0.08)">
+            <div><div class="shop-name" style="color:#f87171">💥 ОГРАБИТЬ КАССУ МАГАЗИНА</div><div class="shop-desc">Быстрая наличка (+$550–$950), но мгновенно сработает тревога VERA-ID ★★!</div></div>
+            <button class="btn-mini btn-danger" data-int-act="rob_store" data-payload="${b.id}">Ограбить!</button>
+          </div>
+        </div>
+      `;
+    } else if (b.type === 'boutique') {
+      content = `
+        <div class="int-section-title">Примерь и смени 3D-костюм своего героя в реальном времени:</div>
+        <div class="phone-list">
+          ${OUTFIT_ORDER.map((oid) => {
+            const st = OUTFIT_STYLES[oid];
+            const owned = this.lastOwnedOutfits.has(oid);
+            const active = this.lastActiveOutfit === oid;
+            return `
+              <div class="shop-row" style="${active ? 'border-color:#e879f9;background:rgba(232,121,249,0.12)' : ''}">
+                <div>
+                  <div class="shop-name" style="color:${st.accent}">${st.name} ${active ? '✓ НАДЕТО' : ''}</div>
+                  <div class="shop-desc">${st.desc}</div>
+                </div>
+                <button class="btn-mini ${active ? 'btn-muted' : 'btn-accent'}" data-int-act="buy_outfit" data-payload="${oid}">
+                  ${active ? 'Надето' : owned ? 'Надеть' : `$${st.price}`}
+                </button>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    } else if (b.type === 'dealership') {
+      const cars: { type: VehicleType; name: string; desc: string; price: number }[] = [
+        { type: 'sedan', name: 'Вера-Седан 24', desc: 'Комфортный городской седан — подача прямо к салону', price: 600 },
+        { type: 'suv', name: 'Титан 4x4', desc: 'Тяжёлый внедорожник с усиленной броней кузова', price: 950 },
+        { type: 'sports', name: 'Аврора GT Turbo', desc: 'Легендарное купе с нитро и неоновой подсветкой', price: 1400 },
+        { type: 'van', name: 'Бронефургон «Гром»', desc: 'Максимальная прочность 460 HP для штурмов', price: 1800 },
+        { type: 'sub', name: '🌊 Катер-субмарина «Нептун-7»', desc: 'Швартуется у Пирса Сол-Бич — ходи по океану и ныряй!', price: 2000 },
+        { type: 'hovercar', name: '✈ Летающий гиперкар «Вера-Аэро X1»', desc: 'Вертикальный взлёт над небоскрёбами (Пробел ↑ / X ↓)!', price: 2800 },
+      ];
+      content = `
+        <div class="phone-list">
+          ${cars
+            .map(
+              (c) => `
+              <div class="shop-row">
+                <div><div class="shop-name">${c.name}</div><div class="shop-desc">${c.desc}</div></div>
+                <button class="btn-mini btn-accent" data-int-act="buy_car" data-payload="${c.type}">$${c.price.toLocaleString('en-US')}</button>
+              </div>
+            `
+            )
+            .join('')}
+        </div>
+      `;
+    } else if (b.type === 'casino') {
+      const owned = this.lastOwnedBusinesses.has('sol_casino');
+      content = `
+        <div class="phone-list">
+          <div class="shop-row">
+            <div>
+              <div class="shop-name">🎡 Европейская рулетка (ставка $500)</div>
+              <div class="shop-desc">Красное / Чёрное (x2) или Зелёный Zero (x8)!</div>
+            </div>
+            <div style="display:flex;gap:5px">
+              <button class="btn-mini" style="background:#dc2626;color:#fff" data-int-act="casino_bet" data-payload="red:500">Красн.</button>
+              <button class="btn-mini" style="background:#1e293b;color:#fff" data-int-act="casino_bet" data-payload="black:500">Чёрн.</button>
+              <button class="btn-mini" style="background:#16a34a;color:#fff" data-int-act="casino_bet" data-payload="zero:500">0 (x8)</button>
+            </div>
+          </div>
+          <div class="shop-row">
+            <div>
+              <div class="shop-name">💎 VIP-рулетка хайроллеров (ставка $1,500)</div>
+              <div class="shop-desc">Большие ставки — до $12,000 за один спин!</div>
+            </div>
+            <div style="display:flex;gap:5px">
+              <button class="btn-mini" style="background:#dc2626;color:#fff" data-int-act="casino_bet" data-payload="red:1500">Красн.</button>
+              <button class="btn-mini" style="background:#1e293b;color:#fff" data-int-act="casino_bet" data-payload="black:1500">Чёрн.</button>
+              <button class="btn-mini" style="background:#16a34a;color:#fff" data-int-act="casino_bet" data-payload="zero:1500">0 (x8)</button>
+            </div>
+          </div>
+          <div class="shop-row">
+            <div>
+              <div class="shop-name">🎰 Автомат «Тройная семёрка 777» ($300)</div>
+              <div class="shop-desc">Крути барабан — Джекпот 7-7-7 приносит $3,000!</div>
+            </div>
+            <button class="btn-mini btn-accent" data-int-act="play_slots" data-payload="300">Крутить ($300)</button>
+          </div>
+          <div class="shop-row">
+            <div><div class="shop-name">🏛 Купить долю в Казино «Сол-Бич Палас»</div><div class="shop-desc">Пассивный доход +$1,850 каждые 20 сек</div></div>
+            <button class="btn-mini ${owned ? 'btn-muted' : 'btn-accent'}" data-int-act="buy_biz" data-payload="sol_casino">${owned ? '✓ В собственности' : '$11,000'}</button>
+          </div>
+        </div>
+      `;
+    } else if (b.type === 'club') {
+      const owned = this.lastOwnedBusinesses.has('club_mirage');
+      content = `
+        <div class="phone-list">
+          <div class="shop-row">
+            <div><div class="shop-name">🍸 Неоновый коктейль «Мираж»</div><div class="shop-desc">+50 HP и +65% к способности героя</div></div>
+            <button class="btn-mini btn-accent" data-int-act="buy_food" data-payload="cocktail">$80</button>
+          </div>
+          <div class="shop-row">
+            <div><div class="shop-name">🗣 Поговорить с барменом (Слухи Санта-Веры)</div><div class="shop-desc">Узнать секреты карты, локации и советы по городу</div></div>
+            <button class="btn-mini btn-muted" data-int-act="club_rumor">Узнать инсайд</button>
+          </div>
+          <div class="shop-row">
+            <div><div class="shop-name">💎 Купить Ночной клуб «Мираж»</div><div class="shop-desc">Пассивный доход +$650 каждые 20 сек</div></div>
+            <button class="btn-mini ${owned ? 'btn-muted' : 'btn-accent'}" data-int-act="buy_biz" data-payload="club_mirage">${owned ? '✓ В собственности' : '$4,500'}</button>
+          </div>
+        </div>
+      `;
+    } else if (b.type === 'cafe') {
+      content = `
+        <div class="phone-list">
+          <div class="shop-row">
+            <div><div class="shop-name">☕ Пляжный эспрессо</div><div class="shop-desc">+45% заряда способности и +20 HP</div></div>
+            <button class="btn-mini btn-accent" data-int-act="buy_food" data-payload="coffee">$35</button>
+          </div>
+          <div class="shop-row">
+            <div><div class="shop-name">🌮 Фирменные тако «Сол-Бич»</div><div class="shop-desc">Свежайший улов с пирса (+60 HP)</div></div>
+            <button class="btn-mini btn-accent" data-int-act="buy_food" data-payload="taco">$75</button>
+          </div>
+          <div class="shop-row">
+            <div><div class="shop-name">🍹 Смузи «Золотой закат»</div><div class="shop-desc">Полное восстановление 100% HP и +50% способности</div></div>
+            <button class="btn-mini btn-accent" data-int-act="buy_food" data-payload="smoothie">$110</button>
+          </div>
+        </div>
+      `;
+    } else if (b.type === 'tuning') {
+      const colors = [
+        { name: 'Алый неон', hex: '0xff2a6d', css: '#ff2a6d' },
+        { name: 'Кибер-циан', hex: '0x05d9e8', css: '#05d9e8' },
+        { name: 'Золото Сол-Бич', hex: '0xfbbf24', css: '#fbbf24' },
+        { name: 'Ультрафиолет', hex: '0xa855f7', css: '#a855f7' },
+        { name: 'Белый перламутр', hex: '0xf8fafc', css: '#f8fafc' },
+        { name: 'Чёрный стелс', hex: '0x111827', css: '#1e293b' },
+      ];
+      content = `
+        <div class="phone-list">
+          <div class="shop-row">
+            <div><div class="shop-name">🔧 Капитальный ремонт + сброс VERA-ID (0★)</div><div class="shop-desc">${this.lastInVehicle ? 'Восстанавливает 100% прочности авто и снимает розыск' : 'Заезжай внутрь прямо на машине!'}</div></div>
+            <button class="btn-mini ${this.lastInVehicle ? 'btn-accent' : 'btn-muted'}" data-int-act="tune_repair">$300</button>
+          </div>
+        </div>
+        <div class="int-section-title" style="margin-top:14px">Покрасочная камера ($150 — выбери цвет кузова):</div>
+        <div class="paint-grid">
+          ${colors
+            .map(
+              (c) =>
+                `<button class="btn-mini paint-swatch" style="background:${c.css}; color:${c.hex === '0xf8fafc' || c.hex === '0xfbbf24' ? '#090d16' : '#fff'}" data-int-act="tune_paint" data-payload="${c.hex}">${c.name}</button>`
+            )
+            .join('')}
+        </div>
+      `;
+    } else if (b.type === 'bank') {
+      const owned = this.lastOwnedBusinesses.has('vera_exchange');
+      const passive = BUSINESSES.filter((bz) => this.lastOwnedBusinesses.has(bz.id)).reduce(
+        (s, bz) => s + bz.incomePerTick,
+        0
+      );
+      content = `
+        <div class="shop-balance">Пассивный доход империи: <b style="color:#38bdf8">+$${passive.toLocaleString('en-US')} / 20 сек</b></div>
+        <div class="phone-list">
+          <div class="shop-row">
+            <div><div class="shop-name">⚖ Оплатить штрафы VERA-ID (-2★ розыска)</div><div class="shop-desc">Легальное закрытие протоколов «Центуриона» (сейчас розыск: ${this.lastWantedLevel}★)</div></div>
+            <button class="btn-mini ${this.lastWantedLevel > 0 ? 'btn-accent' : 'btn-muted'}" data-int-act="bank_bribe">$600</button>
+          </div>
+          <div class="shop-row">
+            <div><div class="shop-name">💹 Офшорный узел «VeraEx»</div><div class="shop-desc">Инвестиция в крипто-узел Даунтауна (+$1,150 каждые 20 сек)</div></div>
+            <button class="btn-mini ${owned ? 'btn-muted' : 'btn-accent'}" data-int-act="buy_biz" data-payload="vera_exchange">${owned ? '✓ В собственности' : '$7,500'}</button>
+          </div>
+        </div>
+      `;
+    } else if (b.type === 'hospital') {
+      content = `
+        <div class="phone-list">
+          <div class="shop-row">
+            <div><div class="shop-name">🩺 Полное обследование и лечение</div><div class="shop-desc">Восстанавливает здоровье до 100%</div></div>
+            <button class="btn-mini btn-accent" data-int-act="buy_food" data-payload="medkit">$150</button>
+          </div>
+          <div class="shop-row">
+            <div><div class="shop-name">💉 Укол адреналина</div><div class="shop-desc">Полностью заряжает шкалу спецспособности героя (100%)</div></div>
+            <button class="btn-mini btn-accent" data-int-act="buy_food" data-payload="energy">$180</button>
+          </div>
+        </div>
+      `;
+    }
+
+    this.interiorBodyEl.innerHTML = msgBanner + content;
+    this.interiorBodyEl.querySelectorAll('[data-int-act]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const el = btn as HTMLElement;
+        const res = this.cb.onInteriorAction(el.dataset.intAct!, el.dataset.payload);
+        if (typeof res === 'string' && res) {
+          this.interiorMessage = res;
+        }
+        setTimeout(() => this.renderInterior(), 30);
+      });
+    });
+  }
+
+  public updateHud(data: {
+    cash: number;
+    hp: number;
+    maxHp: number;
+    armor: number;
+    maxArmor: number;
+    protagonist: ProtagonistId;
+    specialMeter: number;
+    specialActive: boolean;
+    wantedLevel: number;
+    wantedCooling: boolean;
+    wantedInfo?: WantedHudState;
+    clock: string;
+    timePhaseLabel: string;
+    districtName: string;
+    districtAccent: string;
+    weapon: WeaponId;
+    unlockedWeapons: Set<WeaponId>;
+    ammo: Record<WeaponId, number>;
+    inVehicle: boolean;
+    vehicleName: string;
+    vehicleExtraHint: string;
+    speedKmh: number;
+    nitro: number;
+    radioStationName: string;
+    radioAccent: string;
+    interactPrompt: string;
+    damageFlash: number;
+    missionHud: MissionHudState;
+    sideActivityText: string;
+    sideActivitySub: string;
+    sideTimer: number | null;
+    completedMissions: Set<number>;
+    ownedBusinesses: Set<string>;
+    hasPetDog: boolean;
+    timePreset: TimePreset;
+    weather: WeatherType;
+    muted: boolean;
+    showCrosshair: boolean;
+  }): void {
+    this.lastCash = data.cash;
+    this.lastCompleted = data.completedMissions;
+    this.lastUnlocked = data.unlockedWeapons;
+    this.lastOwnedBusinesses = data.ownedBusinesses;
+    this.lastHasDog = data.hasPetDog;
+    this.lastTimePreset = data.timePreset;
+    this.lastWeather = data.weather;
+    this.lastActiveMissionId = data.missionHud.activeMission?.id ?? null;
+    this.lastMuted = data.muted;
+    this.lastInVehicle = data.inVehicle;
+    this.lastWantedLevel = data.wantedLevel;
+
+    this.cashEl.textContent = `$${Math.floor(data.cash).toLocaleString('en-US').padStart(6, '0')}`;
+
+    if (data.wantedLevel >= 3) {
+      this.veraIdEl.textContent = 'VERA-ID: КРАСНАЯ ЗОНА';
+      this.veraIdEl.className = 'hud-vera-id danger';
+    } else if (data.wantedLevel > 0) {
+      this.veraIdEl.textContent = 'VERA-ID: РОЗЫСК';
+      this.veraIdEl.className = 'hud-vera-id warn';
+    } else {
+      this.veraIdEl.textContent = 'VERA-ID: ЧИСТ';
+      this.veraIdEl.className = 'hud-vera-id clean';
+    }
+
+    let starsHtml = '';
+    for (let i = 1; i <= 5; i++) {
+      const lit = i <= data.wantedLevel;
+      const cls = lit ? (data.wantedCooling ? 'star lit cooling' : 'star lit active') : 'star';
+      starsHtml += `<span class="${cls}">★</span>`;
+    }
+    this.starsEl.innerHTML = starsHtml;
+
+    // Smart Police / Realistic Wanted HUD Status Panel
+    const wi = data.wantedInfo;
+    if (wi && wi.stars > 0) {
+      this.wantedStatusEl.classList.remove('hidden');
+      if (wi.phase === 'searching') {
+        this.wantedPhaseBadgeEl.textContent = wi.hiddenBonus
+          ? '🕶️ СКРЫТ • ПОИСК (2x)'
+          : '🟡 ПОИСК • НЕ ПОПАДАЙТЕСЬ';
+        this.wantedPhaseBadgeEl.className = 'wanted-phase-badge searching';
+        this.evadeTrackEl.classList.remove('hidden');
+        this.evadeFillEl.style.width = `${Math.round(Math.max(0, Math.min(1, wi.evadeProgress)) * 100)}%`;
+      } else {
+        this.wantedPhaseBadgeEl.textContent =
+          wi.stars === 1
+            ? '🔵 ПОГОНЯ • ПОПЫТКА АРЕСТА'
+            : '🔴 ПОГОНЯ • В ПОЛЕ ЗРЕНИЯ';
+        this.wantedPhaseBadgeEl.className = 'wanted-phase-badge pursuit';
+        this.evadeTrackEl.classList.add('hidden');
+      }
+
+      const badges: string[] = [];
+      if (wi.chopperActive) badges.push('🚁 ОРЁЛ-1');
+      if (wi.roadblocksActive > 0) badges.push(`🚧 БЛОКПОСТЫ (${wi.roadblocksActive})`);
+      if (wi.stars >= 4) badges.push('🛡️ СВАТ');
+      if (badges.length === 0) badges.push(`🚔 ЮНИТЫ: ${wi.activeUnits}`);
+      this.wantedForcesEl.textContent = badges.join(' • ');
+
+      // 1★ Arrest alert progress bar
+      if (wi.arrestProgress > 0.02) {
+        this.arrestAlertEl.classList.remove('hidden');
+        this.arrestFillEl.style.width = `${Math.round(Math.min(1, wi.arrestProgress) * 100)}%`;
+      } else {
+        this.arrestAlertEl.classList.add('hidden');
+      }
+    } else {
+      this.wantedStatusEl.classList.add('hidden');
+      this.arrestAlertEl.classList.add('hidden');
+    }
+
+    // Live Russian Police Radio Dispatch ticker
+    if (wi && wi.dispatchTimer > 0 && wi.dispatchText) {
+      this.policeDispatchEl.classList.remove('hidden');
+      this.policeDispatchCodeEl.textContent = `📻 ${wi.dispatchCode}`;
+      this.policeDispatchTextEl.textContent = wi.dispatchText;
+    } else {
+      this.policeDispatchEl.classList.add('hidden');
+    }
+
+    this.timePhaseEl.textContent = data.timePhaseLabel;
+    this.clockEl.textContent = data.clock;
+    this.districtEl.textContent = data.districtName;
+    this.districtEl.style.color = data.districtAccent;
+
+    this.hpFillEl.style.width = `${Math.max(0, Math.min(100, (data.hp / data.maxHp) * 100))}%`;
+    this.armorFillEl.style.width = `${Math.max(0, Math.min(100, (data.armor / data.maxArmor) * 100))}%`;
+    this.specialFillEl.style.width = `${Math.max(0, Math.min(100, data.specialMeter))}%`;
+
+    const hero = PROTAGONISTS[data.protagonist];
+    this.specialLabelEl.textContent = `[V] ${hero.abilityName}`;
+    this.specialLabelEl.style.color = hero.accent;
+    this.heroSwitchEl.querySelectorAll('.hero-chip').forEach((chip) => {
+      chip.classList.toggle('active', (chip as HTMLElement).dataset.hero === data.protagonist);
+    });
+
+    this.abilityVignetteEl.style.opacity = data.specialActive ? '0.65' : '0';
+    this.abilityVignetteEl.style.boxShadow = data.specialActive ? `inset 0 0 90px ${hero.accent}` : 'none';
+
+    const spec = WEAPONS[data.weapon];
+    this.weaponNameEl.textContent = spec.shortName;
+    this.weaponNameEl.style.color = spec.color;
+    this.weaponAmmoEl.textContent = data.weapon === 'fists' ? '∞' : `${data.ammo[data.weapon] ?? 0}`;
+
+    let slotsHtml = '';
+    for (const w of WEAPON_ORDER) {
+      const unlocked = data.unlockedWeapons.has(w);
+      const selected = w === data.weapon;
+      slotsHtml += `<span class="w-slot ${selected ? 'selected' : ''} ${unlocked ? '' : 'locked'}">${WEAPONS[w].slot}</span>`;
+    }
+    this.weaponSlotsEl.innerHTML = slotsHtml;
+
+    this.crosshairEl.classList.toggle('visible', data.showCrosshair);
+    this.damageVignetteEl.style.opacity = `${Math.min(0.75, data.damageFlash * 1.4)}`;
+
+    this.vehiclePanelEl.classList.toggle('hidden', !data.inVehicle);
+    if (data.inVehicle) {
+      this.speedValEl.textContent = `${Math.round(data.speedKmh)}`;
+      this.vehicleNameEl.textContent = data.vehicleName;
+      this.nitroFillEl.style.width = `${Math.max(0, Math.min(100, data.nitro))}%`;
+      this.radioBannerEl.textContent = `♫ ${data.radioStationName}`;
+      this.radioBannerEl.style.borderColor = data.radioAccent;
+      if (data.vehicleExtraHint) {
+        this.vehicleExtraEl.textContent = data.vehicleExtraHint;
+        this.vehicleExtraEl.classList.remove('hidden');
+      } else {
+        this.vehicleExtraEl.classList.add('hidden');
+      }
+    }
+
+    if (data.interactPrompt) {
+      this.interactPromptEl.textContent = data.interactPrompt;
+      this.interactPromptEl.classList.remove('hidden');
+    } else {
+      this.interactPromptEl.classList.add('hidden');
+    }
+
+    if (data.missionHud.activeMission) {
+      this.objectiveBoxEl.classList.remove('hidden');
+      this.objectiveMainEl.textContent = data.missionHud.objectiveText;
+      this.objectiveSubEl.textContent = data.missionHud.subText;
+      this.renderTimer(data.missionHud.timerSeconds);
+    } else if (data.sideActivityText) {
+      this.objectiveBoxEl.classList.remove('hidden');
+      this.objectiveMainEl.textContent = data.sideActivityText;
+      this.objectiveSubEl.textContent = data.sideActivitySub;
+      this.renderTimer(data.sideTimer);
+    } else {
+      const next = MISSIONS.find((m) => !data.completedMissions.has(m.id));
+      if (next) {
+        this.objectiveBoxEl.classList.remove('hidden');
+        this.timerEl.classList.add('hidden');
+        this.objectiveMainEl.textContent = `${next.act} • Миссия ${next.id}: «${next.title}»`;
+        this.objectiveSubEl.textContent = 'Езжай к жёлтому маркеру, исследуй магазины [E] или открой Смартфон [Tab]';
+      } else {
+        this.objectiveBoxEl.classList.add('hidden');
+      }
+    }
+
+    if (data.missionHud.bossName && data.missionHud.bossHpRatio !== null) {
+      this.bossBarBoxEl.classList.remove('hidden');
+      this.bossNameEl.textContent = data.missionHud.bossName;
+      this.bossFillEl.style.width = `${Math.max(0, Math.min(100, data.missionHud.bossHpRatio * 100))}%`;
+    } else {
+      this.bossBarBoxEl.classList.add('hidden');
+    }
+  }
+
+  private renderTimer(timerSeconds: number | null): void {
+    if (timerSeconds !== null) {
+      const secs = Math.max(0, Math.ceil(timerSeconds));
+      const mm = Math.floor(secs / 60).toString().padStart(2, '0');
+      const ss = (secs % 60).toString().padStart(2, '0');
+      this.timerEl.textContent = `${mm}:${ss}`;
+      this.timerEl.classList.remove('hidden');
+      this.timerEl.classList.toggle('urgent', secs <= 15);
+    } else {
+      this.timerEl.classList.add('hidden');
+    }
+  }
+
+  public showDialogue(line: DialogueLine | null): void {
+    if (!line) {
+      this.dialogueBoxEl.classList.add('hidden');
+      return;
+    }
+    const p = PORTRAITS[line.speaker] ?? PORTRAITS.mateo;
+    this.dialogueBoxEl.classList.remove('hidden');
+    this.dialogueBoxEl.innerHTML = `
+      <div class="dlg-avatar" style="background:${p.bg}; border-color:${p.accent}">${p.svg}</div>
+      <div class="dlg-content">
+        <div class="dlg-top">
+          <span class="dlg-name" style="color:${p.accent}">${line.speakerName}</span>
+          <span class="dlg-role">${line.isPhone ? '📞 ЗВОНОК • ' : ''}${line.role}</span>
+        </div>
+        <div class="dlg-text">${line.text}</div>
+      </div>
+    `;
+  }
+
+  public showToast(text: string, color = '#38bdf8'): void {
+    const el = document.createElement('div');
+    el.className = 'toast-item';
+    el.style.borderLeftColor = color;
+    el.textContent = text;
+    this.toastContainerEl.appendChild(el);
+    setTimeout(() => {
+      el.classList.add('fade-out');
+      setTimeout(() => el.remove(), 350);
+    }, 3400);
+  }
+
+  public showBanner(
+    kind: 'wasted' | 'busted' | 'mission_complete' | 'ending',
+    mission?: MissionDef
+  ): void {
+    this.bannerOverlayEl.classList.remove('hidden');
+    if (kind === 'wasted') {
+      this.bannerOverlayEl.innerHTML = `
+        <div class="banner-card wasted">
+          <div class="banner-big">ПОТРАЧЕНО</div>
+          <div class="banner-sub">Доставлен в клинику Св. Лазаря (-$100)</div>
+        </div>
+      `;
+    } else if (kind === 'busted') {
+      this.bannerOverlayEl.innerHTML = `
+        <div class="banner-card busted">
+          <div class="banner-big">АРЕСТОВАН</div>
+          <div class="banner-sub">Задержан отрядом «Центурион» (-$200)</div>
+        </div>
+      `;
+    } else if (kind === 'mission_complete' && mission) {
+      this.bannerOverlayEl.innerHTML = `
+        <div class="banner-card passed">
+          <div class="banner-kicker">${mission.act} • МИССИЯ ${mission.id} / ${MISSIONS.length}</div>
+          <div class="banner-big">МИССИЯ ВЫПОЛНЕНА!</div>
+          <div class="banner-mission-name">«${mission.title}»</div>
+          <div class="banner-reward">+$${mission.rewardCash.toLocaleString('en-US')}</div>
+          <div class="banner-unlock">${mission.unlockText}</div>
+        </div>
+      `;
+    } else if (kind === 'ending') {
+      this.bannerOverlayEl.innerHTML = `
+        <div class="banner-card ending">
+          <div class="banner-kicker">ФИНАЛ СЮЖЕТА • GTA VII: САНТА-ВЕРА</div>
+          <div class="banner-big">РАССВЕТ НАД САНТА-ВЕРОЙ!</div>
+          <p class="banner-ending-text">
+            Пройдены все 10 миссий и 3 акта истории. Ураган «Кассандра» стих, Синдикат и ошейник VERA-ID пали.
+            Весь мегаполис, 13 интерактивных зданий, пляж Сол-Бич, Маяк и небо открыты для свободной жизни!
+          </p>
+          <div class="banner-reward">+$30,000 • СВОБОДНАЯ ИГРА ОТКРЫТА</div>
+          <button id="btn-continue-freeroam" class="btn-gta btn-primary" style="margin-top:18px">ПРОДОЛЖИТЬ В САНТА-ВЕРЕ</button>
+        </div>
+      `;
+      this.bannerOverlayEl.querySelector('#btn-continue-freeroam')?.addEventListener('click', () => {
+        this.bannerOverlayEl.classList.add('hidden');
+        this.cb.onResumeGame();
+      });
+    }
+  }
+
+  public hideBanner(): void {
+    this.bannerOverlayEl.classList.add('hidden');
+  }
+
+  private renderPhoneContent(): void {
+    if (this.activePhoneTab === 'missions') {
+      const nextId = MISSIONS.find((m) => !this.lastCompleted.has(m.id))?.id ?? MISSIONS.length;
+      let lastAct = '';
+      const itemsHtml = MISSIONS.map((m) => {
+        const done = this.lastCompleted.has(m.id);
+        const active = this.lastActiveMissionId === m.id;
+        const unlocked = done || m.id <= nextId;
+        const actHeader =
+          m.act !== lastAct
+            ? ((lastAct = m.act), `<div class="phone-act-divider">${m.act}</div>`)
+            : '';
+        return `
+          ${actHeader}
+          <div class="phone-mission-card ${done ? 'done' : ''} ${active ? 'active' : ''}">
+            <div class="pm-head">
+              <span class="pm-code">${m.code}</span>
+              <span class="pm-title">${m.title}</span>
+              <span class="pm-reward">$${m.rewardCash.toLocaleString('en-US')}</span>
+            </div>
+            <div class="pm-sub">${m.subtitle} • ${m.giverName}</div>
+            <div class="pm-desc">${m.description}</div>
+            <div class="pm-actions">
+              ${
+                active
+                  ? `<button class="btn-mini btn-danger" data-abort="1">Прервать миссию</button>`
+                  : unlocked
+                  ? `<button class="btn-mini btn-accent" data-mission="${m.id}">${done ? 'Переиграть (с катсценой)' : 'Начать миссию'}</button>`
+                  : `<span class="pm-locked">Пройдите предыдущую миссию</span>`
+              }
+              ${done ? '<span class="pm-badge-done">✓ ПРОЙДЕНО</span>' : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+      this.phoneBodyEl.innerHTML = `<div class="phone-list">${itemsHtml}</div>`;
+
+      this.phoneBodyEl.querySelectorAll('[data-mission]').forEach((btn) => {
+        btn.addEventListener('click', () => this.cb.onStartMission(Number((btn as HTMLElement).dataset.mission)));
+      });
+      this.phoneBodyEl.querySelectorAll('[data-abort]').forEach((btn) => {
+        btn.addEventListener('click', () => this.cb.onAbortMission());
+      });
+    } else if (this.activePhoneTab === 'empire') {
+      const totalPassive = BUSINESSES.filter((b) => this.lastOwnedBusinesses.has(b.id)).reduce(
+        (sum, b) => sum + b.incomePerTick,
+        0
+      );
+      this.phoneBodyEl.innerHTML = `
+        <div class="shop-balance">
+          Баланс: <b>$${Math.floor(this.lastCash).toLocaleString('en-US')}</b>
+          <span style="margin-left:12px; color:#38bdf8">Пассивный доход: <b>+$${totalPassive}/20с</b></span>
+        </div>
+
+        <div class="city-label">Питомец и Активности</div>
+        <div class="phone-list" style="margin-bottom:14px">
+          <div class="shop-row">
+            <div>
+              <div class="shop-name">🐕 Пёс-компаньон «Рекс»</div>
+              <div class="shop-desc">Бегает за тобой по городу и кусает врагов Синдиката в бою!</div>
+            </div>
+            <button class="btn-mini ${this.lastHasDog ? 'btn-muted' : 'btn-accent'}" id="btn-adopt-dog">
+              ${this.lastHasDog ? '✓ С вами' : '$800'}
+            </button>
+          </div>
+          <div class="shop-row">
+            <div>
+              <div class="shop-name">🏁 Подпольный стрит-рейсинг</div>
+              <div class="shop-desc">Большой заезд через Пляж и Даунтаун — приз $2,500!</div>
+            </div>
+            <button class="btn-mini btn-accent" id="btn-start-race">Старт гонки</button>
+          </div>
+          <div class="shop-row">
+            <div>
+              <div class="shop-name">🎰 Казино «Сол-Бич» (Онлайн-рулетка — $500)</div>
+              <div class="shop-desc" id="casino-status">${this.lastCasinoResult}</div>
+            </div>
+            <div style="display:flex; gap:5px">
+              <button class="btn-mini" style="background:#dc2626;color:#fff" data-bet="red">Красное</button>
+              <button class="btn-mini" style="background:#1e293b;color:#fff" data-bet="black">Чёрное</button>
+              <button class="btn-mini" style="background:#16a34a;color:#fff" data-bet="zero">0 (x8)</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="city-label">Покупка бизнесов Санта-Веры</div>
+        <div class="phone-list">
+          ${BUSINESSES.map((b) => {
+            const owned = this.lastOwnedBusinesses.has(b.id);
+            return `
+              <div class="shop-row">
+                <div>
+                  <div class="shop-name">${b.name} <span style="color:#94a3b8;font-size:11px">(${b.district})</span></div>
+                  <div class="shop-desc">${b.desc}</div>
+                </div>
+                <button class="btn-mini ${owned ? 'btn-muted' : 'btn-accent'}" data-biz="${b.id}">
+                  ${owned ? '✓ В собственности' : `$${b.price.toLocaleString('en-US')}`}
+                </button>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+
+      this.phoneBodyEl.querySelector('#btn-adopt-dog')?.addEventListener('click', () => {
+        this.cb.onAdoptDog();
+        setTimeout(() => this.renderPhoneContent(), 40);
+      });
+      this.phoneBodyEl.querySelector('#btn-start-race')?.addEventListener('click', () => {
+        this.cb.onStartStreetRace();
+      });
+      this.phoneBodyEl.querySelectorAll('[data-biz]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.cb.onBuyBusiness((btn as HTMLElement).dataset.biz!);
+          setTimeout(() => this.renderPhoneContent(), 40);
+        });
+      });
+      this.phoneBodyEl.querySelectorAll('[data-bet]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const bet = (btn as HTMLElement).dataset.bet as 'red' | 'black' | 'zero';
+          this.lastCasinoResult = this.cb.onCasinoBet(bet, 500);
+          setTimeout(() => this.renderPhoneContent(), 40);
+        });
+      });
+    } else if (this.activePhoneTab === 'shop') {
+      const items = [
+        { id: 'heal', name: 'Аптечка (100% HP)', desc: 'Полное восстановление здоровья', price: 250 },
+        { id: 'armor', name: 'Кевларовый бронежилет', desc: '+100% брони против пуль', price: 450 },
+        { id: 'ammo', name: 'Ящик патронов (все слоты)', desc: 'Пополняет боезапас открытого оружия', price: 400 },
+        { id: 'sports_car', name: 'Доставка «Аврора GT Turbo»', desc: 'Спорткар прямо на улицу рядом', price: 900 },
+        { id: 'hovercar', name: '✈ Летающий гиперкар «Вера-Аэро X1»', desc: 'Летай над небоскрёбами! (Пробел — взлёт, X — снижение)', price: 2200 },
+        { id: 'smg', name: 'ПП «Ураган-М»', desc: 'Скорострельный пистолет-пулемёт', price: WEAPONS.smg.price },
+        { id: 'rifle', name: 'Автомат «АК-77»', desc: 'Мощная штурмовая винтовка', price: WEAPONS.rifle.price },
+        { id: 'grenade', name: 'Гранаты «РГД-7» (+5 шт.)', desc: 'Взрывает технику и отряды Синдиката', price: WEAPONS.grenade.price },
+      ] as const;
+
+      this.phoneBodyEl.innerHTML = `
+        <div class="shop-balance">Ваш баланс: <b>$${Math.floor(this.lastCash).toLocaleString('en-US')}</b></div>
+        <div class="phone-list">
+          ${items
+            .map((it) => {
+              const owned = it.id === 'smg' || it.id === 'rifle' ? this.lastUnlocked.has(it.id) : false;
+              return `
+                <div class="shop-row">
+                  <div>
+                    <div class="shop-name">${it.name}</div>
+                    <div class="shop-desc">${it.desc}</div>
+                  </div>
+                  <button class="btn-mini btn-accent" data-buy="${it.id}">
+                    ${owned ? 'Куплено' : `$${it.price}`}
+                  </button>
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
+      `;
+      this.phoneBodyEl.querySelectorAll('[data-buy]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const item = (btn as HTMLElement).dataset.buy as
+            | 'heal'
+            | 'armor'
+            | 'ammo'
+            | 'sports_car'
+            | 'hovercar'
+            | WeaponId;
+          this.cb.onBuyItem(item);
+          setTimeout(() => this.renderPhoneContent(), 40);
+        });
+      });
+    } else if (this.activePhoneTab === 'city') {
+      const presets: { id: TimePreset; label: string }[] = [
+        { id: 'dynamic', label: '🔄 Живой цикл 24ч' },
+        { id: 'dawn', label: '🌄 Золотой рассвет' },
+        { id: 'morning', label: '☀ Тропический день' },
+        { id: 'sunset', label: '🌇 Неоновый закат' },
+        { id: 'night', label: '🌙 Звёздная ночь' },
+      ];
+      const weathers: { id: WeatherType; label: string }[] = [
+        { id: 'clear', label: '☀ Ясно' },
+        { id: 'rain', label: '🌧 Тропический ливень' },
+        { id: 'storm', label: '⛈ Ураган «Кассандра»' },
+        { id: 'fog', label: '🌫 Океанский туман' },
+      ];
+      this.phoneBodyEl.innerHTML = `
+        <div class="city-section">
+          <div class="city-label">Смена дня и ночи (Солнце, Луна, Звёзды и фары авто!)</div>
+          <div class="preset-grid">
+            ${presets
+              .map(
+                (p) =>
+                  `<button class="btn-mini ${this.lastTimePreset === p.id ? 'btn-accent' : 'btn-muted'}" data-time="${p.id}">${p.label}</button>`
+              )
+              .join('')}
+            <button class="btn-mini btn-muted" id="btn-skip-3h">⏩ Перемотать +3 часа</button>
+          </div>
+        </div>
+        <div class="city-section">
+          <div class="city-label">Погода (влияет на сцепление шин и видимость!)</div>
+          <div class="preset-grid">
+            ${weathers
+              .map(
+                (w) =>
+                  `<button class="btn-mini ${this.lastWeather === w.id ? 'btn-accent' : 'btn-muted'}" data-weather="${w.id}">${w.label}</button>`
+              )
+              .join('')}
+          </div>
+        </div>
+        <div class="city-section">
+          <div class="city-label">Звук и Авторадио (${RADIO_STATIONS.length - 1} станции)</div>
+          <div class="preset-grid">
+            <button class="btn-mini btn-muted" id="btn-phone-mute">${this.lastMuted ? '🔇 Включить звук' : '🔊 Выключить звук'}</button>
+            <button class="btn-mini btn-muted" id="btn-phone-radio">♫ Переключить радио</button>
+          </div>
+        </div>
+      `;
+      this.phoneBodyEl.querySelectorAll('[data-time]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const p = (btn as HTMLElement).dataset.time as TimePreset;
+          this.cb.onSetTimePreset(p);
+          this.lastTimePreset = p;
+          this.renderPhoneContent();
+        });
+      });
+      this.phoneBodyEl.querySelector('#btn-skip-3h')?.addEventListener('click', () => {
+        this.cb.onAdvanceTime(3);
+      });
+      this.phoneBodyEl.querySelectorAll('[data-weather]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const w = (btn as HTMLElement).dataset.weather as WeatherType;
+          this.cb.onSetWeather(w);
+          this.lastWeather = w;
+          this.renderPhoneContent();
+        });
+      });
+      this.phoneBodyEl.querySelector('#btn-phone-mute')?.addEventListener('click', () => {
+        this.cb.onToggleMute();
+        this.lastMuted = !this.lastMuted;
+        this.renderPhoneContent();
+      });
+      this.phoneBodyEl.querySelector('#btn-phone-radio')?.addEventListener('click', () => {
+        this.cb.onCycleRadio();
+      });
+    } else if (this.activePhoneTab === 'cheats') {
+      const cheats: {
+        code: 'HESOYAM' | 'AEZAKMI' | 'TURBO' | 'ARSENAL' | 'FLYCAR' | 'HURRICANE';
+        title: string;
+        desc: string;
+      }[] = [
+        { code: 'HESOYAM', title: 'HESOYAM', desc: '100% Здоровье, 100% Броня и +$5,000' },
+        { code: 'AEZAKMI', title: 'AEZAKMI', desc: 'Мгновенно сбросить розыск и VERA-ID (0 ★)' },
+        { code: 'FLYCAR', title: 'FLYCAR (АЭРО X1)', desc: 'Заспавнить летающий гиперкар «Вера-Аэро X1» перед тобой!' },
+        { code: 'TURBO', title: 'TURBO GT', desc: 'Заспавнить спорткар «Аврора GT» прямо перед тобой' },
+        { code: 'ARSENAL', title: 'FULL ARSENAL', desc: 'Открыть всё оружие (ПП, АК-77, Гранаты) и полные патроны' },
+        { code: 'HURRICANE', title: 'CASSANDRA', desc: 'Переключить тропический ураган «Кассандра» с молниями' },
+      ];
+      this.phoneBodyEl.innerHTML = `
+        <div class="cheat-intro">Чит-коды GTA VII — тестируй полёты, ураган и хаос в Санта-Вере:</div>
+        <div class="phone-list">
+          ${cheats
+            .map(
+              (c) => `
+              <div class="shop-row">
+                <div>
+                  <div class="shop-name" style="color:#fbbf24">${c.title}</div>
+                  <div class="shop-desc">${c.desc}</div>
+                </div>
+                <button class="btn-mini btn-accent" data-cheat="${c.code}">Активировать</button>
+              </div>
+            `
+            )
+            .join('')}
+        </div>
+      `;
+      this.phoneBodyEl.querySelectorAll('[data-cheat]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const code = (btn as HTMLElement).dataset.cheat as
+            | 'HESOYAM'
+            | 'AEZAKMI'
+            | 'TURBO'
+            | 'ARSENAL'
+            | 'FLYCAR'
+            | 'HURRICANE';
+          this.cb.onTriggerCheat(code);
+        });
+      });
+    }
+  }
+}

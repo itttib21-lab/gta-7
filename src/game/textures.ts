@@ -1,0 +1,695 @@
+import * as THREE from 'three';
+
+export type FacadeStyle =
+  | 'glass'
+  | 'glassGold'
+  | 'neon'
+  | 'deco'
+  | 'mediterranean'
+  | 'brick'
+  | 'modern'
+  | 'industrial';
+
+export interface FacadeTexturePair {
+  map: THREE.CanvasTexture;
+  emissive: THREE.CanvasTexture;
+}
+
+export interface TextureLibrary {
+  roadNS: THREE.CanvasTexture;
+  roadEW: THREE.CanvasTexture;
+  intersection: THREE.CanvasTexture;
+  sidewalk: THREE.CanvasTexture;
+  grass: THREE.CanvasTexture;
+  sand: THREE.CanvasTexture;
+  concrete: THREE.CanvasTexture;
+  helipad: THREE.CanvasTexture;
+  roofTile: THREE.CanvasTexture;
+  billboards: THREE.CanvasTexture[];
+  facades: Record<FacadeStyle, FacadeTexturePair>;
+  createSignTexture: (text: string, subtext: string, bg: string, fg: string, border: string) => THREE.CanvasTexture;
+}
+
+function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  return [canvas, ctx];
+}
+
+function configureTex(canvas: HTMLCanvasElement, repeatX = 1, repeatY = 1): THREE.CanvasTexture {
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  tex.anisotropy = 8;
+  return tex;
+}
+
+function addGrain(ctx: CanvasRenderingContext2D, w: number, h: number, count: number, alpha = 0.055): void {
+  let seed = w * 31 + h * 17 + count;
+  const rnd = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  for (let i = 0; i < count; i++) {
+    const x = rnd() * w;
+    const y = rnd() * h;
+    const v = rnd() > 0.5 ? 255 : 0;
+    const sz = rnd() > 0.7 ? 3 : 2;
+    ctx.fillStyle = `rgba(${v},${v},${v},${alpha})`;
+    ctx.fillRect(x, y, sz, sz);
+  }
+}
+
+function createRoadTexture(horizontal: boolean): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(512, 512);
+  ctx.fillStyle = '#242831';
+  ctx.fillRect(0, 0, 512, 512);
+  addGrain(ctx, 512, 512, 5000, 0.048);
+
+  if (horizontal) {
+    // Curb shadows + realistic tire wear tracks in both lanes
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.fillRect(0, 0, 512, 14);
+    ctx.fillRect(0, 498, 512, 14);
+    ctx.fillStyle = 'rgba(12,14,18,0.24)';
+    ctx.fillRect(0, 74, 512, 34);
+    ctx.fillRect(0, 152, 512, 34);
+    ctx.fillRect(0, 326, 512, 34);
+    ctx.fillRect(0, 404, 512, 34);
+
+    // Crisp white edge lines
+    ctx.fillStyle = 'rgba(240, 245, 255, 0.82)';
+    ctx.fillRect(0, 22, 512, 8);
+    ctx.fillRect(0, 482, 512, 8);
+
+    // Double yellow highway centerline
+    ctx.fillStyle = '#f5b82e';
+    ctx.fillRect(0, 247, 512, 6);
+    ctx.fillRect(0, 259, 512, 6);
+
+    // Subtle white lane dashes
+    ctx.fillStyle = 'rgba(230,238,250,0.45)';
+    for (let x = 20; x < 512; x += 96) {
+      ctx.fillRect(x, 132, 46, 5);
+      ctx.fillRect(x, 375, 46, 5);
+    }
+  } else {
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.fillRect(0, 0, 14, 512);
+    ctx.fillRect(498, 0, 14, 512);
+    ctx.fillStyle = 'rgba(12,14,18,0.24)';
+    ctx.fillRect(74, 0, 34, 512);
+    ctx.fillRect(152, 0, 34, 512);
+    ctx.fillRect(326, 0, 34, 512);
+    ctx.fillRect(404, 0, 34, 512);
+
+    ctx.fillStyle = 'rgba(240, 245, 255, 0.82)';
+    ctx.fillRect(22, 0, 8, 512);
+    ctx.fillRect(482, 0, 8, 512);
+
+    ctx.fillStyle = '#f5b82e';
+    ctx.fillRect(247, 0, 6, 512);
+    ctx.fillRect(259, 0, 6, 512);
+
+    ctx.fillStyle = 'rgba(230,238,250,0.45)';
+    for (let y = 20; y < 512; y += 96) {
+      ctx.fillRect(132, y, 5, 46);
+      ctx.fillRect(375, y, 5, 46);
+    }
+  }
+  return configureTex(c);
+}
+
+function createIntersectionTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(512, 512);
+  ctx.fillStyle = '#222630';
+  ctx.fillRect(0, 0, 512, 512);
+  addGrain(ctx, 512, 512, 4500, 0.045);
+
+  // Subtle manhole cover in center
+  ctx.strokeStyle = 'rgba(70,78,92,0.5)';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(256, 256, 22, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Crisp stop bars + zebra crosswalk stripes on all 4 sides
+  ctx.fillStyle = 'rgba(242, 246, 255, 0.78)';
+  ctx.fillRect(48, 58, 416, 6);
+  ctx.fillRect(48, 448, 416, 6);
+  ctx.fillRect(58, 48, 6, 416);
+  ctx.fillRect(448, 48, 6, 416);
+
+  ctx.fillStyle = 'rgba(242, 246, 255, 0.68)';
+  for (let i = 60; i < 452; i += 36) {
+    ctx.fillRect(i, 10, 18, 40);
+    ctx.fillRect(i, 462, 18, 40);
+    ctx.fillRect(10, i, 40, 18);
+    ctx.fillRect(462, i, 40, 18);
+  }
+  return configureTex(c);
+}
+
+function createSidewalkTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(512, 512);
+  ctx.fillStyle = '#7c8594';
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Varied architectural stone paving slabs
+  let seed = 9182;
+  const rnd = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  for (let y = 0; y < 512; y += 64) {
+    for (let x = 0; x < 512; x += 64) {
+      const tone = 114 + Math.floor(rnd() * 22);
+      ctx.fillStyle = `rgb(${tone}, ${tone + 5}, ${tone + 14})`;
+      ctx.fillRect(x + 2, y + 2, 60, 60);
+    }
+  }
+  ctx.strokeStyle = 'rgba(35,40,52,0.42)';
+  ctx.lineWidth = 3;
+  for (let i = 0; i <= 512; i += 64) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i, 512);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, i);
+    ctx.lineTo(512, i);
+    ctx.stroke();
+  }
+  addGrain(ctx, 512, 512, 3200, 0.04);
+  return configureTex(c, 4, 4);
+}
+
+function createGrassTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(512, 512);
+  ctx.fillStyle = '#2d6e41';
+  ctx.fillRect(0, 0, 512, 512);
+  // Subtle mowed lawn stripes
+  ctx.fillStyle = 'rgba(72, 152, 86, 0.14)';
+  for (let x = 0; x < 512; x += 64) {
+    ctx.fillRect(x, 0, 32, 512);
+  }
+  for (let i = 0; i < 6000; i++) {
+    ctx.fillStyle = Math.random() > 0.5 ? 'rgba(92,175,98,0.24)' : 'rgba(18,56,28,0.28)';
+    ctx.fillRect(Math.random() * 512, Math.random() * 512, 3, 5);
+  }
+  return configureTex(c, 6, 6);
+}
+
+function createSandTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(512, 512);
+  ctx.fillStyle = '#ebd098';
+  ctx.fillRect(0, 0, 512, 512);
+  // Soft wind-blown beach ripples
+  for (let y = 0; y < 512; y += 22) {
+    ctx.fillStyle = 'rgba(255,248,224,0.18)';
+    ctx.fillRect(0, y, 512, 6);
+    ctx.fillStyle = 'rgba(185,148,86,0.12)';
+    ctx.fillRect(0, y + 7, 512, 4);
+  }
+  addGrain(ctx, 512, 512, 5500, 0.045);
+  return configureTex(c, 8, 12);
+}
+
+function createConcreteTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(512, 512);
+  ctx.fillStyle = '#58606d';
+  ctx.fillRect(0, 0, 512, 512);
+  ctx.strokeStyle = 'rgba(22,26,34,0.34)';
+  ctx.lineWidth = 3;
+  for (let i = 0; i <= 512; i += 128) {
+    ctx.strokeRect(0, i, 512, 128);
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i, 512);
+    ctx.stroke();
+  }
+  addGrain(ctx, 512, 512, 4200, 0.055);
+  return configureTex(c, 8, 4);
+}
+
+function createRoofTileTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(256, 256);
+  ctx.fillStyle = '#b4482a';
+  ctx.fillRect(0, 0, 256, 256);
+  for (let y = 0; y < 256; y += 24) {
+    for (let x = 0; x < 256; x += 28) {
+      const ox = (y / 24) % 2 === 0 ? 0 : 14;
+      ctx.fillStyle = (x + y) % 56 === 0 ? '#c85838' : '#9f3b20';
+      ctx.beginPath();
+      ctx.arc(x + ox, y + 12, 14, 0, Math.PI);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(50,15,8,0.45)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+  }
+  return configureTex(c, 4, 4);
+}
+
+function createHelipadTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(256, 256);
+  ctx.fillStyle = '#2b313c';
+  ctx.fillRect(0, 0, 256, 256);
+  addGrain(ctx, 256, 256, 1200, 0.04);
+  ctx.strokeStyle = '#fbbf24';
+  ctx.lineWidth = 14;
+  ctx.beginPath();
+  ctx.arc(128, 128, 102, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(82, 68, 22, 120);
+  ctx.fillRect(152, 68, 22, 120);
+  ctx.fillRect(82, 118, 92, 22);
+  return configureTex(c);
+}
+
+function createRichFacade(config: {
+  wallBase: string;
+  wallSecondary?: string;
+  frameColor: string;
+  darkGlass: string;
+  litColors: string[];
+  litChance: number;
+  cols: number;
+  rows: number;
+  pattern: 'curtain' | 'brick' | 'deco' | 'mediterranean' | 'modern' | 'neon' | 'industrial';
+  accentLine?: string;
+  seedOffset: number;
+}): FacadeTexturePair {
+  const W = 512;
+  const H = 1024;
+  const [c, ctx] = makeCanvas(W, H);
+  const [ec, ectx] = makeCanvas(W, H);
+
+  // Base wall fill
+  const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
+  bgGrad.addColorStop(0, config.wallSecondary ?? config.wallBase);
+  bgGrad.addColorStop(1, config.wallBase);
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, W, H);
+  ectx.fillStyle = '#000000';
+  ectx.fillRect(0, 0, W, H);
+
+  let seed = 1713 + config.seedOffset * 733;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+
+  // Architectural wall material detail BEFORE windows
+  if (config.pattern === 'brick') {
+    ctx.strokeStyle = 'rgba(30,18,14,0.34)';
+    ctx.lineWidth = 2;
+    for (let y = 0; y < H; y += 18) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(W, y);
+      ctx.stroke();
+      const offset = (y / 18) % 2 === 0 ? 0 : 22;
+      for (let x = offset; x < W; x += 44) {
+        if (rand() < 0.28) {
+          ctx.fillStyle = rand() > 0.5 ? 'rgba(0,0,0,0.09)' : 'rgba(255,200,170,0.06)';
+          ctx.fillRect(x, y, 44, 18);
+        }
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x, y + 18);
+        ctx.stroke();
+      }
+    }
+  } else if (config.pattern === 'curtain') {
+    // Diagonal metallic sky reflection band across glass tower
+    const sheen = ctx.createLinearGradient(0, 0, W, H * 0.7);
+    sheen.addColorStop(0, 'rgba(186,230,253,0.16)');
+    sheen.addColorStop(0.4, 'rgba(255,255,255,0.04)');
+    sheen.addColorStop(0.6, 'rgba(125,211,252,0.18)');
+    sheen.addColorStop(1, 'rgba(15,23,42,0.12)');
+    ctx.fillStyle = sheen;
+    ctx.fillRect(0, 0, W, H);
+  } else if (config.pattern === 'deco') {
+    // Vertical Art-Deco fluted pilasters
+    ctx.fillStyle = 'rgba(255,255,255,0.16)';
+    for (let x = 0; x < W; x += W / config.cols) {
+      ctx.fillRect(x, 0, 12, H);
+    }
+    ctx.fillStyle = 'rgba(0,0,0,0.1)';
+    for (let x = 12; x < W; x += W / config.cols) {
+      ctx.fillRect(x, 0, 6, H);
+    }
+  } else if (config.pattern === 'industrial') {
+    // Corrugated ribbed steel vertical grooves
+    for (let x = 0; x < W; x += 16) {
+      ctx.fillStyle = x % 32 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.12)';
+      ctx.fillRect(x, 0, 8, H);
+    }
+    // Hazard stripes near bottom loading level
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(0, H - 64, W, 24);
+    ctx.fillStyle = '#111827';
+    for (let x = -32; x < W + 32; x += 36) {
+      ctx.beginPath();
+      ctx.moveTo(x, H - 64);
+      ctx.lineTo(x + 18, H - 64);
+      ctx.lineTo(x + 6, H - 40);
+      ctx.lineTo(x - 12, H - 40);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  addGrain(ctx, W, H, 3200, 0.032);
+
+  // Ground-floor architectural storefront / lobby band (bottom 110px)
+  const lobbyH = 108;
+  ctx.fillStyle = 'rgba(10,14,24,0.55)';
+  ctx.fillRect(0, H - lobbyH, W, lobbyH);
+  if (config.pattern !== 'industrial') {
+    for (let sx = 24; sx < W - 24; sx += 118) {
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(sx - 4, H - lobbyH + 14, 98, lobbyH - 22);
+      const shopGlow = rand() < 0.72;
+      const sg = shopGlow ? '#ffe6a7' : '#1e293b';
+      ctx.fillStyle = sg;
+      ctx.fillRect(sx, H - lobbyH + 18, 90, lobbyH - 30);
+      if (shopGlow) {
+        ectx.fillStyle = '#ffd98a';
+        ectx.fillRect(sx, H - lobbyH + 18, 90, lobbyH - 30);
+      }
+      // Awning bar over shop window
+      ctx.fillStyle = config.accentLine ?? '#38bdf8';
+      ctx.fillRect(sx - 6, H - lobbyH + 6, 102, 10);
+    }
+  }
+
+  // Upper stories windows
+  const padX = 20;
+  const padTop = 26;
+  const usableH = H - lobbyH - padTop - 16;
+  const cellW = (W - padX * 2) / config.cols;
+  const cellH = usableH / config.rows;
+
+  for (let r = 0; r < config.rows; r++) {
+    const rowY = padTop + r * cellH;
+    // Horizontal floor slab / spandrel ledge
+    if (config.pattern === 'modern') {
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(0, rowY + cellH - 12, W, 12);
+      ctx.fillStyle = 'rgba(0,0,0,0.22)';
+      ctx.fillRect(0, rowY + cellH, W, 5);
+    } else if (config.pattern === 'curtain') {
+      ctx.fillStyle = config.frameColor;
+      ctx.fillRect(0, rowY + cellH - 10, W, 10);
+    }
+
+    for (let col = 0; col < config.cols; col++) {
+      const wx = padX + col * cellW + (config.pattern === 'curtain' ? 4 : 9);
+      const wy = rowY + 8;
+      const ww = cellW - (config.pattern === 'curtain' ? 8 : 18);
+      const wh = cellH - (config.pattern === 'modern' ? 24 : 20);
+
+      // Stone lintel & sill for brick / mediterranean
+      if (config.pattern === 'brick' || config.pattern === 'mediterranean') {
+        ctx.fillStyle = 'rgba(235,225,210,0.75)';
+        ctx.fillRect(wx - 4, wy - 5, ww + 8, 6);
+        ctx.fillRect(wx - 5, wy + wh, ww + 10, 6);
+      }
+
+      // Window frame
+      ctx.fillStyle = config.frameColor;
+      ctx.fillRect(wx - 3, wy - 3, ww + 6, wh + 6);
+
+      const isLit = rand() < config.litChance;
+      if (isLit) {
+        const litCol = config.litColors[Math.floor(rand() * config.litColors.length)];
+        const wg = ctx.createLinearGradient(wx, wy, wx, wy + wh);
+        wg.addColorStop(0, litCol);
+        wg.addColorStop(1, '#ffffff');
+        ctx.fillStyle = wg;
+        ctx.fillRect(wx, wy, ww, wh);
+        ectx.fillStyle = litCol;
+        ectx.fillRect(wx, wy, ww, wh);
+
+        // Subtle interior blinds / ceiling band so windows look lived-in!
+        if (rand() < 0.45) {
+          ctx.fillStyle = 'rgba(20,25,35,0.28)';
+          ctx.fillRect(wx, wy, ww, wh * 0.32);
+          ectx.fillStyle = 'rgba(0,0,0,0.45)';
+          ectx.fillRect(wx, wy, ww, wh * 0.32);
+        }
+      } else {
+        // Reflective dark glass with subtle sky gradient
+        const dg = ctx.createLinearGradient(wx, wy, wx, wy + wh);
+        dg.addColorStop(0, '#334e6e');
+        dg.addColorStop(0.45, config.darkGlass);
+        dg.addColorStop(1, '#0d1524');
+        ctx.fillStyle = dg;
+        ctx.fillRect(wx, wy, ww, wh);
+      }
+
+      // Window mullions (crossbars) or wrought-iron balcony railing
+      ctx.fillStyle = config.frameColor;
+      ctx.fillRect(wx + ww * 0.5 - 1.5, wy, 3, wh);
+      if (config.pattern === 'mediterranean' || config.pattern === 'modern') {
+        ctx.fillStyle = 'rgba(15,23,42,0.75)';
+        ctx.fillRect(wx - 2, wy + wh * 0.68, ww + 4, 4);
+        for (let bx = wx; bx <= wx + ww; bx += 10) {
+          ctx.fillRect(bx, wy + wh * 0.68, 2, wh * 0.32);
+        }
+      } else if (config.pattern === 'brick') {
+        ctx.fillRect(wx, wy + wh * 0.5 - 1, ww, 2);
+      }
+    }
+  }
+
+  // Optional neon architectural light tubes
+  if (config.accentLine && (config.pattern === 'neon' || config.pattern === 'deco')) {
+    ctx.fillStyle = config.accentLine;
+    ectx.fillStyle = config.accentLine;
+    ctx.fillRect(0, 14, W, 10);
+    ectx.fillRect(0, 14, W, 10);
+    if (config.pattern === 'neon') {
+      ctx.fillRect(10, 0, 8, H);
+      ctx.fillRect(W - 18, 0, 8, H);
+      ectx.fillRect(10, 0, 8, H);
+      ectx.fillRect(W - 18, 0, 8, H);
+    }
+  }
+
+  return {
+    map: configureTex(c),
+    emissive: configureTex(ec),
+  };
+}
+
+function createBillboardTexture(
+  title: string,
+  tagline: string,
+  gradA: string,
+  gradB: string,
+  accent: string
+): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(512, 256);
+  const grad = ctx.createLinearGradient(0, 0, 512, 256);
+  grad.addColorStop(0, gradA);
+  grad.addColorStop(1, gradB);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 256);
+
+  // Decorative diagonal neon accent bars
+  ctx.fillStyle = 'rgba(255,255,255,0.08)';
+  ctx.beginPath();
+  ctx.moveTo(350, 0);
+  ctx.lineTo(512, 0);
+  ctx.lineTo(430, 256);
+  ctx.lineTo(270, 256);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 10;
+  ctx.strokeRect(10, 10, 492, 236);
+
+  ctx.shadowColor = accent;
+  ctx.shadowBlur = 22;
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '900 56px "Inter", "Segoe UI", sans-serif';
+  ctx.fillText(title, 256, 106);
+
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = accent;
+  ctx.font = '800 26px "Inter", "Segoe UI", sans-serif';
+  ctx.fillText(tagline, 256, 178);
+
+  return configureTex(c);
+}
+
+export function createTextureLibrary(): TextureLibrary {
+  const createSignTexture = (
+    text: string,
+    subtext: string,
+    bg: string,
+    fg: string,
+    border: string
+  ): THREE.CanvasTexture => {
+    const [c, ctx] = makeCanvas(512, 160);
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, 512, 160);
+
+    ctx.strokeStyle = border;
+    ctx.lineWidth = 10;
+    ctx.strokeRect(8, 8, 496, 144);
+
+    ctx.shadowColor = fg;
+    ctx.shadowBlur = 18;
+    ctx.fillStyle = fg;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '900 46px "Inter", "Segoe UI", sans-serif';
+    ctx.fillText(text, 256, subtext ? 64 : 82);
+
+    if (subtext) {
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = '700 22px "Inter", "Segoe UI", sans-serif';
+      ctx.fillText(subtext, 256, 120);
+    }
+    return configureTex(c);
+  };
+
+  return {
+    roadNS: createRoadTexture(false),
+    roadEW: createRoadTexture(true),
+    intersection: createIntersectionTexture(),
+    sidewalk: createSidewalkTexture(),
+    grass: createGrassTexture(),
+    sand: createSandTexture(),
+    concrete: createConcreteTexture(),
+    helipad: createHelipadTexture(),
+    roofTile: createRoofTileTexture(),
+    billboards: [
+      createBillboardTexture('SOL-BEACH', 'КУРОРТ • КАЗИНО • ЯХТЫ 24/7', '#0c4a6e', '#be185d', '#fbbf24'),
+      createBillboardTexture('ВЕРА-АЭРО X1', 'БУДУЩЕЕ УЖЕ В НЕБЕ САНТА-ВЕРЫ', '#0f172a', '#164e63', '#05d9e8'),
+      createBillboardTexture('КЛУБ «МИРАЖ»', 'НЕОН-ДРАЙВ • VIP ВХОД [E]', '#2e1065', '#831843', '#ff2a6d'),
+      createBillboardTexture('АРСЕНАЛ-7', 'ЛУЧШАЯ ЗАЩИТА В САНТА-ВЕРЕ', '#18181b', '#7f1d1d', '#f59e0b'),
+    ],
+    facades: {
+      glass: createRichFacade({
+        wallBase: '#24354c',
+        wallSecondary: '#3b577a',
+        frameColor: '#121b28',
+        darkGlass: '#1a2d44',
+        litColors: ['#fef3c7', '#bae6fd', '#fde68a', '#e0f2fe'],
+        litChance: 0.44,
+        cols: 6,
+        rows: 11,
+        pattern: 'curtain',
+        accentLine: '#38bdf8',
+        seedOffset: 1,
+      }),
+      glassGold: createRichFacade({
+        wallBase: '#423626',
+        wallSecondary: '#6b5539',
+        frameColor: '#1f1912',
+        darkGlass: '#262018',
+        litColors: ['#fef08a', '#fed7aa', '#fffbeb'],
+        litChance: 0.48,
+        cols: 5,
+        rows: 10,
+        pattern: 'curtain',
+        accentLine: '#fbbf24',
+        seedOffset: 2,
+      }),
+      neon: createRichFacade({
+        wallBase: '#1b1432',
+        wallSecondary: '#2d1b54',
+        frameColor: '#0e091c',
+        darkGlass: '#140f29',
+        litColors: ['#ff6b9d', '#38e8ff', '#c084fc', '#fde047'],
+        litChance: 0.56,
+        cols: 4,
+        rows: 8,
+        pattern: 'neon',
+        accentLine: '#05d9e8',
+        seedOffset: 3,
+      }),
+      deco: createRichFacade({
+        wallBase: '#e8c4b4',
+        wallSecondary: '#f5dcd0',
+        frameColor: '#475569',
+        darkGlass: '#26384d',
+        litColors: ['#fff4cc', '#ffd1a9', '#e0f7ff'],
+        litChance: 0.46,
+        cols: 4,
+        rows: 7,
+        pattern: 'deco',
+        accentLine: '#2dd4bf',
+        seedOffset: 4,
+      }),
+      mediterranean: createRichFacade({
+        wallBase: '#e8cfa6',
+        wallSecondary: '#f6e4c4',
+        frameColor: '#6b3a22',
+        darkGlass: '#29221d',
+        litColors: ['#ffdf91', '#ffd07b', '#fff5d6'],
+        litChance: 0.44,
+        cols: 4,
+        rows: 6,
+        pattern: 'mediterranean',
+        accentLine: '#c2410c',
+        seedOffset: 5,
+      }),
+      brick: createRichFacade({
+        wallBase: '#7c3f32',
+        wallSecondary: '#965141',
+        frameColor: '#26201e',
+        darkGlass: '#1d242e',
+        litColors: ['#ffd89b', '#ffe8b8', '#f5c070'],
+        litChance: 0.4,
+        cols: 4,
+        rows: 7,
+        pattern: 'brick',
+        accentLine: '#b45309',
+        seedOffset: 6,
+      }),
+      modern: createRichFacade({
+        wallBase: '#dfe6ee',
+        wallSecondary: '#f1f5f9',
+        frameColor: '#334155',
+        darkGlass: '#1f3347',
+        litColors: ['#fff7d6', '#dbeafe', '#fde68a'],
+        litChance: 0.5,
+        cols: 4,
+        rows: 8,
+        pattern: 'modern',
+        accentLine: '#0ea5e9',
+        seedOffset: 7,
+      }),
+      industrial: createRichFacade({
+        wallBase: '#47505c',
+        wallSecondary: '#5b6573',
+        frameColor: '#1e242c',
+        darkGlass: '#151a21',
+        litColors: ['#fde68a', '#fca5a5'],
+        litChance: 0.28,
+        cols: 5,
+        rows: 5,
+        pattern: 'industrial',
+        accentLine: '#f59e0b',
+        seedOffset: 8,
+      }),
+    },
+    createSignTexture,
+  };
+}

@@ -1,0 +1,280 @@
+import * as THREE from 'three';
+
+export type WeaponId = 'fists' | 'pistol' | 'smg' | 'rifle' | 'grenade';
+
+export interface WeaponSpec {
+  id: WeaponId;
+  name: string;
+  shortName: string;
+  slot: number;
+  damage: number;
+  fireRate: number;
+  range: number;
+  spread: number;
+  ammoPerClip: number;
+  maxAmmo: number;
+  automatic: boolean;
+  price: number;
+  ammoPrice: number;
+  color: string;
+  explosive?: boolean;
+}
+
+export type VehicleType = 'sports' | 'sedan' | 'suv' | 'police' | 'swat' | 'van' | 'boss' | 'hovercar' | 'sub';
+
+export type WantedPhase = 'none' | 'pursuit' | 'searching';
+
+export interface PoliceVisionCone {
+  x: number;
+  z: number;
+  yaw: number;
+  range: number;
+  halfAngle: number;
+  alert: boolean;
+  isChopper?: boolean;
+}
+
+export interface WantedHudState {
+  stars: number;
+  phase: WantedPhase;
+  evadeProgress: number;
+  arrestProgress: number;
+  inSight: boolean;
+  hiddenBonus: boolean;
+  activeUnits: number;
+  chopperActive: boolean;
+  roadblocksActive: number;
+  dispatchCode: string;
+  dispatchText: string;
+  dispatchTimer: number;
+}
+
+export interface VehicleSpec {
+  type: VehicleType;
+  name: string;
+  maxSpeed: number;
+  accel: number;
+  brake: number;
+  turnSpeed: number;
+  grip: number;
+  driftGrip: number;
+  maxHp: number;
+  width: number;
+  length: number;
+  height: number;
+  mass: number;
+  colors: number[];
+  canFly?: boolean;
+  isAquatic?: boolean;
+}
+
+export type ProtagonistId = 'mateo' | 'viki' | 'danny';
+
+export interface ProtagonistSpec {
+  id: ProtagonistId;
+  name: string;
+  shortName: string;
+  role: string;
+  abilityName: string;
+  abilityDesc: string;
+  accent: string;
+  duration: number;
+}
+
+export type OutfitStyleId = 'default' | 'street' | 'neon' | 'tuxedo' | 'tactical' | 'gold';
+
+export interface OutfitStyleDef {
+  id: OutfitStyleId;
+  name: string;
+  price: number;
+  desc: string;
+  jacket: number;
+  shirt: number;
+  pants: number;
+  accent: string;
+}
+
+export type WeatherType = 'clear' | 'rain' | 'storm' | 'fog';
+
+export interface BusinessDef {
+  id: string;
+  name: string;
+  district: string;
+  price: number;
+  incomePerTick: number;
+  desc: string;
+}
+
+export type InteractiveBuildingType =
+  | 'safehouse'
+  | 'gunshop'
+  | 'supermarket'
+  | 'boutique'
+  | 'dealership'
+  | 'casino'
+  | 'club'
+  | 'cafe'
+  | 'tuning'
+  | 'bank'
+  | 'hospital';
+
+export interface InteractiveBuildingDef {
+  id: string;
+  type: InteractiveBuildingType;
+  name: string;
+  subtitle: string;
+  district: string;
+  x: number;
+  z: number;
+  radius: number;
+  color: string;
+  colorHex: number;
+  icon: string;
+  allowInVehicle?: boolean;
+}
+
+export interface BoxCollider {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  height: number;
+  tag?: string;
+}
+
+export interface BuildingFootprint {
+  x: number;
+  z: number;
+  w: number;
+  d: number;
+  color: string;
+  landmark?: string;
+}
+
+export interface District {
+  id: string;
+  name: string;
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  accent: string;
+}
+
+export type CharacterId = 'max' | 'dima' | 'elena' | 'gromov' | 'krass' | 'police' | 'mateo' | 'viki' | 'danny';
+
+export interface DialogueLine {
+  speaker: CharacterId;
+  speakerName: string;
+  role: string;
+  text: string;
+  duration: number;
+  isPhone?: boolean;
+}
+
+export interface CutsceneActorSpec {
+  id: CharacterId;
+  x: number;
+  z: number;
+  yaw: number;
+}
+
+export interface CutsceneShot {
+  duration: number;
+  camStart: [number, number, number];
+  camEnd: [number, number, number];
+  lookStart: [number, number, number];
+  lookEnd: [number, number, number];
+  fov?: number;
+  speaker?: CharacterId;
+  speakerName?: string;
+  speakerRole?: string;
+  subtitle?: string;
+  titleCard?: string;
+  titleSub?: string;
+  timeOfDay?: number;
+  weather?: WeatherType;
+}
+
+export interface CutsceneDef {
+  id: string;
+  chapterLabel?: string;
+  actors?: CutsceneActorSpec[];
+  shots: CutsceneShot[];
+}
+
+export interface MissionMarkerInfo {
+  x: number;
+  z: number;
+  radius: number;
+  color: number;
+  label?: string;
+  type: 'goto' | 'vehicle' | 'target' | 'pickup' | 'checkpoint' | 'mission_start';
+}
+
+export interface MissionDef {
+  id: number;
+  act: string;
+  code: string;
+  title: string;
+  subtitle: string;
+  protagonist: ProtagonistId;
+  giver: CharacterId;
+  giverName: string;
+  startPos: { x: number; z: number };
+  rewardCash: number;
+  unlockText: string;
+  description: string;
+}
+
+export type TimePreset = 'dynamic' | 'dawn' | 'morning' | 'sunset' | 'night';
+
+export type GameMode =
+  | 'menu'
+  | 'playing'
+  | 'paused'
+  | 'phone'
+  | 'cutscene'
+  | 'interior'
+  | 'wasted'
+  | 'busted'
+  | 'mission_complete'
+  | 'ending';
+
+export interface SaveData {
+  cash: number;
+  completedMissions: number[];
+  unlockedWeapons: WeaponId[];
+  ammo: Record<WeaponId, number>;
+  ownedBusinesses?: string[];
+  ownedOutfits?: OutfitStyleId[];
+  activeOutfit?: OutfitStyleId;
+  hasPetDog?: boolean;
+  activeProtagonist?: ProtagonistId;
+  timeOfDay?: number;
+  stats: {
+    missionsCompleted: number;
+    enemiesDefeated: number;
+    carsStolen: number;
+    distanceDriven: number;
+  };
+}
+
+export interface MinimapBlip {
+  x: number;
+  z: number;
+  color: string;
+  size: number;
+  shape: 'circle' | 'square' | 'diamond' | 'star' | 'ring';
+  label?: string;
+  pulse?: boolean;
+  isPolice?: boolean;
+}
+
+export interface WorldEntityRef {
+  mesh: THREE.Group;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+}
