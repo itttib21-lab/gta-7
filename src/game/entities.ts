@@ -804,6 +804,9 @@ export class PlayerController {
     this.rig = this.rigs[id];
     this.rig.root.rotation.set(0, 0, 0);
     this.rig.root.position.set(0, 0, 0);
+    this.rig.body.position.y = 0;
+    this.rig.leftLeg.visible = true;
+    this.rig.rightLeg.visible = true;
     this.rootGroup.visible = !this.vehicle;
   }
 

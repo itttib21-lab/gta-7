@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { OUTFIT_STYLES } from './constants';
+import { OUTFIT_STYLES, VEHICLE_SPECS } from './constants';
 import { MqttWsClient } from './mqtt-ws';
 import { P2PRtcMesh, RtcSignalPayload } from './p2p-rtc';
 import { CharacterRig, createCharacterMesh, createVehicleMesh, VehicleRig } from './models';
@@ -114,13 +114,33 @@ export function getPassengerSeatWorldPos(
   vehZ: number,
   vehYaw: number,
   seatIdx: number,
-  leaningOut: boolean
+  leaningOut: boolean,
+  vehType?: VehicleType
 ): { x: number; y: number; z: number } {
-  // Seat 1: front-right, Seat 2: rear-left, Seat 3: rear-right
+  // Seat 1: front-right window, Seat 2: rear-left window, Seat 3: rear-right window
+  const spec = vehType ? VEHICLE_SPECS[vehType] : VEHICLE_SPECS.sedan;
+  const halfW = (spec?.width ?? 2.0) * 0.5;
+  const cabinHalfW = halfW * 0.86;
   const sideSign = seatIdx === 2 ? -1 : 1; // +1 = right window, -1 = left window
-  const fwdOffset = seatIdx === 1 ? 0.14 : -0.82;
-  const sideOffset = sideSign * (leaningOut ? 0.94 : 0.56);
-  const yOffset = leaningOut ? 0.52 : 0.38;
+  const fwdOffset = seatIdx === 1 ? 0.16 : -0.74;
+  // Position clearly outside the solid car cabin at the open side window sill so passenger is ALWAYS visible!
+  const sideOffset = sideSign * (leaningOut ? halfW + 0.22 : cabinHalfW + 0.14);
+  const yOffset =
+    vehType === 'sports'
+      ? leaningOut
+        ? 0.28
+        : 0.2
+      : vehType === 'suv'
+      ? leaningOut
+        ? 0.56
+        : 0.46
+      : vehType === 'van' || vehType === 'swat'
+      ? leaningOut
+        ? 0.78
+        : 0.68
+      : leaningOut
+      ? 0.38
+      : 0.28;
 
   const sinY = Math.sin(vehYaw);
   const cosY = Math.cos(vehYaw);
@@ -1465,7 +1485,7 @@ export class MultiplayerManager {
     localState: LocalPlayerNetSnapshot,
     timeOfDay: number,
     weather: WeatherType,
-    localVehTransform?: { x: number; y: number; z: number; yaw: number } | null,
+    localVehTransform?: { x: number; y: number; z: number; yaw: number; type?: VehicleType } | null,
     hostWorldSource?: WorldEntitySyncSource | null
   ): void {
     this.lastLocalState = localState;
@@ -1632,6 +1652,8 @@ export class MultiplayerManager {
       } else {
         if (r.vehicleRig) r.vehicleRig.root.visible = false;
         r.charRig.root.visible = true;
+        r.charRig.leftLeg.visible = true;
+        r.charRig.rightLeg.visible = true;
         r.charRig.root.position.set(r.x, r.y, r.z);
         r.charRig.root.rotation.y = r.yaw;
         r.charRig.root.rotation.z = 0;
@@ -1646,13 +1668,13 @@ export class MultiplayerManager {
       if (!r.ridingHostId) continue;
       if (r.vehicleRig) r.vehicleRig.root.visible = false;
 
-      let hostCar: { x: number; y: number; z: number; yaw: number } | null = null;
+      let hostCar: { x: number; y: number; z: number; yaw: number; type?: VehicleType } | null = null;
       if (r.ridingHostId === this.selfId && localVehTransform) {
         hostCar = localVehTransform;
       } else {
         const drv = this.remotes.get(r.ridingHostId);
         if (drv && drv.inVehicle) {
-          hostCar = { x: drv.x, y: drv.y, z: drv.z, yaw: drv.yaw };
+          hostCar = { x: drv.x, y: drv.y, z: drv.z, yaw: drv.yaw, type: drv.vehicleType };
         }
       }
 
@@ -1663,7 +1685,8 @@ export class MultiplayerManager {
           hostCar.z,
           hostCar.yaw,
           r.seatIdx || 1,
-          r.leaningOut || r.aiming
+          r.leaningOut || r.aiming,
+          hostCar.type
         );
         r.x = seatPos.x;
         r.y = seatPos.y;
@@ -1677,14 +1700,14 @@ export class MultiplayerManager {
       }
 
       r.charRig.root.visible = true;
+      r.charRig.leftLeg.visible = false;
+      r.charRig.rightLeg.visible = false;
       r.charRig.root.position.set(r.x, r.y, r.z);
       r.charRig.root.rotation.y = r.yaw;
       r.charRig.animate(dt, 0, r.aiming || r.leaningOut, 0, 'idle', 0, 0, 0);
-      r.charRig.leftLeg.rotation.x = -1.05;
-      r.charRig.rightLeg.rotation.x = -1.05;
-      r.charRig.body.position.y = r.leaningOut ? 0.04 : -0.18;
-      r.charRig.root.rotation.z = r.leaningOut ? (r.seatIdx === 2 ? 0.18 : -0.18) : 0;
-      r.nametagSprite.position.set(r.x, r.y + 2.15, r.z);
+      r.charRig.body.position.y = r.leaningOut ? 0.02 : -0.06;
+      r.charRig.root.rotation.z = r.leaningOut ? (r.seatIdx === 2 ? 0.22 : -0.22) : 0;
+      r.nametagSprite.position.set(r.x, r.y + 2.25, r.z);
     }
 
     // Pass 3: Smooth 60 FPS Dead-Reckoning & Siren Animation for Synced World Police, Enemies & Traffic (Guests)

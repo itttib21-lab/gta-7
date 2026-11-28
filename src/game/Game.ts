@@ -148,6 +148,7 @@ export class Game {
   private netVelX = 0;
   private netVelZ = 0;
   private mpPassenger: { driverId: string; driverName: string; seatIdx: number; leanTimer: number } | null = null;
+  private guestClaimedVehicleIds = new Set<number>();
   private remoteCoopMission: MpCoopMissionPayload | null = null;
   private coopMissionSyncAccum = 0;
   private lastCoopMissionHash = '';
@@ -364,6 +365,7 @@ export class Game {
       onStateChange: () => {
         if (!this.mp.isConnected()) {
           this.remoteCoopMission = null;
+          this.guestClaimedVehicleIds.clear();
           if (this.mpPassenger) this.exitPassengerSeat(true);
         }
         this.hud.syncMultiplayer(this.mp.getHudSnapshot());
@@ -2757,6 +2759,7 @@ export class Game {
             this.player.selectWeapon('pistol');
           }
         }
+        this.snapLocalPassengerToDriver();
         this.audio.playCarDoor(false);
         this.hud.showToast(
           `🚗 Вы сели пассажиром к ${nearFriendCar.driverName} (место #${nearFriendCar.seatIdx})! ЛКМ — стрельба из окна • [F] — выйти`,
@@ -2780,6 +2783,7 @@ export class Game {
             syncedVeh.isTaxi
           );
           localCopy.y = syncedVeh.y;
+          this.guestClaimedVehicleIds.add(localCopy.id);
           this.completeVehicleEntry(localCopy);
           if (syncedVeh.isPolice) {
             this.mp.sendCrime(2, syncedVeh.x, syncedVeh.z);
@@ -3852,6 +3856,7 @@ export class Game {
             y: this.player.vehicle.y,
             z: this.player.vehicle.z,
             yaw: this.player.vehicle.yaw,
+            type: this.player.vehicle.type,
           }
         : null;
       const hostWorldSrc = this.mp.isHostAuthority() ? this.buildHostWorldSyncSource(worldDt) : null;
@@ -4221,8 +4226,8 @@ export class Game {
         continue;
       }
 
-      // In Guest Mirror Mode, hide independent local AI cars — Guest renders Host's shared police & traffic!
-      if (guestMirror) {
+      // In Guest Mirror Mode, hide independent local AI cars (except cars claimed/driven by Guest) — Guest renders Host's shared police & traffic!
+      if (guestMirror && !this.guestClaimedVehicleIds.has(v.id)) {
         if (v.rig.root.visible) v.rig.root.visible = false;
         continue;
       }
@@ -5807,7 +5812,7 @@ export class Game {
       return;
     }
     const car = this.mp.getRemoteDriverTransform(this.mpPassenger.driverId);
-    if (!car) {
+    if (!car || !car.inVehicle) {
       this.exitPassengerSeat(false);
       this.hud.showToast('🚗 Водитель покинул машину — вы вышли из салона', '#f59e0b');
       return;
@@ -5821,29 +5826,36 @@ export class Game {
     // Aim freely 360° out the car window using camera yaw!
     this.player.yaw = this.camYaw;
 
-    // Position player right on their assigned car seat (or leaning out the window when aiming/firing)
+    // Position player right at the open car window (or leaning out further when aiming/firing)
     const seat = getPassengerSeatWorldPos(
       car.x,
       car.y,
       car.z,
       car.yaw,
       this.mpPassenger.seatIdx,
-      leaningOut
+      leaningOut,
+      car.vehicleType
     );
     this.player.x = seat.x;
     this.player.y = seat.y;
     this.player.z = seat.z;
-    this.player.rig.root.visible = true;
-    this.player.rig.root.position.set(seat.x, seat.y, seat.z);
-    this.player.rig.root.rotation.y = this.player.yaw;
-    this.player.rig.root.rotation.z = leaningOut ? (this.mpPassenger.seatIdx % 2 === 1 ? -0.18 : 0.18) : 0;
 
-    // Drive-by window pose animation
-    this.player.rig.leftLeg.rotation.x = -1.05;
-    this.player.rig.rightLeg.rotation.x = -1.05;
-    this.player.rig.rightArm.rotation.x = leaningOut ? -1.48 : -0.65;
-    this.player.rig.leftArm.rotation.x = leaningOut ? -1.15 : -0.5;
-    this.player.rig.body.position.y = leaningOut ? 0.04 : -0.18;
+    // IMPORTANT: Player.rig.root is a child of Player.rootGroup! Move rootGroup in world space & keep rig.root at (0,0,0)!
+    this.player.rootGroup.visible = true;
+    this.player.rootGroup.position.set(seat.x, seat.y, seat.z);
+    this.player.rootGroup.rotation.set(0, this.player.yaw, 0);
+
+    this.player.rig.root.visible = true;
+    this.player.rig.root.position.set(0, 0, 0);
+    this.player.rig.root.rotation.set(0, 0, leaningOut ? (this.mpPassenger.seatIdx === 2 ? 0.22 : -0.22) : 0);
+
+    // Drive-by window pose animation (tuck legs inside car door, torso & weapon cleanly outside window!)
+    this.player.rig.leftLeg.visible = false;
+    this.player.rig.rightLeg.visible = false;
+    this.player.rig.animate(dt, 0, leaningOut, 0, 'idle', 0, 0, 0);
+    this.player.rig.rightArm.rotation.x = leaningOut ? -1.48 : -0.78;
+    this.player.rig.leftArm.rotation.x = leaningOut ? -1.15 : -0.58;
+    this.player.rig.body.position.y = leaningOut ? 0.02 : -0.06;
 
     if (this.mouseDown && this.player.weapon !== 'fists') {
       this.mpPassenger.leanTimer = 0.75;
@@ -5854,7 +5866,7 @@ export class Game {
   private snapLocalPassengerToDriver(): void {
     if (!this.mpPassenger) return;
     const car = this.mp.getRemoteDriverTransform(this.mpPassenger.driverId);
-    if (!car) return;
+    if (!car || !car.inVehicle) return;
     const leaningOut = this.mouseDown || this.mpPassenger.leanTimer > 0;
     const seat = getPassengerSeatWorldPos(
       car.x,
@@ -5862,12 +5874,16 @@ export class Game {
       car.z,
       car.yaw,
       this.mpPassenger.seatIdx,
-      leaningOut
+      leaningOut,
+      car.vehicleType
     );
     this.player.x = seat.x;
     this.player.y = seat.y;
     this.player.z = seat.z;
-    this.player.rig.root.position.set(seat.x, seat.y, seat.z);
+    this.player.rootGroup.visible = true;
+    this.player.rootGroup.position.set(seat.x, seat.y, seat.z);
+    this.player.rootGroup.rotation.set(0, this.player.yaw, 0);
+    this.player.rig.root.position.set(0, 0, 0);
   }
 
   private exitPassengerSeat(silent = false): void {
@@ -5875,19 +5891,29 @@ export class Game {
     const car = this.mp.getRemoteDriverTransform(this.mpPassenger.driverId);
     const seatIdx = this.mpPassenger.seatIdx;
     this.mpPassenger = null;
-    this.player.rig.root.rotation.z = 0;
+
+    // Restore child rig local transform & legs visibility cleanly!
+    this.player.rig.root.position.set(0, 0, 0);
+    this.player.rig.root.rotation.set(0, 0, 0);
     this.player.rig.body.position.y = 0;
+    this.player.rig.leftLeg.visible = true;
+    this.player.rig.rightLeg.visible = true;
+
     if (car) {
-      const side = seatIdx % 2 === 1 ? 2.45 : -2.45;
+      const side = seatIdx === 2 ? -2.45 : 2.45;
       const cos = Math.cos(car.yaw);
       const sin = Math.sin(car.yaw);
-      this.player.x = car.x + cos * side;
-      this.player.z = car.z - sin * side;
+      const safe = this.world.resolveCircleCollision(car.x + cos * side, car.z - sin * side, 0.55);
+      this.player.x = safe.x;
+      this.player.z = safe.z;
       this.player.y = Math.max(0, car.y);
     } else {
-      this.player.y = Math.max(0, this.player.y);
+      this.player.y = 0;
     }
-    this.player.rig.root.position.set(this.player.x, this.player.y, this.player.z);
+
+    this.player.rootGroup.visible = true;
+    this.player.rootGroup.position.set(this.player.x, this.player.y, this.player.z);
+    this.player.rootGroup.rotation.set(0, this.player.yaw, 0);
     if (!silent) {
       this.audio.playCarDoor(false);
       this.hud.showToast('Вы вышли из машины', '#cbd5e1');
