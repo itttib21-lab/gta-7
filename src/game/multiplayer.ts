@@ -4,10 +4,14 @@ import { MqttWsClient } from './mqtt-ws';
 import { P2PRtcMesh, RtcSignalPayload } from './p2p-rtc';
 import { CharacterRig, createCharacterMesh, createVehicleMesh, VehicleRig } from './models';
 import {
+  MinimapBlip,
   MpChatMessage,
+  MpCoopMissionDonePayload,
+  MpCoopMissionPayload,
   MpHudSnapshot,
   MpRemotePlayerInfo,
   MpTransportMode,
+  MpWorldHitPayload,
   OutfitStyleId,
   ProtagonistId,
   VehicleType,
@@ -36,7 +40,48 @@ export interface LocalPlayerNetSnapshot {
   vehicleColor?: number;
   vehicleIsTaxi?: boolean;
   vehicleNitro?: boolean;
+  ridingHostId?: string;
+  seatIdx?: number;
+  leaningOut?: boolean;
   district: string;
+}
+
+export interface WorldEntitySyncSource {
+  wantedLevel: number;
+  actors: {
+    id: number;
+    role: 'civilian' | 'police' | 'syndicate' | 'boss';
+    isSwat: boolean;
+    x: number;
+    z: number;
+    yaw: number;
+    vx: number;
+    vz: number;
+    hp: number;
+    maxHp: number;
+    alive: boolean;
+    aiming: boolean;
+    weapon: WeaponId;
+  }[];
+  vehicles: {
+    id: number;
+    type: VehicleType;
+    x: number;
+    y: number;
+    z: number;
+    yaw: number;
+    vx: number;
+    vz: number;
+    speed: number;
+    colorHex: number;
+    hp: number;
+    maxHp: number;
+    siren: boolean;
+    destroyed: boolean;
+    isTaxi: boolean;
+    isPolice: boolean;
+    isMission: boolean;
+  }[];
 }
 
 export interface MultiplayerCallbacks {
@@ -48,7 +93,113 @@ export interface MultiplayerCallbacks {
   onReceiveDamage: (fromId: string, fromName: string, damage: number, weapon: WeaponId) => void;
   onWorldSync: (timeOfDay: number, weather: WeatherType) => void;
   onRaceChallenge: (starterName: string, routeName: string, checkpoints: { x: number; z: number }[]) => void;
+  onHostWantedSync: (wantedLevel: number) => void;
+  onHostReceiveWorldHit: (hit: MpWorldHitPayload) => void;
+  onHostReceiveClaimVehicle: (vehId: number, fromId: string) => void;
+  onHostReceiveCrime: (stars: number, x: number, z: number) => void;
+  onCoopMissionUpdate: (mission: MpCoopMissionPayload) => void;
+  onCoopMissionDone: (done: MpCoopMissionDonePayload) => void;
+  onHostCoopMissionRequest: (missionId: number, requesterName: string) => void;
+  onCoopKillReward: (cash: number, label: string) => void;
   onStateChange: () => void;
+}
+
+/**
+ * Exact shared world-space seat offset for multi-passenger vehicles (seats 1..3 + window lean-out).
+ * Vehicle forward is (+sin(yaw), +cos(yaw)), right side is (-cos(yaw), +sin(yaw)).
+ */
+export function getPassengerSeatWorldPos(
+  vehX: number,
+  vehY: number,
+  vehZ: number,
+  vehYaw: number,
+  seatIdx: number,
+  leaningOut: boolean
+): { x: number; y: number; z: number } {
+  // Seat 1: front-right, Seat 2: rear-left, Seat 3: rear-right
+  const sideSign = seatIdx === 2 ? -1 : 1; // +1 = right window, -1 = left window
+  const fwdOffset = seatIdx === 1 ? 0.14 : -0.82;
+  const sideOffset = sideSign * (leaningOut ? 0.94 : 0.56);
+  const yOffset = leaningOut ? 0.52 : 0.38;
+
+  const sinY = Math.sin(vehYaw);
+  const cosY = Math.cos(vehYaw);
+  // Local +X (vehicle left/right) mapped cleanly onto Three.js Y-rotation matrix
+  const worldX = vehX + cosY * sideOffset + sinY * fwdOffset;
+  const worldZ = vehZ - sinY * sideOffset + cosY * fwdOffset;
+  return { x: worldX, y: vehY + yOffset, z: worldZ };
+}
+
+const VEH_TYPE_ORDER: VehicleType[] = ['sedan', 'sports', 'suv', 'police', 'swat', 'van', 'boss', 'hovercar', 'sub'];
+const WEAPON_ORDER: WeaponId[] = ['fists', 'pistol', 'smg', 'rifle', 'grenade'];
+
+function encodeVehType(t: VehicleType): number {
+  const idx = VEH_TYPE_ORDER.indexOf(t);
+  return idx >= 0 ? idx : 0;
+}
+
+function decodeVehType(code: number): VehicleType {
+  return VEH_TYPE_ORDER[code] || 'sedan';
+}
+
+function encodeWeapon(w: WeaponId): number {
+  const idx = WEAPON_ORDER.indexOf(w);
+  return idx >= 0 ? idx : 1;
+}
+
+function decodeWeapon(code: number): WeaponId {
+  return WEAPON_ORDER[code] || 'pistol';
+}
+
+interface SyncedWorldActor {
+  id: number;
+  role: 'civilian' | 'police' | 'syndicate' | 'boss';
+  isSwat: boolean;
+  x: number;
+  z: number;
+  yaw: number;
+  tx: number;
+  tz: number;
+  tvx: number;
+  tvz: number;
+  tyaw: number;
+  hp: number;
+  maxHp: number;
+  alive: boolean;
+  aiming: boolean;
+  weapon: WeaponId;
+  rig: CharacterRig;
+  lastPacketMs: number;
+  lastSeenMs: number;
+}
+
+interface SyncedWorldVehicle {
+  id: number;
+  type: VehicleType;
+  colorHex: number;
+  isTaxi: boolean;
+  isPolice: boolean;
+  isMission: boolean;
+  siren: boolean;
+  destroyed: boolean;
+  hp: number;
+  maxHp: number;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  speed: number;
+  tx: number;
+  ty: number;
+  tz: number;
+  tvx: number;
+  tvz: number;
+  tyaw: number;
+  tspeed: number;
+  wheelSpin: number;
+  rig: VehicleRig;
+  lastPacketMs: number;
+  lastSeenMs: number;
 }
 
 interface RemotePlayerEntity {
@@ -86,12 +237,15 @@ interface RemotePlayerEntity {
   lastSeq: number;
   lastPacketMs: number;
 
-  // Vehicle sync
+  // Vehicle & Multi-Passenger sync
   inVehicle: boolean;
   vehicleType?: VehicleType;
   vehicleColor?: number;
   vehicleIsTaxi?: boolean;
   vehicleNitro?: boolean;
+  ridingHostId?: string;
+  seatIdx: number;
+  leaningOut: boolean;
   vehKey: string;
   vehicleRig: VehicleRig | null;
 
@@ -121,6 +275,7 @@ export class MultiplayerManager {
   private scene: THREE.Scene;
   private cb: MultiplayerCallbacks;
   private rootGroup: THREE.Group;
+  private worldSyncGroup: THREE.Group;
 
   private ws: WebSocket | null = null;
   private bc: BroadcastChannel | null = null;
@@ -130,6 +285,8 @@ export class MultiplayerManager {
   private selfJoinedAt = 0;
   private peerJoinedAt = new Map<string, number>();
   private remotes = new Map<string, RemotePlayerEntity>();
+  private syncedActors = new Map<number, SyncedWorldActor>();
+  private syncedVehicles = new Map<number, SyncedWorldVehicle>();
 
   private connected = false;
   private connecting = false;
@@ -143,10 +300,12 @@ export class MultiplayerManager {
   private pvpEnabled = true;
   private pingMs = 0;
   private statusText = 'Не подключено';
+  private activeCoopMissionTitle: string | null = null;
 
   private outSeq = 1;
   private sendAccum = 0;
   private cloudFallbackAccum = 0;
+  private worldEntitySendAccum = 0;
   private metaSyncAccum = 0;
   private lastMetaKey = '';
   private lastSentX = 99999;
@@ -165,6 +324,10 @@ export class MultiplayerManager {
     this.rootGroup = new THREE.Group();
     this.rootGroup.name = '__mp_remote_players';
     this.scene.add(this.rootGroup);
+
+    this.worldSyncGroup = new THREE.Group();
+    this.worldSyncGroup.name = '__mp_synced_world';
+    this.scene.add(this.worldSyncGroup);
 
     // Load saved player nickname if available
     try {
@@ -185,6 +348,116 @@ export class MultiplayerManager {
 
   public isConnected(): boolean {
     return this.connected;
+  }
+
+  public isHostAuthority(): boolean {
+    return !this.connected || this.isHost;
+  }
+
+  public isGuestMirrorMode(): boolean {
+    return this.connected && !this.isHost;
+  }
+
+  public getSelfId(): string {
+    return this.selfId;
+  }
+
+  public getPlayerName(): string {
+    return this.playerName;
+  }
+
+  public setActiveCoopMissionTitle(title: string | null): void {
+    if (this.activeCoopMissionTitle !== title) {
+      this.activeCoopMissionTitle = title;
+      this.cb.onStateChange();
+    }
+  }
+
+  /** Returns ALL online players (remote + self position passed in) for co-op mission triggers & police targeting! */
+  public getCoopPlayerPositions(
+    selfX: number,
+    selfZ: number,
+    selfInVehicle: boolean
+  ): { id: string; x: number; z: number; inVehicle: boolean }[] {
+    const out: { id: string; x: number; z: number; inVehicle: boolean }[] = [
+      { id: this.selfId || 'local', x: selfX, z: selfZ, inVehicle: selfInVehicle },
+    ];
+    for (const r of this.remotes.values()) {
+      out.push({ id: r.id, x: r.x, z: r.z, inVehicle: r.inVehicle || !!r.ridingHostId });
+    }
+    return out;
+  }
+
+  /** Finds nearest remote player currently driving a car with a free passenger seat (1..3)! */
+  public findNearbyRemoteDriverCar(
+    x: number,
+    z: number,
+    maxDist = 5.4
+  ): { driverId: string; driverName: string; seatIdx: number; vehicleType?: VehicleType; dist: number } | null {
+    if (!this.connected) return null;
+    let best: { driverId: string; driverName: string; seatIdx: number; vehicleType?: VehicleType; dist: number } | null =
+      null;
+    for (const r of this.remotes.values()) {
+      if (!r.inVehicle || r.ridingHostId) continue;
+      const d = Math.hypot(r.x - x, r.z - z);
+      if (d > maxDist) continue;
+      const seat = this.getFreeSeatForDriver(r.id);
+      if (seat === null) continue;
+      if (!best || d < best.dist) {
+        best = { driverId: r.id, driverName: r.name, seatIdx: seat, vehicleType: r.vehicleType, dist: d };
+      }
+    }
+    return best;
+  }
+
+  /** Returns first free passenger seat (1=front-right, 2=rear-left, 3=rear-right) in driver's car, or null if full. */
+  public getFreeSeatForDriver(driverId: string): number | null {
+    const taken = new Set<number>();
+    for (const r of this.remotes.values()) {
+      if (r.ridingHostId === driverId && r.seatIdx >= 1 && r.seatIdx <= 3) {
+        taken.add(r.seatIdx);
+      }
+    }
+    for (const s of [1, 2, 3]) {
+      if (!taken.has(s)) return s;
+    }
+    return null;
+  }
+
+  /** Returns live 60 FPS interpolated transform of a remote driver's car for smooth passenger riding! */
+  public getRemoteDriverTransform(driverId: string): {
+    x: number;
+    y: number;
+    z: number;
+    yaw: number;
+    speed: number;
+    name: string;
+    inVehicle: boolean;
+    vehicleType?: VehicleType;
+  } | null {
+    const r = this.remotes.get(driverId);
+    if (!r) return null;
+    return {
+      x: r.x,
+      y: r.y,
+      z: r.z,
+      yaw: r.yaw,
+      speed: r.speed,
+      name: r.name,
+      inVehicle: r.inVehicle && !r.ridingHostId,
+      vehicleType: r.vehicleType,
+    };
+  }
+
+  /** Returns all passengers currently sitting inside a given driver's car (for friendly-fire exclusion & UI). */
+  public getPassengersOfDriver(driverId: string): { id: string; name: string; seatIdx: number }[] {
+    const list: { id: string; name: string; seatIdx: number }[] = [];
+    for (const r of this.remotes.values()) {
+      if (r.ridingHostId === driverId) {
+        list.push({ id: r.id, name: r.name, seatIdx: r.seatIdx });
+      }
+    }
+    return list;
   }
 
   public isPvpEnabled(): boolean {
@@ -219,6 +492,8 @@ export class MultiplayerManager {
         vehicleColor: r.vehicleColor,
         vehicleIsTaxi: r.vehicleIsTaxi,
         vehicleNitro: r.vehicleNitro,
+        ridingHostId: r.ridingHostId,
+        seatIdx: r.seatIdx,
         district: r.district,
         kills: r.kills,
         isHost: r.isHost,
@@ -251,6 +526,8 @@ export class MultiplayerManager {
       players: this.getRemotePlayersList(),
       statusText: this.statusText,
       customUrl: this.customUrl,
+      activeCoopMissionTitle: this.activeCoopMissionTitle,
+      syncedWorldCount: { actors: this.syncedActors.size, vehicles: this.syncedVehicles.size },
     };
   }
 
@@ -419,6 +696,10 @@ export class MultiplayerManager {
           this.applyCompactKinematics(peerId, msg);
           return;
         }
+        if (msg.type === 'ws_ent') {
+          if (!this.isHost) this.applyWorldEntitySnapshot(msg);
+          return;
+        }
         if (!msg.senderId) msg.senderId = peerId;
         this.handleLocalTabMessage(msg);
       },
@@ -515,7 +796,9 @@ export class MultiplayerManager {
         this.connected = false;
         this.connecting = false;
         this.isHost = false;
+        this.activeCoopMissionTitle = null;
         this.clearAllRemotes();
+        this.clearSyncedWorld();
         this.statusText = reason;
         this.cb.onToast(
           wasConnected ? `⚠️ ${reason}` : `❌ ${reason}`,
@@ -539,7 +822,11 @@ export class MultiplayerManager {
         hostId = id;
       }
     }
+    const prevHost = this.isHost;
     this.isHost = hostId === this.selfId;
+    if (this.isHost && !prevHost) {
+      this.clearSyncedWorld();
+    }
     for (const r of this.remotes.values()) {
       const nextHost = r.id === hostId;
       if (r.isHost !== nextHost) {
@@ -558,6 +845,8 @@ export class MultiplayerManager {
     }
     this.selfId = `tab_${Math.random().toString(36).slice(2, 8)}`;
     this.selfColor = '#05d9e8';
+    this.selfJoinedAt = Date.now();
+    this.peerJoinedAt.clear();
     this.isHost = true;
     this.connected = true;
     this.connecting = false;
@@ -577,6 +866,7 @@ export class MultiplayerManager {
       senderId: this.selfId,
       name: this.playerName,
       color: this.selfColor,
+      joinedAt: this.selfJoinedAt,
       state: initialState,
     });
 
@@ -632,11 +922,13 @@ export class MultiplayerManager {
     }
     this.peerJoinedAt.clear();
     this.lastMetaKey = '';
+    this.activeCoopMissionTitle = null;
     const was = this.connected;
     this.connected = false;
     this.connecting = false;
     this.isHost = false;
     this.clearAllRemotes();
+    this.clearSyncedWorld();
     this.statusText = 'Не подключено';
     if (!silent && was) {
       this.cb.onToast('🌐 Вы вышли из онлайн-комнаты', '#94a3b8');
@@ -682,14 +974,17 @@ export class MultiplayerManager {
     this.sendReliableBroadcast(payload);
   }
 
-  /** Compact ~55-byte kinematic array: [seq, x, y, z, yaw, vx, vz, speed, steer, flags] */
+  /** Compact ~65-byte kinematic array: [seq, x, y, z, yaw, vx, vz, speed, steer, flags] */
   private buildCompactKinematics(st: LocalPlayerNetSnapshot): string {
     const seq = this.outSeq++;
+    const seatBits = ((st.seatIdx || 0) & 3) << 5;
     const flags =
       (st.inVehicle ? 1 : 0) |
       (st.aiming ? 2 : 0) |
       (st.braking ? 4 : 0) |
-      (st.vehicleNitro ? 8 : 0);
+      (st.vehicleNitro ? 8 : 0) |
+      (st.leaningOut ? 16 : 0) |
+      seatBits;
     return JSON.stringify({
       t: 'p',
       s: this.selfId,
@@ -709,10 +1004,348 @@ export class MultiplayerManager {
   }
 
   private sendSlowMetaIfNeeded(st: LocalPlayerNetSnapshot, force = false): void {
-    const key = `${st.protagonist}|${st.outfit}|${st.weapon}|${st.hp}|${st.inVehicle ? 1 : 0}|${st.vehicleType ?? ''}|${st.vehicleColor ?? 0}|${st.vehicleIsTaxi ? 1 : 0}|${st.district}`;
+    const key = `${st.protagonist}|${st.outfit}|${st.weapon}|${st.hp}|${st.inVehicle ? 1 : 0}|${st.vehicleType ?? ''}|${st.vehicleColor ?? 0}|${st.vehicleIsTaxi ? 1 : 0}|${st.ridingHostId ?? ''}|${st.seatIdx ?? 0}|${st.district}`;
     if (!force && key === this.lastMetaKey) return;
     this.lastMetaKey = key;
     this.sendReliableBroadcast({ type: 'state', state: st });
+  }
+
+  // ==========================================
+  // CO-OP WORLD ENTITIES & CO-OP MISSIONS API
+  // ==========================================
+
+  /** Host packs priority world police/enemies/bosses/traffic near ANY player and broadcasts compactly! */
+  public sendWorldSnapshot(src: WorldEntitySyncSource): void {
+    if (!this.connected || !this.isHost || this.remotes.size === 0) return;
+
+    const focusPoints: { x: number; z: number }[] = [];
+    if (this.lastLocalState) focusPoints.push({ x: this.lastLocalState.x, z: this.lastLocalState.z });
+    for (const r of this.remotes.values()) {
+      focusPoints.push({ x: r.x, z: r.z });
+    }
+    const minDistSqToAnyPlayer = (x: number, z: number): number => {
+      let best = Infinity;
+      for (const fp of focusPoints) {
+        const d2 = (x - fp.x) * (x - fp.x) + (z - fp.z) * (z - fp.z);
+        if (d2 < best) best = d2;
+      }
+      return best;
+    };
+
+    // Prioritize police, SWAT, syndicate, bosses FIRST, then nearest civilians (cap 22 actors!)
+    const scoredActors = src.actors
+      .filter((a) => a.alive)
+      .map((a) => {
+        const d2 = minDistSqToAnyPlayer(a.x, a.z);
+        const prio = a.role === 'boss' ? 0 : a.role === 'police' || a.role === 'syndicate' ? 1 : 2;
+        return { a, prio, d2 };
+      })
+      .filter((x) => x.prio <= 1 || x.d2 < 145 * 145)
+      .sort((u, v) => (u.prio !== v.prio ? u.prio - v.prio : u.d2 - v.d2))
+      .slice(0, 22);
+
+    const packedActors = scoredActors.map(({ a }) => {
+      const roleCode = a.role === 'boss' ? 4 : a.role === 'syndicate' ? 3 : a.role === 'police' ? (a.isSwat ? 2 : 1) : 0;
+      const fl = (a.alive ? 1 : 0) | (a.aiming ? 2 : 0);
+      return [
+        a.id,
+        roleCode,
+        Math.round(a.x * 10) / 10,
+        Math.round(a.z * 10) / 10,
+        Math.round(a.yaw * 100) / 100,
+        Math.round(a.vx * 10) / 10,
+        Math.round(a.vz * 10) / 10,
+        Math.round(a.hp),
+        Math.round(a.maxHp),
+        fl,
+        encodeWeapon(a.weapon),
+      ];
+    });
+
+    // Prioritize police cars, mission targets FIRST, then nearest traffic/parked cars (cap 16 vehicles!)
+    const scoredVehs = src.vehicles
+      .map((v) => {
+        const d2 = minDistSqToAnyPlayer(v.x, v.z);
+        const prio = v.isPolice || v.isMission ? 0 : 1;
+        return { v, prio, d2 };
+      })
+      .filter((x) => x.prio === 0 || x.d2 < 190 * 190)
+      .sort((u, v) => (u.prio !== v.prio ? u.prio - v.prio : u.d2 - v.d2))
+      .slice(0, 16);
+
+    const packedVehs = scoredVehs.map(({ v }) => {
+      const fl =
+        (v.siren ? 1 : 0) |
+        (v.destroyed ? 2 : 0) |
+        (v.isTaxi ? 4 : 0) |
+        (v.isPolice ? 8 : 0) |
+        (v.isMission ? 16 : 0);
+      return [
+        v.id,
+        encodeVehType(v.type),
+        Math.round(v.x * 10) / 10,
+        Math.round(v.y * 10) / 10,
+        Math.round(v.z * 10) / 10,
+        Math.round(v.yaw * 100) / 100,
+        Math.round(v.vx * 10) / 10,
+        Math.round(v.vz * 10) / 10,
+        Math.round(v.speed * 10) / 10,
+        v.colorHex,
+        Math.round(v.hp),
+        Math.round(v.maxHp),
+        fl,
+      ];
+    });
+
+    const msgObj = {
+      type: 'ws_ent',
+      senderId: this.selfId,
+      w: src.wantedLevel,
+      a: packedActors,
+      v: packedVehs,
+    };
+
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify(msgObj));
+    } else if (this.bc) {
+      this.bc.postMessage(msgObj);
+    } else if (this.mqtt && this.cloudTopic) {
+      const serialized = JSON.stringify(msgObj);
+      const peerIds = Array.from(this.remotes.keys());
+      const allDirect = this.rtc !== null && this.rtc.sendFast(serialized, peerIds);
+      if (!allDirect) {
+        this.mqtt.publish(this.cloudTopic, serialized, true);
+      }
+    }
+  }
+
+  /** Guest reports bullet/grenade damage against a Host-owned synced cop, enemy, boss, or car! */
+  public sendWorldHit(kind: 'actor' | 'vehicle', targetId: number, damage: number, weapon: WeaponId): void {
+    if (!this.connected || this.isHost) return;
+    this.sendReliableBroadcast({ type: 'world_hit', kind, targetId, damage, weapon });
+  }
+
+  /** Guest claims a Host-owned synced parked/traffic car so they can drive it without duplicates! */
+  public sendClaimVehicle(vehId: number): void {
+    if (!this.connected || this.isHost) return;
+    this.sendReliableBroadcast({ type: 'world_claim_veh', vehId });
+    this.removeSyncedVehicle(vehId);
+  }
+
+  /** Guest reports committing a crime so Host dispatches shared police cruisers for everyone! */
+  public sendCrime(stars: number, x: number, z: number): void {
+    if (!this.connected || this.isHost) return;
+    this.sendReliableBroadcast({ type: 'crime', stars, x: Math.round(x), z: Math.round(z) });
+  }
+
+  /** Host broadcasts synchronized Co-Op Mission objective/markers/timer/bossHP to everyone! */
+  public sendCoopMissionState(data: MpCoopMissionPayload): void {
+    if (!this.connected || !this.isHost) return;
+    this.activeCoopMissionTitle = data.active ? data.title : null;
+    this.sendReliableBroadcast({ type: 'coop_mission', data });
+  }
+
+  /** Host broadcasts Co-Op Mission Victory + rewards to all teammates! */
+  public sendCoopMissionDone(data: MpCoopMissionDonePayload): void {
+    if (!this.connected || !this.isHost) return;
+    this.activeCoopMissionTitle = null;
+    this.sendReliableBroadcast({ type: 'coop_mission_done', data });
+    this.cb.onStateChange();
+  }
+
+  /** Any player (guest or host) requests launching a Co-Op Story Mission for the room! */
+  public requestCoopMissionStart(missionId: number): void {
+    if (!this.connected) return;
+    if (this.isHost) {
+      this.cb.onHostCoopMissionRequest(missionId, this.playerName);
+    } else {
+      this.sendReliableBroadcast({ type: 'coop_mission_req', missionId });
+      this.cb.onToast('🤝 Запрос запуска кооп-миссии отправлен хосту...', '#38bdf8');
+    }
+  }
+
+  /** Host awards kill cash to a guest who eliminated a synced cop/enemy/boss! */
+  public sendCoopKillReward(targetId: string, cash: number, label: string): void {
+    if (!this.connected || !this.isHost) return;
+    this.sendReliableBroadcast({ type: 'coop_kill_reward', targetId, cash, label });
+  }
+
+  /** Raycasts against synced police/SWAT/enemies/bosses & synced vehicles (for Guests & Passengers!). */
+  public raycastSyncedWorld(
+    origin: THREE.Vector3,
+    dir: THREE.Vector3,
+    maxDist: number
+  ): { kind: 'actor' | 'vehicle'; id: number; dist: number; hitPoint: THREE.Vector3; isEnemyOrPolice: boolean } | null {
+    if (!this.connected || this.isHost) return null;
+    let best: {
+      kind: 'actor' | 'vehicle';
+      id: number;
+      dist: number;
+      hitPoint: THREE.Vector3;
+      isEnemyOrPolice: boolean;
+    } | null = null;
+    const toTarget = new THREE.Vector3();
+
+    for (const a of this.syncedActors.values()) {
+      if (!a.alive) continue;
+      const radius = a.role === 'boss' ? 1.0 : 0.72;
+      toTarget.set(a.x - origin.x, 1.05 - origin.y, a.z - origin.z);
+      const proj = toTarget.dot(dir);
+      if (proj < 0.3 || proj > maxDist) continue;
+      if (best && proj >= best.dist) continue;
+      const perpSq = toTarget.lengthSq() - proj * proj;
+      if (perpSq <= radius * radius) {
+        best = {
+          kind: 'actor',
+          id: a.id,
+          dist: proj,
+          hitPoint: origin.clone().addScaledVector(dir, proj),
+          isEnemyOrPolice: a.role !== 'civilian',
+        };
+      }
+    }
+
+    for (const v of this.syncedVehicles.values()) {
+      if (v.destroyed) continue;
+      const radius = v.type === 'swat' || v.type === 'van' ? 2.5 : 2.05;
+      toTarget.set(v.x - origin.x, v.y + 1.0 - origin.y, v.z - origin.z);
+      const proj = toTarget.dot(dir);
+      if (proj < 0.5 || proj > maxDist) continue;
+      if (best && proj >= best.dist) continue;
+      const perpSq = toTarget.lengthSq() - proj * proj;
+      if (perpSq <= radius * radius) {
+        best = {
+          kind: 'vehicle',
+          id: v.id,
+          dist: proj,
+          hitPoint: origin.clone().addScaledVector(dir, proj),
+          isEnemyOrPolice: v.isPolice || v.isMission,
+        };
+      }
+    }
+    return best;
+  }
+
+  /** Finds nearest synced world vehicle so a Guest can press [F] to hijack/drive it cleanly! */
+  public findNearbySyncedVehicle(
+    x: number,
+    z: number,
+    maxDist = 5.0
+  ): {
+    id: number;
+    type: VehicleType;
+    x: number;
+    y: number;
+    z: number;
+    yaw: number;
+    colorHex: number;
+    isTaxi: boolean;
+    isPolice: boolean;
+    dist: number;
+  } | null {
+    if (!this.connected || this.isHost) return null;
+    let best: {
+      id: number;
+      type: VehicleType;
+      x: number;
+      y: number;
+      z: number;
+      yaw: number;
+      colorHex: number;
+      isTaxi: boolean;
+      isPolice: boolean;
+      dist: number;
+    } | null = null;
+    for (const v of this.syncedVehicles.values()) {
+      if (v.destroyed) continue;
+      const d = Math.hypot(v.x - x, v.z - z);
+      if (d <= maxDist && (!best || d < best.dist)) {
+        best = {
+          id: v.id,
+          type: v.type,
+          x: v.x,
+          y: v.y,
+          z: v.z,
+          yaw: v.yaw,
+          colorHex: v.colorHex,
+          isTaxi: v.isTaxi,
+          isPolice: v.isPolice,
+          dist: d,
+        };
+      }
+    }
+    return best;
+  }
+
+  /** Returns all synced Host actors & vehicles within explosion/splash radius so Guest grenades deal real damage! */
+  public getSyncedEntitiesInRadius(
+    x: number,
+    z: number,
+    radius: number
+  ): { kind: 'actor' | 'vehicle'; id: number; dist: number }[] {
+    if (!this.connected || this.isHost) return [];
+    const out: { kind: 'actor' | 'vehicle'; id: number; dist: number }[] = [];
+    for (const a of this.syncedActors.values()) {
+      if (!a.alive) continue;
+      const d = Math.hypot(a.x - x, a.z - z);
+      if (d < radius) out.push({ kind: 'actor', id: a.id, dist: d });
+    }
+    for (const v of this.syncedVehicles.values()) {
+      if (v.destroyed) continue;
+      const d = Math.hypot(v.x - x, v.z - z);
+      if (d < radius) out.push({ kind: 'vehicle', id: v.id, dist: d });
+    }
+    return out;
+  }
+
+  /** Returns minimap blips for all synced police, SWAT, syndicate enemies, bosses & mission cars! */
+  public getSyncedWorldMinimapBlips(wantedLevel: number): MinimapBlip[] {
+    if (!this.connected || this.isHost) return [];
+    const blips: MinimapBlip[] = [];
+    for (const a of this.syncedActors.values()) {
+      if (!a.alive) continue;
+      if (a.role === 'syndicate' || a.role === 'boss') {
+        blips.push({
+          x: a.x,
+          z: a.z,
+          color: a.role === 'boss' ? '#ff2a6d' : '#ef4444',
+          size: a.role === 'boss' ? 5.6 : 3.5,
+          shape: 'circle',
+        });
+      } else if (a.role === 'police' && wantedLevel > 0) {
+        blips.push({
+          x: a.x,
+          z: a.z,
+          color: '#3b82f6',
+          size: a.isSwat ? 4.1 : 3.3,
+          shape: 'circle',
+          isPolice: true,
+        });
+      }
+    }
+    for (const v of this.syncedVehicles.values()) {
+      if (v.destroyed) continue;
+      if (v.isPolice && wantedLevel > 0) {
+        blips.push({
+          x: v.x,
+          z: v.z,
+          color: '#ef4444',
+          size: v.type === 'swat' ? 5.0 : 4.2,
+          shape: 'square',
+          isPolice: true,
+        });
+      } else if (v.isMission) {
+        blips.push({
+          x: v.x,
+          z: v.z,
+          color: '#f97316',
+          size: 4.5,
+          shape: 'square',
+          pulse: true,
+        });
+      }
+    }
+    return blips;
   }
 
   public sendChat(text: string): void {
@@ -793,19 +1426,21 @@ export class MultiplayerManager {
     }
   }
 
-  /** Raycasts against remote players for live PvP gunfire hits! */
+  /** Raycasts against remote players for live PvP gunfire hits (excludes own driver/co-passengers!). */
   public raycastRemotePlayers(
     origin: THREE.Vector3,
     dir: THREE.Vector3,
-    maxDist: number
+    maxDist: number,
+    excludeIds?: Set<string>
   ): { id: string; name: string; dist: number; hitPoint: THREE.Vector3 } | null {
     if (!this.connected || !this.pvpEnabled) return null;
     let best: { id: string; name: string; dist: number; hitPoint: THREE.Vector3 } | null = null;
     const toTarget = new THREE.Vector3();
 
     for (const r of this.remotes.values()) {
-      const radius = r.inVehicle ? 2.1 : 0.75;
-      const centerY = r.y + (r.inVehicle ? 0.95 : 1.05);
+      if (excludeIds?.has(r.id)) continue;
+      const radius = r.inVehicle && !r.ridingHostId ? 2.1 : 0.78;
+      const centerY = r.y + (r.inVehicle && !r.ridingHostId ? 0.95 : 1.05);
       toTarget.set(r.x - origin.x, centerY - origin.y, r.z - origin.z);
       const proj = toTarget.dot(dir);
       if (proj < 0.4 || proj > maxDist) continue;
@@ -829,7 +1464,9 @@ export class MultiplayerManager {
     elapsed: number,
     localState: LocalPlayerNetSnapshot,
     timeOfDay: number,
-    weather: WeatherType
+    weather: WeatherType,
+    localVehTransform?: { x: number; y: number; z: number; yaw: number } | null,
+    hostWorldSource?: WorldEntitySyncSource | null
   ): void {
     this.lastLocalState = localState;
 
@@ -841,20 +1478,15 @@ export class MultiplayerManager {
         Math.abs(localState.speed) > 0.08;
 
       if (this.mqtt) {
-        // Hybrid Quick Cloud + Direct WebRTC UDP Mesh!
         const peerIds = Array.from(this.remotes.keys());
         const hasPeers = peerIds.length > 0;
         const p2pDirectCount = this.rtc ? this.rtc.getDirectPeerCount() : 0;
 
-        // 1. Metadata sync ONLY when outfit/weapon/vehicle/hp changes or every 2.8s keepalive
         this.metaSyncAccum += dt;
         const forceMeta = this.metaSyncAccum >= 2.8;
         if (forceMeta) this.metaSyncAccum = 0;
         this.sendSlowMetaIfNeeded(localState, forceMeta);
 
-        // 2. Fast compact ~55-byte kinematic updates:
-        //    - 30 Hz directly over UDP WebRTC to P2P peers!
-        //    - 10 Hz over cloud relay ONLY if some peer isn't on direct P2P yet (and throttled when idle!)
         this.sendAccum += dt;
         this.cloudFallbackAccum += dt;
         this.idleHeartbeatAccum += dt;
@@ -870,14 +1502,12 @@ export class MultiplayerManager {
           const compactPayload = this.buildCompactKinematics(localState);
           const allDirect = this.rtc !== null && this.rtc.sendFast(compactPayload, peerIds);
 
-          // Only touch cloud broker if not every peer is on direct P2P yet (at max 10 Hz + anti-bufferbloat!)
           if (!allDirect && this.cloudTopic && (this.cloudFallbackAccum >= 0.095 || !moved)) {
             this.cloudFallbackAccum = 0;
             this.mqtt.publish(this.cloudTopic, compactPayload, true);
           }
         }
 
-        // Cloud ping ONLY when not on direct P2P (direct P2P pings directly over UDP every 2s!)
         if (p2pDirectCount === 0 && this.cloudTopic) {
           this.pingAccum += dt;
           if (this.pingAccum >= 4.5) {
@@ -890,7 +1520,6 @@ export class MultiplayerManager {
           }
         }
       } else {
-        // Dedicated WebSocket server / Local BroadcastChannel: 25 Hz crisp sync!
         this.sendAccum += dt;
         this.idleHeartbeatAccum += dt;
         const wsDue = moved ? this.sendAccum >= 0.04 : this.idleHeartbeatAccum >= 0.5;
@@ -912,7 +1541,17 @@ export class MultiplayerManager {
         }
       }
 
-      // Host syncs world clock & weather every 4s
+      // Host broadcasts synchronized police, SWAT, enemies, bosses & traffic!
+      if (this.isHost && hostWorldSource && this.remotes.size > 0) {
+        const directOk = !this.mqtt || (this.rtc !== null && this.rtc.getDirectPeerCount() >= this.remotes.size);
+        const worldInterval = directOk ? 0.1 : 0.17;
+        this.worldEntitySendAccum += dt;
+        if (this.worldEntitySendAccum >= worldInterval) {
+          this.worldEntitySendAccum = 0;
+          this.sendWorldSnapshot(hostWorldSource);
+        }
+      }
+
       if (this.isHost) {
         this.worldSyncAccum += dt;
         if (this.worldSyncAccum >= 4.0) {
@@ -921,7 +1560,6 @@ export class MultiplayerManager {
         }
       }
 
-      // Peer presence pruning (drop tabs/cloud peers closed without unload event)
       if (this.isPeerBusMode()) {
         this.localTabHeartbeatAccum += dt;
         if (this.localTabHeartbeatAccum >= 3.0) {
@@ -944,26 +1582,24 @@ export class MultiplayerManager {
       }
     }
 
-    // AAA Dead-Reckoning + Velocity-Extrapolated 60/120 FPS Interpolation!
+    // Pass 1: AAA Dead-Reckoning + Velocity-Extrapolated 60/120 FPS Interpolation for drivers & on-foot players!
     const nowPerf = performance.now();
     const rotAlpha = 1 - Math.exp(-18 * dt);
     const spdAlpha = 1 - Math.exp(-14 * dt);
 
     for (const r of this.remotes.values()) {
-      // Project authoritative target forward by velocity (clamped to 280ms so packet drops never overshoot!)
+      if (r.ridingHostId) continue; // handled in Pass 2 locked cleanly onto driver car!
       const ageSec = Math.min(0.28, Math.max(0, (nowPerf - r.lastPacketMs) / 1000));
       const predX = r.tx + r.tvx * ageSec;
       const predZ = r.tz + r.tvz * ageSec;
 
       const distErr = Math.hypot(predX - r.x, predZ - r.z);
       if (distErr > 38) {
-        // Teleported — snap immediately
         r.x = predX;
         r.y = r.ty;
         r.z = predZ;
         r.yaw = r.tyaw;
       } else {
-        // Adaptive convergence: silky smooth when close, brisk catch-up on large latency delta
         const rate = distErr > 4.5 ? 24 : 17;
         const posAlpha = 1 - Math.exp(-rate * dt);
         r.x += (predX - r.x) * posAlpha;
@@ -998,9 +1634,62 @@ export class MultiplayerManager {
         r.charRig.root.visible = true;
         r.charRig.root.position.set(r.x, r.y, r.z);
         r.charRig.root.rotation.y = r.yaw;
+        r.charRig.root.rotation.z = 0;
+        r.charRig.body.position.y = 0;
         r.charRig.animate(dt, Math.abs(r.speed), r.aiming, 0, undefined, 0, 0, 0);
         r.nametagSprite.position.set(r.x, r.y + 2.48 + Math.sin(elapsed * 2) * 0.03, r.z);
       }
+    }
+
+    // Pass 2: Weld Multi-Passenger remote avatars directly onto Driver's car (ZERO jitter/lag!)
+    for (const r of this.remotes.values()) {
+      if (!r.ridingHostId) continue;
+      if (r.vehicleRig) r.vehicleRig.root.visible = false;
+
+      let hostCar: { x: number; y: number; z: number; yaw: number } | null = null;
+      if (r.ridingHostId === this.selfId && localVehTransform) {
+        hostCar = localVehTransform;
+      } else {
+        const drv = this.remotes.get(r.ridingHostId);
+        if (drv && drv.inVehicle) {
+          hostCar = { x: drv.x, y: drv.y, z: drv.z, yaw: drv.yaw };
+        }
+      }
+
+      if (hostCar) {
+        const seatPos = getPassengerSeatWorldPos(
+          hostCar.x,
+          hostCar.y,
+          hostCar.z,
+          hostCar.yaw,
+          r.seatIdx || 1,
+          r.leaningOut || r.aiming
+        );
+        r.x = seatPos.x;
+        r.y = seatPos.y;
+        r.z = seatPos.z;
+        r.yaw = lerpAngle(r.yaw, r.tyaw, rotAlpha);
+      } else {
+        r.x += (r.tx - r.x) * (1 - Math.exp(-16 * dt));
+        r.y += (r.ty - r.y) * (1 - Math.exp(-16 * dt));
+        r.z += (r.tz - r.z) * (1 - Math.exp(-16 * dt));
+        r.yaw = lerpAngle(r.yaw, r.tyaw, rotAlpha);
+      }
+
+      r.charRig.root.visible = true;
+      r.charRig.root.position.set(r.x, r.y, r.z);
+      r.charRig.root.rotation.y = r.yaw;
+      r.charRig.animate(dt, 0, r.aiming || r.leaningOut, 0, 'idle', 0, 0, 0);
+      r.charRig.leftLeg.rotation.x = -1.05;
+      r.charRig.rightLeg.rotation.x = -1.05;
+      r.charRig.body.position.y = r.leaningOut ? 0.04 : -0.18;
+      r.charRig.root.rotation.z = r.leaningOut ? (r.seatIdx === 2 ? 0.18 : -0.18) : 0;
+      r.nametagSprite.position.set(r.x, r.y + 2.15, r.z);
+    }
+
+    // Pass 3: Smooth 60 FPS Dead-Reckoning & Siren Animation for Synced World Police, Enemies & Traffic (Guests)
+    if (!this.isHost && (this.syncedActors.size > 0 || this.syncedVehicles.size > 0)) {
+      this.updateSyncedWorldEntities(dt, elapsed, nowPerf);
     }
   }
 
@@ -1061,6 +1750,7 @@ export class MultiplayerManager {
       this.removeRemoteEntity(id);
       if (msg.hostId === this.selfId && !this.isHost) {
         this.isHost = true;
+        this.clearSyncedWorld();
         this.pushSystemChat('👑 Вы стали хостом комнаты!');
       }
       this.pushSystemChat(`🔴 ${name} покинул комнату.`);
@@ -1155,6 +1845,58 @@ export class MultiplayerManager {
       const line = `🏆 ${String(msg.winnerName || 'Игрок')} финишировал в онлайн-гонке за ${Number(msg.timeSec || 0).toFixed(1)}с!`;
       this.pushSystemChat(line);
       this.cb.onToast(line, '#fbbf24');
+      return;
+    }
+    if (t === 'ws_ent') {
+      if (!this.isHost) this.applyWorldEntitySnapshot(msg);
+      return;
+    }
+    if (t === 'world_hit') {
+      if (this.isHost) {
+        this.cb.onHostReceiveWorldHit({
+          fromId: String(msg.fromId || ''),
+          fromName: String(msg.fromName || 'Игрок'),
+          kind: msg.kind === 'vehicle' ? 'vehicle' : 'actor',
+          targetId: Number(msg.targetId) || 0,
+          damage: Number(msg.damage) || 18,
+          weapon: (msg.weapon as WeaponId) || 'pistol',
+        });
+      }
+      return;
+    }
+    if (t === 'world_claim_veh') {
+      if (this.isHost) {
+        this.cb.onHostReceiveClaimVehicle(Number(msg.vehId) || 0, String(msg.fromId || ''));
+      }
+      return;
+    }
+    if (t === 'crime') {
+      if (this.isHost) {
+        this.cb.onHostReceiveCrime(Number(msg.stars) || 1, Number(msg.x) || 0, Number(msg.z) || 0);
+      }
+      return;
+    }
+    if (t === 'coop_mission' && msg.data) {
+      const data = msg.data as MpCoopMissionPayload;
+      this.activeCoopMissionTitle = data.active ? data.title : null;
+      this.cb.onCoopMissionUpdate(data);
+      this.cb.onStateChange();
+      return;
+    }
+    if (t === 'coop_mission_done' && msg.data) {
+      this.activeCoopMissionTitle = null;
+      this.cb.onCoopMissionDone(msg.data as MpCoopMissionDonePayload);
+      this.cb.onStateChange();
+      return;
+    }
+    if (t === 'coop_mission_req') {
+      if (this.isHost) {
+        this.cb.onHostCoopMissionRequest(Number(msg.missionId) || 1, String(msg.fromName || 'Игрок'));
+      }
+      return;
+    }
+    if (t === 'coop_kill_reward') {
+      this.cb.onCoopKillReward(Number(msg.cash) || 150, String(msg.label || 'Враг устранён'));
     }
   }
 
@@ -1304,10 +2046,66 @@ export class MultiplayerManager {
       const line = `🏆 ${senderName} финишировал в гонке за ${Number(msg.timeSec || 0).toFixed(1)}с!`;
       this.pushSystemChat(line);
       this.cb.onToast(line, '#fbbf24');
+      return;
+    }
+    if (t === 'ws_ent') {
+      if (!this.isHost) this.applyWorldEntitySnapshot(msg);
+      return;
+    }
+    if (t === 'world_hit') {
+      if (this.isHost) {
+        this.cb.onHostReceiveWorldHit({
+          fromId: senderId,
+          fromName: senderName,
+          kind: msg.kind === 'vehicle' ? 'vehicle' : 'actor',
+          targetId: Number(msg.targetId) || 0,
+          damage: Number(msg.damage) || 18,
+          weapon: (msg.weapon as WeaponId) || 'pistol',
+        });
+      }
+      return;
+    }
+    if (t === 'world_claim_veh') {
+      if (this.isHost) {
+        this.cb.onHostReceiveClaimVehicle(Number(msg.vehId) || 0, senderId);
+      }
+      return;
+    }
+    if (t === 'crime') {
+      if (this.isHost) {
+        this.cb.onHostReceiveCrime(Number(msg.stars) || 1, Number(msg.x) || 0, Number(msg.z) || 0);
+      }
+      return;
+    }
+    if (t === 'coop_mission' && msg.data) {
+      if (!this.isHost) {
+        const data = msg.data as MpCoopMissionPayload;
+        this.activeCoopMissionTitle = data.active ? data.title : null;
+        this.cb.onCoopMissionUpdate(data);
+        this.cb.onStateChange();
+      }
+      return;
+    }
+    if (t === 'coop_mission_done' && msg.data) {
+      if (!this.isHost) {
+        this.activeCoopMissionTitle = null;
+        this.cb.onCoopMissionDone(msg.data as MpCoopMissionDonePayload);
+        this.cb.onStateChange();
+      }
+      return;
+    }
+    if (t === 'coop_mission_req') {
+      if (this.isHost) {
+        this.cb.onHostCoopMissionRequest(Number(msg.missionId) || 1, senderName);
+      }
+      return;
+    }
+    if (t === 'coop_kill_reward' && msg.targetId === this.selfId) {
+      this.cb.onCoopKillReward(Number(msg.cash) || 150, String(msg.label || 'Враг устранён'));
     }
   }
 
-  /** Applies compact ~55-byte kinematic UDP/cloud frame with sequence-number ordering & velocity! */
+  /** Applies compact ~65-byte kinematic UDP/cloud frame with sequence-number ordering & velocity! */
   private applyCompactKinematics(id: string, msg: Record<string, unknown>): void {
     const r = this.remotes.get(id);
     if (!r) return;
@@ -1315,7 +2113,6 @@ export class MultiplayerManager {
     if (!Array.isArray(d) || d.length < 9) return;
 
     const seq = Number(msg.q) || 0;
-    // Reject out-of-order stale UDP packets (allow wraparound or reconnect reset if gap > 2000)
     if (seq > 0 && seq <= r.lastSeq && r.lastSeq - seq < 2000) {
       return;
     }
@@ -1337,6 +2134,9 @@ export class MultiplayerManager {
     r.aiming = (flags & 2) !== 0;
     r.braking = (flags & 4) !== 0;
     r.vehicleNitro = (flags & 8) !== 0;
+    r.leaningOut = (flags & 16) !== 0;
+    const seatFromFlags = (flags >> 5) & 3;
+    if (r.ridingHostId && seatFromFlags > 0) r.seatIdx = seatFromFlags;
   }
 
   private upsertRemoteFromPacket(p: Record<string, unknown>): void {
@@ -1386,6 +2186,9 @@ export class MultiplayerManager {
         vehicleColor: st?.vehicleColor,
         vehicleIsTaxi: st?.vehicleIsTaxi,
         vehicleNitro: st?.vehicleNitro,
+        ridingHostId: st?.ridingHostId,
+        seatIdx: st?.seatIdx || 0,
+        leaningOut: !!st?.leaningOut,
         vehKey: '',
         vehicleRig: null,
         charRig,
@@ -1408,10 +2211,22 @@ export class MultiplayerManager {
     const nowPerf = performance.now();
     const dtEst = Math.max(0.025, Math.min(0.4, (nowPerf - r.lastPacketMs) / 1000));
 
-    // Estimate velocity automatically if caller sent a legacy snapshot without vx/vz
     const hasVel = typeof st.vx === 'number' && typeof st.vz === 'number';
     r.tvx = hasVel ? st.vx : (st.x - r.tx) / dtEst;
     r.tvz = hasVel ? st.vz : (st.z - r.tz) / dtEst;
+
+    const prevRiding = r.ridingHostId;
+    r.ridingHostId = st.ridingHostId || undefined;
+    r.seatIdx = st.seatIdx || 0;
+    r.leaningOut = !!st.leaningOut;
+
+    if (r.ridingHostId === this.selfId && prevRiding !== this.selfId) {
+      this.cb.onToast(`🚗 ${r.name} сел к вам пассажиром (место #${r.seatIdx || 1})!`, '#4ade80');
+      this.cb.onStateChange();
+    } else if (prevRiding === this.selfId && r.ridingHostId !== this.selfId) {
+      this.cb.onToast(`🚪 ${r.name} вышел из вашей машины.`, '#94a3b8');
+      this.cb.onStateChange();
+    }
 
     r.lastSeenAt = Date.now();
     r.lastPacketMs = nowPerf;
@@ -1536,6 +2351,263 @@ export class MultiplayerManager {
   private clearAllRemotes(): void {
     for (const id of Array.from(this.remotes.keys())) {
       this.removeRemoteEntity(id);
+    }
+  }
+
+  // ==========================================
+  // SYNCED WORLD ENTITIES MIRROR (POLICE, SWAT, ENEMIES, BOSSES, TRAFFIC!)
+  // ==========================================
+
+  private applyWorldEntitySnapshot(msg: Record<string, unknown>): void {
+    const nowMs = Date.now();
+    const nowPerf = performance.now();
+
+    if (typeof msg.w === 'number') {
+      this.cb.onHostWantedSync(msg.w);
+    }
+
+    const seenActors = new Set<number>();
+    const rawActors = Array.isArray(msg.a) ? (msg.a as number[][]) : [];
+    for (const row of rawActors) {
+      if (!Array.isArray(row) || row.length < 11) continue;
+      const id = row[0] | 0;
+      const roleCode = row[1] | 0;
+      const role: SyncedWorldActor['role'] =
+        roleCode === 4 ? 'boss' : roleCode === 3 ? 'syndicate' : roleCode === 1 || roleCode === 2 ? 'police' : 'civilian';
+      const isSwat = roleCode === 2;
+      const x = row[2];
+      const z = row[3];
+      const yaw = row[4];
+      const vx = row[5];
+      const vz = row[6];
+      const hp = row[7];
+      const maxHp = row[8] || 100;
+      const fl = row[9] | 0;
+      const alive = (fl & 1) !== 0;
+      const aiming = (fl & 2) !== 0;
+      const weapon = decodeWeapon(row[10] | 0);
+
+      seenActors.add(id);
+      let ent = this.syncedActors.get(id);
+      if (!ent) {
+        const appearance = isSwat ? 'swat' : role;
+        const rig = createCharacterMesh(appearance, id);
+        rig.setWeapon(weapon);
+        rig.root.position.set(x, 0, z);
+        rig.root.rotation.y = yaw;
+        this.worldSyncGroup.add(rig.root);
+
+        ent = {
+          id,
+          role,
+          isSwat,
+          x,
+          z,
+          yaw,
+          tx: x,
+          tz: z,
+          tvx: vx,
+          tvz: vz,
+          tyaw: yaw,
+          hp,
+          maxHp,
+          alive,
+          aiming,
+          weapon,
+          rig,
+          lastPacketMs: nowPerf,
+          lastSeenMs: nowMs,
+        };
+        this.syncedActors.set(id, ent);
+      } else {
+        ent.tx = x;
+        ent.tz = z;
+        ent.tvx = vx;
+        ent.tvz = vz;
+        ent.tyaw = yaw;
+        ent.hp = hp;
+        ent.maxHp = maxHp;
+        ent.alive = alive;
+        ent.aiming = aiming;
+        if (ent.weapon !== weapon) {
+          ent.weapon = weapon;
+          ent.rig.setWeapon(weapon);
+        }
+        ent.lastPacketMs = nowPerf;
+        ent.lastSeenMs = nowMs;
+      }
+    }
+
+    // Remove actors that died or left host's sync radius
+    for (const [id, ent] of this.syncedActors.entries()) {
+      if (!seenActors.has(id) && nowMs - ent.lastSeenMs > 420) {
+        this.removeSyncedActor(id);
+      }
+    }
+
+    const seenVehs = new Set<number>();
+    const rawVehs = Array.isArray(msg.v) ? (msg.v as number[][]) : [];
+    for (const row of rawVehs) {
+      if (!Array.isArray(row) || row.length < 13) continue;
+      const id = row[0] | 0;
+      const type = decodeVehType(row[1] | 0);
+      const x = row[2];
+      const y = row[3];
+      const z = row[4];
+      const yaw = row[5];
+      const vx = row[6];
+      const vz = row[7];
+      const speed = row[8];
+      const colorHex = row[9] | 0;
+      const hp = row[10];
+      const maxHp = row[11] || 100;
+      const fl = row[12] | 0;
+      const siren = (fl & 1) !== 0;
+      const destroyed = (fl & 2) !== 0;
+      const isTaxi = (fl & 4) !== 0;
+      const isPolice = (fl & 8) !== 0;
+      const isMission = (fl & 16) !== 0;
+
+      seenVehs.add(id);
+      let ent = this.syncedVehicles.get(id);
+      if (!ent) {
+        const rig = createVehicleMesh(type, colorHex, isTaxi);
+        rig.root.position.set(x, y, z);
+        rig.root.rotation.y = yaw;
+        this.worldSyncGroup.add(rig.root);
+
+        ent = {
+          id,
+          type,
+          colorHex,
+          isTaxi,
+          isPolice,
+          isMission,
+          siren,
+          destroyed,
+          hp,
+          maxHp,
+          x,
+          y,
+          z,
+          yaw,
+          speed,
+          tx: x,
+          ty: y,
+          tz: z,
+          tvx: vx,
+          tvz: vz,
+          tyaw: yaw,
+          tspeed: speed,
+          wheelSpin: 0,
+          rig,
+          lastPacketMs: nowPerf,
+          lastSeenMs: nowMs,
+        };
+        this.syncedVehicles.set(id, ent);
+      } else {
+        ent.tx = x;
+        ent.ty = y;
+        ent.tz = z;
+        ent.tvx = vx;
+        ent.tvz = vz;
+        ent.tyaw = yaw;
+        ent.tspeed = speed;
+        ent.hp = hp;
+        ent.maxHp = maxHp;
+        ent.siren = siren;
+        ent.destroyed = destroyed;
+        ent.isPolice = isPolice;
+        ent.isMission = isMission;
+        ent.lastPacketMs = nowPerf;
+        ent.lastSeenMs = nowMs;
+      }
+    }
+
+    for (const [id, ent] of this.syncedVehicles.entries()) {
+      if (!seenVehs.has(id) && nowMs - ent.lastSeenMs > 450) {
+        this.removeSyncedVehicle(id);
+      }
+    }
+  }
+
+  private updateSyncedWorldEntities(dt: number, elapsed: number, nowPerf: number): void {
+    const posAlpha = 1 - Math.exp(-15 * dt);
+    const rotAlpha = 1 - Math.exp(-16 * dt);
+    const sirenRed = Math.floor(elapsed * 8) % 2 === 0;
+
+    for (const a of this.syncedActors.values()) {
+      a.rig.root.visible = a.alive;
+      if (!a.alive) continue;
+      const age = Math.min(0.28, Math.max(0, (nowPerf - a.lastPacketMs) / 1000));
+      const px = a.tx + a.tvx * age;
+      const pz = a.tz + a.tvz * age;
+      if (Math.hypot(px - a.x, pz - a.z) > 28) {
+        a.x = px;
+        a.z = pz;
+        a.yaw = a.tyaw;
+      } else {
+        a.x += (px - a.x) * posAlpha;
+        a.z += (pz - a.z) * posAlpha;
+        a.yaw = lerpAngle(a.yaw, a.tyaw, rotAlpha);
+      }
+      a.rig.root.position.set(a.x, 0, a.z);
+      a.rig.root.rotation.y = a.yaw;
+      a.rig.animate(dt, Math.hypot(a.tvx, a.tvz), a.aiming, 0, undefined, 0, 0, 0);
+    }
+
+    for (const v of this.syncedVehicles.values()) {
+      const age = Math.min(0.28, Math.max(0, (nowPerf - v.lastPacketMs) / 1000));
+      const px = v.tx + v.tvx * age;
+      const pz = v.tz + v.tvz * age;
+      if (Math.hypot(px - v.x, pz - v.z) > 35) {
+        v.x = px;
+        v.y = v.ty;
+        v.z = pz;
+        v.yaw = v.tyaw;
+      } else {
+        v.x += (px - v.x) * posAlpha;
+        v.y += (v.ty - v.y) * posAlpha;
+        v.z += (pz - v.z) * posAlpha;
+        v.yaw = lerpAngle(v.yaw, v.tyaw, rotAlpha);
+      }
+      v.speed += (v.tspeed - v.speed) * posAlpha;
+      v.rig.root.position.set(v.x, v.y, v.z);
+      v.rig.root.rotation.y = v.yaw;
+      v.wheelSpin += v.speed * dt * 2.2;
+      for (const wh of v.rig.wheels) {
+        wh.rotation.x = v.wheelSpin;
+      }
+      // Police flashing red/blue lightbar!
+      if (v.rig.redLightMesh && v.rig.blueLightMesh) {
+        const rMat = v.rig.redLightMesh.material as THREE.MeshStandardMaterial;
+        const bMat = v.rig.blueLightMesh.material as THREE.MeshStandardMaterial;
+        rMat.emissiveIntensity = v.siren ? (sirenRed ? 4.2 : 0.25) : 0.25;
+        bMat.emissiveIntensity = v.siren ? (sirenRed ? 0.25 : 4.2) : 0.25;
+      }
+    }
+  }
+
+  private removeSyncedActor(id: number): void {
+    const ent = this.syncedActors.get(id);
+    if (!ent) return;
+    this.worldSyncGroup.remove(ent.rig.root);
+    this.syncedActors.delete(id);
+  }
+
+  private removeSyncedVehicle(id: number): void {
+    const ent = this.syncedVehicles.get(id);
+    if (!ent) return;
+    this.worldSyncGroup.remove(ent.rig.root);
+    this.syncedVehicles.delete(id);
+  }
+
+  private clearSyncedWorld(): void {
+    for (const id of Array.from(this.syncedActors.keys())) {
+      this.removeSyncedActor(id);
+    }
+    for (const id of Array.from(this.syncedVehicles.keys())) {
+      this.removeSyncedVehicle(id);
     }
   }
 

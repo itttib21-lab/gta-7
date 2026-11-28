@@ -197,6 +197,8 @@ export function attachMultiplayerWebSocket(httpServer, wsPath = '/mp-ws') {
       if (msg.type === 'state' && msg.state) {
         client.state = msg.state;
         broadcastRoom(room, { type: 'player_state', id, state: msg.state }, id);
+      } else if (msg.type === 'p' && Array.isArray(msg.d)) {
+        broadcastRoom(room, { type: 'p', id, s: msg.s, d: msg.d, r: msg.r || undefined }, id);
       } else if (msg.type === 'chat') {
         const text = String(msg.text || '').trim().slice(0, 160);
         if (!text) return;
@@ -278,6 +280,67 @@ export function attachMultiplayerWebSocket(httpServer, wsPath = '/mp-ws') {
           winnerName: client.name,
           timeSec: Number(msg.timeSec) || 0,
         });
+      } else if (msg.type === 'ws_ent') {
+        if (room.hostId !== id) return;
+        broadcastRoom(room, { type: 'ws_ent', w: msg.w, a: msg.a, v: msg.v }, id);
+      } else if (msg.type === 'world_hit') {
+        const host = room.hostId ? room.clients.get(room.hostId) : null;
+        if (host && host.id !== id && host.ws.readyState === 1) {
+          sendJson(host.ws, {
+            type: 'world_hit',
+            fromId: id,
+            fromName: client.name,
+            kind: msg.kind,
+            targetId: msg.targetId,
+            damage: Math.min(260, Math.max(1, Number(msg.damage) || 18)),
+            weapon: msg.weapon || 'pistol',
+          });
+        }
+      } else if (msg.type === 'world_claim_veh') {
+        const host = room.hostId ? room.clients.get(room.hostId) : null;
+        if (host && host.id !== id && host.ws.readyState === 1) {
+          sendJson(host.ws, {
+            type: 'world_claim_veh',
+            fromId: id,
+            vehId: msg.vehId,
+          });
+        }
+      } else if (msg.type === 'crime') {
+        const host = room.hostId ? room.clients.get(room.hostId) : null;
+        if (host && host.id !== id && host.ws.readyState === 1) {
+          sendJson(host.ws, {
+            type: 'crime',
+            fromId: id,
+            stars: Math.min(5, Math.max(1, Number(msg.stars) || 1)),
+            x: Number(msg.x) || 0,
+            z: Number(msg.z) || 0,
+          });
+        }
+      } else if (msg.type === 'coop_mission') {
+        if (room.hostId !== id) return;
+        broadcastRoom(room, { type: 'coop_mission', data: msg.data }, id);
+      } else if (msg.type === 'coop_mission_done') {
+        if (room.hostId !== id) return;
+        broadcastRoom(room, { type: 'coop_mission_done', data: msg.data }, id);
+      } else if (msg.type === 'coop_mission_req') {
+        const host = room.hostId ? room.clients.get(room.hostId) : null;
+        if (host && host.ws.readyState === 1) {
+          sendJson(host.ws, {
+            type: 'coop_mission_req',
+            fromId: id,
+            fromName: client.name,
+            missionId: Number(msg.missionId) || 1,
+          });
+        }
+      } else if (msg.type === 'coop_kill_reward') {
+        const target = room.clients.get(msg.targetId);
+        if (target && target.ws.readyState === 1) {
+          sendJson(target.ws, {
+            type: 'coop_kill_reward',
+            cash: Number(msg.cash) || 150,
+            label: String(msg.label || 'Враг устранён'),
+          });
+        }
       }
     });
 

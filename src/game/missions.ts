@@ -8,6 +8,7 @@ export interface MissionHost {
   playerZ: number;
   playerVehicle: Vehicle | null;
   wantedLevel: number;
+  getCoopPlayers?: () => { x: number; z: number; inVehicle: boolean }[];
   spawnVehicle: (
     type: Vehicle['type'],
     x: number,
@@ -434,6 +435,19 @@ export class MissionManager {
     host.spawnPickup('armor', 118, 280, 75, 'm10');
   }
 
+  /** Co-Op aware distance check: returns distance from the CLOSEST player (Host or any online teammate!) */
+  private distToAnyPlayer(host: MissionHost, x: number, z: number): number {
+    let best = Math.hypot(host.playerX - x, host.playerZ - z);
+    const coop = host.getCoopPlayers?.();
+    if (coop && coop.length > 1) {
+      for (const p of coop) {
+        const d = Math.hypot(p.x - x, p.z - z);
+        if (d < best) best = d;
+      }
+    }
+    return best;
+  }
+
   // ==========================================
   // UPDATE LOOP
   // ==========================================
@@ -488,7 +502,7 @@ export class MissionManager {
   private updateMission1(host: MissionHost): void {
     if (this.stage === 0) {
       this.markers = [{ x: LANDMARKS.beachCafe.x, z: LANDMARKS.beachCafe.z, radius: 4.8, color: 0xfacc15, type: 'goto', label: 'Кафе Тропикана' }];
-      if (Math.hypot(host.playerX - LANDMARKS.beachCafe.x, host.playerZ - LANDMARKS.beachCafe.z) < 9.0) {
+      if (this.distToAnyPlayer(host, LANDMARKS.beachCafe.x, LANDMARKS.beachCafe.z) < 9.0) {
         this.stage = 1;
         host.playCheckpointSound();
         this.objectiveText = 'Загляни в супермаркет «Вера-Март 24/7» за провизией';
@@ -513,7 +527,7 @@ export class MissionManager {
       }
     } else if (this.stage === 1) {
       this.markers = [{ x: LANDMARKS.supermarketEast.x, z: LANDMARKS.supermarketEast.z, radius: 4.8, color: 0x22c55e, type: 'goto', label: 'Вера-Март' }];
-      if (Math.hypot(host.playerX - LANDMARKS.supermarketEast.x, host.playerZ - LANDMARKS.supermarketEast.z) < 9.0) {
+      if (this.distToAnyPlayer(host, LANDMARKS.supermarketEast.x, LANDMARKS.supermarketEast.z) < 9.0) {
         this.stage = 2;
         host.playCheckpointSound();
         this.objectiveText = 'Возвращайся с посылкой в Гараж Димы';
@@ -530,7 +544,7 @@ export class MissionManager {
       }
     } else {
       this.markers = [{ x: LANDMARKS.garageSpawn.x, z: LANDMARKS.garageSpawn.z, radius: 5.5, color: 0xfacc15, type: 'goto', label: 'Гараж Димы' }];
-      if (Math.hypot(host.playerX - LANDMARKS.garageSpawn.x, host.playerZ - LANDMARKS.garageSpawn.z) < 8.5) {
+      if (this.distToAnyPlayer(host, LANDMARKS.garageSpawn.x, LANDMARKS.garageSpawn.z) < 8.5) {
         this.completeActiveMission(host);
       }
     }
@@ -599,7 +613,7 @@ export class MissionManager {
     if (this.stage === 0) {
       const cp = this.checkpoints[this.checkpointIdx];
       this.markers = [{ x: cp.x, z: cp.z, radius: 5.2, color: 0x05d9e8, type: 'checkpoint', label: cp.label }];
-      const d = Math.hypot(host.playerX - cp.x, host.playerZ - cp.z);
+      const d = this.distToAnyPlayer(host, cp.x, cp.z);
 
       if (d < 10.5) {
         this.holdProgress += dt;
@@ -637,7 +651,7 @@ export class MissionManager {
       }
     } else {
       this.markers = [{ x: LANDMARKS.clubMirage.x, z: LANDMARKS.clubMirage.z, radius: 5.2, color: 0xf43f8e, type: 'goto', label: 'Клуб Мираж' }];
-      if (Math.hypot(host.playerX - LANDMARKS.clubMirage.x, host.playerZ - LANDMARKS.clubMirage.z) < 8.5) {
+      if (this.distToAnyPlayer(host, LANDMARKS.clubMirage.x, LANDMARKS.clubMirage.z) < 8.5) {
         this.completeActiveMission(host);
       }
     }
@@ -674,7 +688,7 @@ export class MissionManager {
       }
     } else {
       this.markers = [{ x: LANDMARKS.safehouse.x, z: LANDMARKS.safehouse.z, radius: 5.2, color: 0x4ade80, type: 'goto', label: 'Убежище' }];
-      if (Math.hypot(host.playerX - LANDMARKS.safehouse.x, host.playerZ - LANDMARKS.safehouse.z) < 8.5) {
+      if (this.distToAnyPlayer(host, LANDMARKS.safehouse.x, LANDMARKS.safehouse.z) < 8.5) {
         host.setWantedLevel(0);
         host.unlockWeapon('smg', 160);
         this.completeActiveMission(host);
@@ -687,7 +701,7 @@ export class MissionManager {
     this.objectiveText = `Ночной заезд по Санта-Вере (${this.checkpointIdx} / ${this.checkpoints.length}) — ${cp.label ?? ''}`;
     this.markers = [{ x: cp.x, z: cp.z, radius: 6.5, color: 0xfacc15, type: 'checkpoint', label: cp.label }];
 
-    if (Math.hypot(host.playerX - cp.x, host.playerZ - cp.z) < 11.0) {
+    if (this.distToAnyPlayer(host, cp.x, cp.z) < 11.0) {
       host.playCheckpointSound();
       this.checkpointIdx++;
       if (this.timer !== null) this.timer += 12;
@@ -759,7 +773,7 @@ export class MissionManager {
 
     if (this.stage === 0) {
       this.markers = [{ x: bx, z: bz, radius: 5.2, color: 0xa3e635, type: 'goto', label: 'Вход в Банк' }];
-      if (Math.hypot(host.playerX - bx, host.playerZ - bz) < 8.0) {
+      if (this.distToAnyPlayer(host, bx, bz) < 8.0) {
         this.stage = 1;
         host.setWantedLevel(2);
         host.playCheckpointSound();
@@ -781,7 +795,7 @@ export class MissionManager {
       }
     } else if (this.stage === 1) {
       this.markers = [{ x: bx, z: bz, radius: 9.0, color: 0xfacc15, type: 'goto', label: 'Оборона Банка' }];
-      const d = Math.hypot(host.playerX - bx, host.playerZ - bz);
+      const d = this.distToAnyPlayer(host, bx, bz);
       if (d < 22) {
         this.holdProgress += dt;
       }
@@ -827,7 +841,7 @@ export class MissionManager {
       }
     } else {
       this.markers = [{ x: LANDMARKS.safehouse.x, z: LANDMARKS.safehouse.z, radius: 5.5, color: 0x4ade80, type: 'goto', label: 'Убежище' }];
-      if (Math.hypot(host.playerX - LANDMARKS.safehouse.x, host.playerZ - LANDMARKS.safehouse.z) < 9.5) {
+      if (this.distToAnyPlayer(host, LANDMARKS.safehouse.x, LANDMARKS.safehouse.z) < 9.5) {
         host.setWantedLevel(0);
         this.completeActiveMission(host);
       }
@@ -921,7 +935,7 @@ export class MissionManager {
       this.markers = [{ x: bossCar.x, z: bossCar.z, radius: 4.5, color: 0xef4444, type: 'target', label: 'Виктор Красс' }];
 
       const atHelipad = Math.hypot(bossCar.x - LANDMARKS.docksHelipad.x, bossCar.z - LANDMARKS.docksHelipad.z) < 25;
-      const playerNearBoss = Math.hypot(host.playerX - bossCar.x, host.playerZ - bossCar.z) < 28;
+      const playerNearBoss = this.distToAnyPlayer(host, bossCar.x, bossCar.z) < 28;
       if (atHelipad && !bossCar.destroyed) {
         this.objectiveText = 'Красс у вертолёта! Добей броневик «Цербер V12»!';
       }

@@ -84,6 +84,7 @@ export interface HudCallbacks {
   onMpTogglePvp: (enabled: boolean) => void;
   onMpTeleportToPlayer: (playerId: string) => void;
   onMpStartRoomRace: () => void;
+  onMpStartCoopMission: (missionId: number) => void;
   onMpSendChat: (text: string) => void;
 }
 
@@ -2329,7 +2330,7 @@ export class HudManager {
         <div class="mp-status-card connected">
           <div>
             <div class="mp-status-title">🟢 В СЕТИ • Комната: <b>${this.escapeHtml(snap.roomCode)}</b> ${snap.isHost ? '<span class="mp-host-badge">👑 ХОСТ</span>' : ''} ${snap.p2pDirectCount > 0 ? '<span class="mp-host-badge" style="background:rgba(74,222,128,.2);border-color:rgba(74,222,128,.6);color:#4ade80">⚡ P2P UDP</span>' : ''}</div>
-            <div class="mp-status-sub">Канал: <b>${this.escapeHtml(snap.transportLabel)}</b> • Игроков: <b>${snap.players.length + 1} / 16</b> • Пинг: <b>${snap.pingMs} мс</b> • Режим: <b>${snap.pvpEnabled ? '⚔️ PvP' : '🕊 Мирный'}</b></div>
+            <div class="mp-status-sub">Канал: <b>${this.escapeHtml(snap.transportLabel)}</b> • Игроков: <b>${snap.players.length + 1} / 16</b> • Пинг: <b>${snap.pingMs} мс</b> • Режим: <b>${snap.pvpEnabled ? '⚔️ PvP' : '🕊 Мирный'}</b> • 🌐 Мир: <b>${snap.isHost ? 'Хост (полиция+трафик+враги)' : `${snap.syncedWorldCount?.actors || 0} NPC / ${snap.syncedWorldCount?.vehicles || 0} авто`}</b></div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             ${
@@ -2340,6 +2341,11 @@ export class HudManager {
             <button id="btn-mp-copy-room" class="btn-mini btn-muted" type="button">📋 Копировать код</button>
             <button id="btn-mp-disconnect" class="btn-mini btn-danger" type="button">Отключиться</button>
           </div>
+        </div>
+
+        <div class="mp-empty-hint" style="margin:6px 0 10px;border-color:rgba(56,189,248,.35);background:rgba(14,116,144,.16);color:#e0f2fe">
+          🚓 <b>Общий живой мир:</b> все видят одну и ту же полицию, SWAT, врагов, боссов и трафик! &nbsp;•&nbsp;
+          🚗 <b>Авто на 4 игроков:</b> подойди к машине друга и нажми <b>[F]</b>, чтобы сесть пассажиром и <b>стрелять из окна (ЛКМ, [1–5])</b>!
         </div>
 
         <div class="setting-row">
@@ -2362,12 +2368,24 @@ export class HudManager {
           </div>
         </div>
 
-        <div class="city-label" style="margin-top:10px">Игроки в комнате «${this.escapeHtml(snap.roomCode)}» (${snap.players.length + 1})</div>
+        <div class="city-label" style="margin-top:10px">🤝 Кооперативные миссии (проходите сюжет вместе!) ${snap.activeCoopMissionTitle ? `<span style="color:#4ade80">• Сейчас: ${this.escapeHtml(snap.activeCoopMissionTitle)}</span>` : ''}</div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:6px;margin-bottom:10px">
+          ${MISSIONS.map(
+            (m) => `
+              <button class="btn-mini btn-muted" data-mp-coop-m="${m.id}" type="button" style="text-align:left;padding:7px 9px;display:flex;justify-content:space-between;align-items:center;gap:6px">
+                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><b>M${m.id}</b> ${this.escapeHtml(m.title)}</span>
+                <span style="color:#4ade80;font-size:10px;flex-shrink:0">+$${m.rewardCash}</span>
+              </button>
+            `
+          ).join('')}
+        </div>
+
+        <div class="city-label" style="margin-top:8px">Игроки в комнате «${this.escapeHtml(snap.roomCode)}» (${snap.players.length + 1})</div>
         <div class="phone-list">
           <div class="shop-row">
             <div>
               <div class="shop-name" style="color:#4ade80">${this.escapeHtml(snap.playerName)} <span style="font-size:11px;color:#94a3b8">(Вы${snap.isHost ? ' • 👑 Хост' : ''})</span></div>
-              <div class="shop-desc">Чат в игре: <b>[Y]</b> • Список комнаты: <b>[M]</b></div>
+              <div class="shop-desc">Чат в игре: <b>[Y]</b> • Список комнаты: <b>[M]</b> • Сесть к другу: <b>[F]</b></div>
             </div>
             <span class="pm-badge-done">ОНЛАЙН</span>
           </div>
@@ -2379,7 +2397,7 @@ export class HudManager {
                     (p) => `
                 <div class="shop-row">
                   <div>
-                    <div class="shop-name">${p.isHost ? '👑 ' : ''}${this.escapeHtml(p.name)} ${p.inVehicle ? '🚗' : '🚶'} <span style="font-size:11px;color:#38bdf8">HP ${Math.round(p.hp)}</span></div>
+                    <div class="shop-name">${p.isHost ? '👑 ' : ''}${this.escapeHtml(p.name)} ${p.ridingHostId ? `🪟 Пассажир #${p.seatIdx || 1}` : p.inVehicle ? '🚗 Водитель' : '🚶'} <span style="font-size:11px;color:#38bdf8">HP ${Math.round(p.hp)}</span></div>
                     <div class="shop-desc">Район: ${this.escapeHtml(p.district)} • Фрагов: ${p.kills}</div>
                   </div>
                   <button class="btn-mini btn-accent" data-mp-tp="${p.id}" type="button">📍 Телепорт</button>
@@ -2484,6 +2502,15 @@ export class HudManager {
         btn.addEventListener('click', () => {
           this.cb.onMpTeleportToPlayer(btn.dataset.mpTp!);
           this.cb.onCloseMultiplayer();
+        });
+      });
+      this.mpBodyEl.querySelectorAll<HTMLButtonElement>('[data-mp-coop-m]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = Number(btn.dataset.mpCoopM);
+          if (Number.isFinite(id) && id > 0) {
+            this.cb.onMpStartCoopMission(id);
+            this.cb.onCloseMultiplayer();
+          }
         });
       });
     } else {

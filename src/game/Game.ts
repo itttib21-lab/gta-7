@@ -35,7 +35,12 @@ import { HudManager } from './hud';
 import { InteriorManager } from './interiors';
 import { MinimapRenderer } from './minimap';
 import { MissionHost, MissionManager } from './missions';
-import { LocalPlayerNetSnapshot, MultiplayerManager } from './multiplayer';
+import {
+  getPassengerSeatWorldPos,
+  LocalPlayerNetSnapshot,
+  MultiplayerManager,
+  WorldEntitySyncSource,
+} from './multiplayer';
 import {
   CharacterAppearance,
   createPursuitHelicopterMesh,
@@ -53,7 +58,10 @@ import {
   InteractiveBuildingDef,
   MinimapBlip,
   MissionDef,
+  MpCoopMissionDonePayload,
+  MpCoopMissionPayload,
   MpTransportMode,
+  MpWorldHitPayload,
   OutfitStyleId,
   PoliceVisionCone,
   PostStoryMissionDef,
@@ -139,6 +147,12 @@ export class Game {
   private lastNetPosMs = 0;
   private netVelX = 0;
   private netVelZ = 0;
+  private mpPassenger: { driverId: string; driverName: string; seatIdx: number; leanTimer: number } | null = null;
+  private remoteCoopMission: MpCoopMissionPayload | null = null;
+  private coopMissionSyncAccum = 0;
+  private lastCoopMissionHash = '';
+  private actorVelCache = new Map<number, { x: number; z: number; vx: number; vz: number }>();
+  private vehVelCache = new Map<number, { x: number; z: number; vx: number; vz: number }>();
   private cash = 900;
   private ownedBusinesses: Set<string> = new Set();
   private ownedOutfits: Set<OutfitStyleId> = new Set(['default']);
@@ -315,7 +329,43 @@ export class Game {
       onRaceChallenge: (starterName, routeName, checkpoints) => {
         this.acceptMultiplayerRace(starterName, routeName, checkpoints);
       },
+      onHostWantedSync: (stars) => {
+        if (this.mp.isGuestMirrorMode()) {
+          this.wantedLevel = stars;
+          this.wantedPhase = stars > 0 ? 'pursuit' : 'none';
+        }
+      },
+      onHostReceiveWorldHit: (hit) => {
+        this.handleHostWorldHit(hit);
+      },
+      onHostReceiveClaimVehicle: (vehId) => {
+        this.handleHostClaimVehicle(vehId);
+      },
+      onHostReceiveCrime: (stars, x, z) => {
+        if (this.mp.isHostAuthority()) {
+          this.addCrime(stars, 'Сообщник в коопе привлёк внимание полиции!', true);
+          this.lastKnownPos = { x, z };
+        }
+      },
+      onCoopMissionUpdate: (mission) => {
+        this.handleRemoteCoopMissionUpdate(mission);
+      },
+      onCoopMissionDone: (done) => {
+        this.handleRemoteCoopMissionDone(done);
+      },
+      onHostCoopMissionRequest: (missionId, requesterName) => {
+        this.launchCoopStoryMission(missionId, requesterName);
+      },
+      onCoopKillReward: (cash, label) => {
+        this.cash += cash;
+        this.audio.playPickup();
+        this.hud.showToast(`🤝 ${label} (+$${cash})`, '#4ade80');
+      },
       onStateChange: () => {
+        if (!this.mp.isConnected()) {
+          this.remoteCoopMission = null;
+          if (this.mpPassenger) this.exitPassengerSeat(true);
+        }
         this.hud.syncMultiplayer(this.mp.getHudSnapshot());
       },
     });
@@ -406,10 +456,15 @@ export class Game {
       onOpenMultiplayer: () => this.openMultiplayerPanel(),
       onCloseMultiplayer: () => this.closeMultiplayerPanel(),
       onMpConnect: (opts) => this.connectMultiplayer(opts),
-      onMpDisconnect: () => this.mp.disconnect(),
+      onMpDisconnect: () => {
+        if (this.mpPassenger) this.exitPassengerSeat(true);
+        this.remoteCoopMission = null;
+        this.mp.disconnect();
+      },
       onMpTogglePvp: (enabled) => this.mp.setPvpEnabled(enabled),
       onMpTeleportToPlayer: (playerId) => this.teleportToRemotePlayer(playerId),
       onMpStartRoomRace: () => this.launchMultiplayerRoomRace(),
+      onMpStartCoopMission: (missionId) => this.launchCoopStoryMission(missionId),
       onMpSendChat: (text) => this.mp.sendChat(text),
     });
 
@@ -1297,6 +1352,7 @@ export class Game {
       playerZ: this.player.z,
       playerVehicle: this.player.vehicle,
       wantedLevel: this.wantedLevel,
+      getCoopPlayers: () => this.mp.getCoopPlayerPositions(this.player.x, this.player.z, !!this.player.vehicle),
       spawnVehicle: (type, x, z, yaw, role, color) => this.spawnVehicle(type, x, z, yaw, role, color),
       spawnActor: (role, x, z, weapon, hp, tag) => this.spawnActor(role, x, z, weapon, hp, tag),
       spawnPickup: (kind, x, z, val, tag) => this.spawnPickup(kind, x, z, val, tag),
@@ -1322,6 +1378,17 @@ export class Game {
         this.audio.playMissionComplete();
         this.saveProgress();
         this.hud.setHasSave(true);
+        if (this.mp.isConnected() && this.mp.isHostAuthority()) {
+          this.mp.sendCoopMissionDone({
+            missionId: mission.id,
+            title: mission.title,
+            rewardCash: mission.rewardCash,
+            unlockWeapon: mission.id === 4 ? 'smg' : mission.id === 6 ? 'rifle' : undefined,
+            ammo: mission.id === 4 ? 160 : mission.id === 6 ? 150 : undefined,
+            isFinal,
+          });
+          this.lastCoopMissionHash = '';
+        }
         if (isFinal) {
           this.world.setWeather('clear');
           this.playCutscene('epilogue_sunrise', () => {
@@ -1340,6 +1407,19 @@ export class Game {
       },
       onMissionFailed: (reason: string) => {
         this.missionTriggerCooldown = 5;
+        if (this.mp.isConnected() && this.mp.isHostAuthority()) {
+          this.mp.sendCoopMissionState({
+            active: false,
+            title: '',
+            objectiveText: '',
+            subText: '',
+            timerSeconds: null,
+            bossName: null,
+            bossHpRatio: null,
+            markers: [],
+          });
+          this.lastCoopMissionHash = '';
+        }
         this.hud.showToast(`МИССИЯ ПРОВАЛЕНА: ${reason}`, '#ef4444');
         this.audio.playWasted();
       },
@@ -2464,7 +2544,7 @@ export class Game {
       if (code === 'KeyF' && !this.interiors.isInside()) {
         this.sittingBench = null;
         this.handleVehicleToggle();
-      } else if (code === 'Space' && !this.player.vehicle && !this.carjackState && this.player.alive) {
+      } else if (code === 'Space' && !this.player.vehicle && !this.mpPassenger && !this.carjackState && this.player.alive) {
         e.preventDefault();
         if (this.sittingBench) this.standUpFromBench();
         else this.triggerOnFootJumpOrRoll();
@@ -2621,6 +2701,12 @@ export class Game {
   }
 
   private handleVehicleToggle(): void {
+    // 0. If riding as a multiplayer passenger -> hop out cleanly!
+    if (this.mpPassenger) {
+      this.exitPassengerSeat(false);
+      return;
+    }
+
     // Cancel in-progress carjacking if player presses F again
     if (this.carjackState) {
       this.carjackState.vehicle.closeDriverDoor();
@@ -2647,10 +2733,66 @@ export class Game {
       return;
     }
 
+    // 1. MULTI-PASSENGER: Priority boarding into an online teammate's car!
+    if (this.mp.isConnected()) {
+      const nearFriendCar = this.mp.findNearbyRemoteDriverCar(this.player.x, this.player.z, 5.8);
+      if (nearFriendCar) {
+        this.mpPassenger = {
+          driverId: nearFriendCar.driverId,
+          driverName: nearFriendCar.driverName,
+          seatIdx: nearFriendCar.seatIdx,
+          leanTimer: 0,
+        };
+        this.player.dodgeRollTimer = 0;
+        this.player.jumpTimer = 0;
+        this.player.reloadTimer = 0;
+        this.player.bailoutTimer = 0;
+        // Auto-equip a firearm for drive-by window shooting if holding fists!
+        if (this.player.weapon === 'fists') {
+          if (this.player.unlockedWeapons.has('smg') && (this.player.ammo.smg ?? 0) > 0) {
+            this.player.selectWeapon('smg');
+          } else if (this.player.unlockedWeapons.has('rifle') && (this.player.ammo.rifle ?? 0) > 0) {
+            this.player.selectWeapon('rifle');
+          } else if (this.player.unlockedWeapons.has('pistol')) {
+            this.player.selectWeapon('pistol');
+          }
+        }
+        this.audio.playCarDoor(false);
+        this.hud.showToast(
+          `🚗 Вы сели пассажиром к ${nearFriendCar.driverName} (место #${nearFriendCar.seatIdx})! ЛКМ — стрельба из окна • [F] — выйти`,
+          '#4ade80'
+        );
+        return;
+      }
+
+      // 2. GUEST MIRROR: Allow stealing/driving any Host-synced shared city vehicle!
+      if (this.mp.isGuestMirrorMode()) {
+        const syncedVeh = this.mp.findNearbySyncedVehicle(this.player.x, this.player.z, 5.6);
+        if (syncedVeh) {
+          this.mp.sendClaimVehicle(syncedVeh.id);
+          const localCopy = this.spawnVehicle(
+            syncedVeh.type,
+            syncedVeh.x,
+            syncedVeh.z,
+            syncedVeh.yaw,
+            'parked',
+            syncedVeh.colorHex,
+            syncedVeh.isTaxi
+          );
+          localCopy.y = syncedVeh.y;
+          this.completeVehicleEntry(localCopy);
+          if (syncedVeh.isPolice) {
+            this.mp.sendCrime(2, syncedVeh.x, syncedVeh.z);
+          }
+          return;
+        }
+      }
+    }
+
     let best: Vehicle | null = null;
     let bestD = 6.8;
     for (const v of this.vehicles) {
-      if (v.destroyed || v.locked) continue;
+      if (v.destroyed || v.locked || !v.rig.root.visible) continue;
       const d = Math.hypot(v.x - this.player.x, v.z - this.player.z);
       if (d < bestD) {
         bestD = d;
@@ -3081,12 +3223,12 @@ export class Game {
       const fwdX = Math.sin(this.camYaw);
       const fwdZ = Math.cos(this.camYaw);
       const g = new GrenadeProjectile(
-        this.player.x + fwdX * 0.8,
-        1.5,
-        this.player.z + fwdZ * 0.8,
-        fwdX * 19,
+        this.player.x + fwdX * 0.9,
+        this.player.y + 1.5,
+        this.player.z + fwdZ * 0.9,
+        fwdX * 19 + this.netVelX * 0.65,
         6.5,
-        fwdZ * 19
+        fwdZ * 19 + this.netVelZ * 0.65
       );
       this.grenades.push(g);
       this.scene.add(g.mesh);
@@ -3095,7 +3237,7 @@ export class Game {
 
     const muzzle = new THREE.Vector3(
       this.player.x + Math.sin(this.camYaw) * 0.65,
-      1.35,
+      this.player.y + 1.35,
       this.player.z + Math.cos(this.camYaw) * 0.65
     );
     this.particles.spawnMuzzleFlash(muzzle);
@@ -3126,14 +3268,18 @@ export class Game {
       return perp <= radius ? proj : null;
     };
 
-    for (const a of this.actors) {
-      if (!a.alive) continue;
-      const d = testSphere(a.x, 1.1, a.z, a.role === 'boss' ? 1.7 : 1.35);
-      if (d !== null && d < bestDist) {
-        bestDist = d;
-        hitType = 'actor';
-        hitActorRef = a;
-        hitPoint.set(a.x, 1.15, a.z);
+    const guestMirror = this.mp.isGuestMirrorMode();
+
+    if (!guestMirror) {
+      for (const a of this.actors) {
+        if (!a.alive) continue;
+        const d = testSphere(a.x, 1.1, a.z, a.role === 'boss' ? 1.7 : 1.35);
+        if (d !== null && d < bestDist) {
+          bestDist = d;
+          hitType = 'actor';
+          hitActorRef = a;
+          hitPoint.set(a.x, 1.15, a.z);
+        }
       }
     }
 
@@ -3148,19 +3294,46 @@ export class Game {
       }
     }
 
-    for (const v of this.vehicles) {
-      if (v.destroyed) continue;
-      const d = testSphere(v.x, v.y + 1.0, v.z, v.getRadius() * 1.05);
-      if (d !== null && d < bestDist) {
-        bestDist = d;
-        hitType = 'vehicle';
-        hitVehicleRef = v;
-        hitPoint.set(v.x, v.y + 1.0, v.z);
+    if (!guestMirror) {
+      for (const v of this.vehicles) {
+        if (v.destroyed) continue;
+        const d = testSphere(v.x, v.y + 1.0, v.z, v.getRadius() * 1.05);
+        if (d !== null && d < bestDist) {
+          bestDist = d;
+          hitType = 'vehicle';
+          hitVehicleRef = v;
+          hitPoint.set(v.x, v.y + 1.0, v.z);
+        }
       }
     }
 
-    // Multiplayer PvP raycast against online players!
-    const mpHit = this.mp.raycastRemotePlayers(muzzle, camDir, bestDist);
+    // Co-Op Synced World Raycast (Guests & Drive-By Passengers shooting Host's shared police/enemies/bosses/cars!)
+    if (guestMirror) {
+      const syncedHit = this.mp.raycastSyncedWorld(muzzle, camDir, bestDist);
+      if (syncedHit) {
+        bestDist = syncedHit.dist;
+        hitPoint.copy(syncedHit.hitPoint);
+        this.particles.spawnBulletTracer(muzzle, hitPoint, 0xffe484);
+        this.mp.sendFire(muzzle, hitPoint, this.player.weapon);
+        this.mp.sendWorldHit(syncedHit.kind, syncedHit.id, spec.damage, this.player.weapon);
+        const fxCol = syncedHit.kind === 'actor' ? 0xef4444 : 0xfbbf24;
+        this.particles.spawnBurst(hitPoint.x, hitPoint.y, hitPoint.z, fxCol, 6, 6, 0.38, 9, 0.28);
+        if (syncedHit.kind === 'actor') {
+          this.mp.sendCrime(syncedHit.isEnemyOrPolice ? 1 : 1, hitPoint.x, hitPoint.z);
+        }
+        return;
+      }
+    }
+
+    // Multiplayer PvP raycast against online players (excludes own car driver & co-passengers during drive-by!)
+    let excludePvp: Set<string> | undefined;
+    if (this.mpPassenger) {
+      excludePvp = new Set<string>([this.mpPassenger.driverId]);
+      for (const p of this.mp.getPassengersOfDriver(this.mpPassenger.driverId)) {
+        excludePvp.add(p.id);
+      }
+    }
+    const mpHit = this.mp.raycastRemotePlayers(muzzle, camDir, bestDist, excludePvp);
     if (mpHit) {
       bestDist = mpHit.dist;
       hitPoint.copy(mpHit.hitPoint);
@@ -3237,22 +3410,33 @@ export class Game {
 
     const blastR = 11.5 * scale;
 
-    for (const a of this.actors) {
-      if (!a.alive) continue;
-      const d = Math.hypot(a.x - x, a.z - z);
-      if (d < blastR) this.hitActor(a, 185 * (1 - d / blastR));
-    }
+    if (this.mp.isGuestMirrorMode()) {
+      const syncedHits = this.mp.getSyncedEntitiesInRadius(x, z, blastR);
+      for (const sh of syncedHits) {
+        const dmg = (sh.kind === 'vehicle' ? 240 : 185) * (1 - sh.dist / blastR);
+        this.mp.sendWorldHit(sh.kind, sh.id, dmg, 'grenade');
+      }
+      if (dPlayer < 45) {
+        this.mp.sendCrime(1, x, z);
+      }
+    } else {
+      for (const a of this.actors) {
+        if (!a.alive) continue;
+        const d = Math.hypot(a.x - x, a.z - z);
+        if (d < blastR) this.hitActor(a, 185 * (1 - d / blastR));
+      }
 
-    for (const v of this.vehicles) {
-      if (v.destroyed) continue;
-      const d = Math.hypot(v.x - x, v.z - z);
-      if (d < blastR) {
-        const justBoom = v.applyDamage(240 * (1 - d / blastR));
-        if (justBoom) {
-          setTimeout(() => this.particles.spawnExplosion(v.x, v.y + 0.4, v.z, 1.25), 140);
-          if (v === this.player.vehicle) {
-            this.player.exitVehicle(this.world);
-            this.damagePlayer(55);
+      for (const v of this.vehicles) {
+        if (v.destroyed) continue;
+        const d = Math.hypot(v.x - x, v.z - z);
+        if (d < blastR) {
+          const justBoom = v.applyDamage(240 * (1 - d / blastR));
+          if (justBoom) {
+            setTimeout(() => this.particles.spawnExplosion(v.x, v.y + 0.4, v.z, 1.25), 140);
+            if (v === this.player.vehicle) {
+              this.player.exitVehicle(this.world);
+              this.damagePlayer(55);
+            }
           }
         }
       }
@@ -3605,7 +3789,11 @@ export class Game {
 
     if (this.player.vehicle) {
       this.sittingBench = null;
+      if (this.mpPassenger) this.exitPassengerSeat(true);
       this.updatePlayerDriving(playerDt);
+    } else if (this.mpPassenger) {
+      this.sittingBench = null;
+      this.updatePlayerAsPassenger(playerDt);
     } else if (!this.sittingBench) {
       this.updatePlayerOnFoot(playerDt);
     }
@@ -3628,7 +3816,7 @@ export class Game {
         this.world,
         this.player.x,
         this.player.z,
-        !!this.player.vehicle,
+        !!this.player.vehicle || !!this.mpPassenger,
         this.actors,
         (enemy) => {
           this.hitActor(enemy, 32);
@@ -3647,7 +3835,10 @@ export class Game {
       this.updateSittingAndNpcTalk(realDt);
       this.checkPayNSpray();
 
-      this.missions.update(worldDt, this.createMissionHost());
+      if (!this.mp.isGuestMirrorMode()) {
+        this.missions.update(worldDt, this.createMissionHost());
+        this.syncCoopMissionBroadcast(realDt);
+      }
       this.updateSideActivities(worldDt);
       this.updateMpRace(worldDt);
       this.updateBeaconsAndMissionTriggers();
@@ -3655,7 +3846,28 @@ export class Game {
     }
 
     if (this.mp.isConnected()) {
-      this.mp.update(realDt, this.elapsed, this.buildLocalNetSnapshot(), this.world.timeOfDay, this.world.weather);
+      const localVehT = this.player.vehicle
+        ? {
+            x: this.player.vehicle.x,
+            y: this.player.vehicle.y,
+            z: this.player.vehicle.z,
+            yaw: this.player.vehicle.yaw,
+          }
+        : null;
+      const hostWorldSrc = this.mp.isHostAuthority() ? this.buildHostWorldSyncSource(worldDt) : null;
+      this.mp.update(
+        realDt,
+        this.elapsed,
+        this.buildLocalNetSnapshot(),
+        this.world.timeOfDay,
+        this.world.weather,
+        localVehT,
+        hostWorldSrc
+      );
+      // Re-snap local passenger transform right after remote driver interpolated -> ZERO 1-frame jitter!
+      if (this.mpPassenger) {
+        this.snapLocalPassengerToDriver();
+      }
     }
 
     this.updateDialogue(realDt);
@@ -3993,6 +4205,7 @@ export class Game {
     const vehCullSq = this.vehCullDist * this.vehCullDist;
     const px = insideRoom ? this.interiors.returnPos.x : this.player.x;
     const pz = insideRoom ? this.interiors.returnPos.z : this.player.z;
+    const guestMirror = this.mp.isGuestMirrorMode();
 
     for (let vi = 0; vi < this.vehicles.length; vi++) {
       const v = this.vehicles[vi];
@@ -4005,6 +4218,12 @@ export class Game {
       if (v === this.player.vehicle) {
         v.rig.root.visible = true;
         v.setNightFactor(effectiveNight);
+        continue;
+      }
+
+      // In Guest Mirror Mode, hide independent local AI cars — Guest renders Host's shared police & traffic!
+      if (guestMirror) {
+        if (v.rig.root.visible) v.rig.root.visible = false;
         continue;
       }
 
@@ -4160,9 +4379,14 @@ export class Game {
 
     const actorCullSq = this.actorCullDist * this.actorCullDist;
     const actorLodSq = (this.actorCullDist * 0.62) * (this.actorCullDist * 0.62);
+    const guestMirror = this.mp.isGuestMirrorMode();
 
     for (let i = this.actors.length - 1; i >= 0; i--) {
       const a = this.actors[i];
+      if (guestMirror) {
+        if (a.rig.root.visible) a.rig.root.visible = false;
+        continue;
+      }
       if (a.role === 'civilian' && a.alive) {
         const dSq = (a.x - this.player.x) * (a.x - this.player.x) + (a.z - this.player.z) * (a.z - this.player.z);
         if (dSq > actorCullSq) {
@@ -4174,6 +4398,8 @@ export class Game {
         if (dSq > actorLodSq && (i + this.frameCounter) % 2 !== 0) {
           continue;
         }
+      } else if (!a.rig.root.visible) {
+        a.rig.root.visible = true;
       }
       a.update(
         dt,
@@ -4198,6 +4424,9 @@ export class Game {
           const to = new THREE.Vector3(this.player.x + missOffset, this.player.y + 1.15, this.player.z + missOffset);
 
           this.particles.spawnBulletTracer(from, to, shooter.role === 'boss' ? 0xff4466 : shooter.isSwat ? 0x38bdf8 : 0xffaa44);
+          if (this.mp.isHostAuthority()) {
+            this.mp.sendFire(from, to, shooter.weapon);
+          }
           this.audio.playWeaponSound(shooter.weapon, Math.max(0.15, 1 - dist / 65));
 
           if (hits) {
@@ -4275,6 +4504,11 @@ export class Game {
   }
 
   private updatePoliceSystem(dt: number, insideRoom = false): void {
+    if (this.mp.isGuestMirrorMode()) {
+      // Guest mirrors Host's shared police cruisers, SWAT vans & Wanted Stars!
+      this.lastVisionCones = [];
+      return;
+    }
     if (this.dispatchTimer > 0) {
       this.dispatchTimer = Math.max(0, this.dispatchTimer - dt);
     }
@@ -4774,6 +5008,12 @@ export class Game {
           }
         }
       }
+    } else if (this.remoteCoopMission?.active) {
+      for (let i = 0; i < Math.min(this.remoteCoopMission.markers.length, this.beacons.length); i++) {
+        const m = this.remoteCoopMission.markers[i];
+        const colHex = parseInt(m.color.replace('#', ''), 16) || 0xfacc15;
+        this.beacons[i].setPosition(m.x, m.z, colHex, 5.2);
+      }
     } else if (this.mpRaceActive) {
       const cp = this.mpRaceCheckpoints[this.mpRaceIdx];
       if (cp) this.beacons[0].setPosition(cp.x, cp.z, 0x05d9e8, 6.2);
@@ -4791,7 +5031,12 @@ export class Game {
         if (this.missionTriggerCooldown <= 0 && this.player.y < 3) {
           const d = Math.hypot(this.player.x - next.startPos.x, this.player.z - next.startPos.z);
           if (d < 4.8) {
-            this.launchStoryMission(next.id, false);
+            if (this.mp.isGuestMirrorMode()) {
+              this.missionTriggerCooldown = 6;
+              this.mp.requestCoopMissionStart(next.id);
+            } else {
+              this.launchStoryMission(next.id, false);
+            }
           }
         }
       } else if (this.isPostStoryUnlocked()) {
@@ -4829,6 +5074,7 @@ export class Game {
   private updateCamera(dt: number): void {
     const insideRoom = this.interiors.isInside();
     const inCar = !!this.player.vehicle;
+    const asPassenger = !!this.mpPassenger;
     const isFlying = Boolean(this.player.vehicle?.spec.canFly && this.player.y > 1.5);
     const camDistMul =
       (this.settings.cameraDistance === 'close' ? 0.78 : this.settings.cameraDistance === 'far' ? 1.32 : 1.0) *
@@ -4837,9 +5083,21 @@ export class Game {
       ? 6.6
       : insideRoom
       ? 3.6
+      : asPassenger
+      ? (this.mouseDown ? 4.4 : 6.4) * camDistMul
       : (isFlying ? 13.5 : inCar ? 10.2 : 5.4) * camDistMul;
-    const height = this.sittingBench ? 2.65 : insideRoom ? 1.95 : isFlying ? 4.8 : inCar ? 3.8 : 2.35;
-    const shoulder = this.sittingBench ? 1.15 : insideRoom ? 0.48 : inCar ? 0 : 0.72;
+    const height = this.sittingBench
+      ? 2.65
+      : insideRoom
+      ? 1.95
+      : asPassenger
+      ? 2.15
+      : isFlying
+      ? 4.8
+      : inCar
+      ? 3.8
+      : 2.35;
+    const shoulder = this.sittingBench ? 1.15 : insideRoom ? 0.48 : asPassenger ? 0.78 : inCar ? 0 : 0.72;
 
     const fwdX = Math.sin(this.camYaw);
     const fwdZ = Math.cos(this.camYaw);
@@ -4905,32 +5163,86 @@ export class Game {
     const mapX = insideRoom ? this.interiors.returnPos.x : this.player.x;
     const mapZ = insideRoom ? this.interiors.returnPos.z : this.player.z;
     const district = getDistrictAt(mapX, mapZ);
-    const mHud = this.missions.getHudState();
+    const localMHud = this.missions.getHudState();
+    const remoteCoopDef = this.remoteCoopMission?.missionId
+      ? MISSIONS.find((m) => m.id === this.remoteCoopMission!.missionId)
+      : undefined;
+    const mHud =
+      !localMHud.activeMission && this.remoteCoopMission?.active
+        ? {
+            activeMission: remoteCoopDef
+              ? { ...remoteCoopDef, title: `🤝 ${this.remoteCoopMission.title}` }
+              : {
+                  id: this.remoteCoopMission.missionId || 1,
+                  act: 'КООП',
+                  code: 'CO-OP',
+                  title: `🤝 ${this.remoteCoopMission.title}`,
+                  subtitle: 'Кооперативный режим',
+                  protagonist: this.player.protagonist,
+                  giver: 'max' as const,
+                  giverName: 'Кооператив',
+                  description: '',
+                  rewardCash: 0,
+                  unlockText: '',
+                  startPos: { x: 0, z: 0 },
+                },
+            objectiveText: this.remoteCoopMission.objectiveText,
+            subText: this.remoteCoopMission.subText,
+            timerSeconds: this.remoteCoopMission.timerSeconds,
+            bossName: this.remoteCoopMission.bossName,
+            bossHpRatio: this.remoteCoopMission.bossHpRatio,
+            markers: this.remoteCoopMission.markers.map((mk) => ({
+              x: mk.x,
+              z: mk.z,
+              radius: 5,
+              color: parseInt(mk.color.replace('#', ''), 16) || 0xfacc15,
+              type: 'goto' as const,
+              label: mk.label,
+            })),
+          }
+        : localMHud;
 
     let interactPrompt = '';
-    if (insideRoom) {
+    if (this.mpPassenger) {
+      interactPrompt = `🚗 Пассажир у ${this.mpPassenger.driverName} (место #${this.mpPassenger.seatIdx}) • ЛКМ — стрельба из окна • [1–5] — оружие • [F] — выйти`;
+    } else if (insideRoom) {
       const st = this.interiors.getNearestStation(this.player.x, this.player.z);
       if (st) interactPrompt = st.prompt;
     } else if (this.sittingBench) {
       interactPrompt = `🪑 ${this.sittingBench.name} • [E] или [WASD] — Встать`;
     } else {
-      const nearbyBuilding = this.getNearbyInteractiveBuilding();
-      if (nearbyBuilding) {
-        interactPrompt = `Нажми [E] — 🚪 Войти внутрь: ${nearbyBuilding.icon} ${nearbyBuilding.name}`;
+      const nearFriendCar =
+        !this.player.vehicle && this.mp.isConnected()
+          ? this.mp.findNearbyRemoteDriverCar(this.player.x, this.player.z, 5.8)
+          : null;
+      if (nearFriendCar) {
+        interactPrompt = `Нажми [F] — 🚗 Сесть пассажиром к ${nearFriendCar.driverName} (стрельба из окна ЛКМ!)`;
       } else {
-        const streetObj = this.getNearbyStreetInteractable();
-        if (streetObj) {
-          interactPrompt = this.getStreetInteractablePrompt(streetObj);
-        } else if (!this.player.vehicle) {
-          const npc = this.getNearbyTalkableNpc();
-          if (npc) {
-            interactPrompt = `Нажми [E] — 💬 Поговорить с прохожим`;
-          } else {
-            for (const v of this.vehicles) {
-              if (v.destroyed || v.locked) continue;
-              if (Math.hypot(v.x - this.player.x, v.z - this.player.z) < 5.4) {
-                interactPrompt = `Нажми [F] чтобы сесть в ${v.spec.name}`;
-                break;
+        const nearbyBuilding = this.getNearbyInteractiveBuilding();
+        if (nearbyBuilding) {
+          interactPrompt = `Нажми [E] — 🚪 Войти внутрь: ${nearbyBuilding.icon} ${nearbyBuilding.name}`;
+        } else {
+          const streetObj = this.getNearbyStreetInteractable();
+          if (streetObj) {
+            interactPrompt = this.getStreetInteractablePrompt(streetObj);
+          } else if (!this.player.vehicle) {
+            const nearSyncedCar = this.mp.isGuestMirrorMode()
+              ? this.mp.findNearbySyncedVehicle(this.player.x, this.player.z, 5.4)
+              : null;
+            if (nearSyncedCar) {
+              interactPrompt = `Нажми [F] чтобы сесть в машину (${nearSyncedCar.isPolice ? 'Полиция' : 'Авто'})`;
+            } else {
+              const npc = this.getNearbyTalkableNpc();
+              if (npc) {
+                interactPrompt = `Нажми [E] — 💬 Поговорить с прохожим`;
+              } else {
+                for (const v of this.vehicles) {
+                  if (v.destroyed || v.locked || !v.rig.root.visible) continue;
+                  if (Math.hypot(v.x - this.player.x, v.z - this.player.z) < 5.4) {
+                    interactPrompt = `Нажми [F] чтобы сесть в ${v.spec.name}`;
+                    break;
+                  }
+                }
               }
             }
           }
@@ -4940,6 +5252,7 @@ export class Game {
 
     const pv = this.player.vehicle;
     const radio = this.audio.getRadioStation();
+    const myPassengers = pv && this.mp.isConnected() ? this.mp.getPassengersOfDriver(this.mp.getSelfId()) : [];
 
     let vehicleExtraHint = '';
     if (pv?.spec.isAquatic) {
@@ -4951,7 +5264,10 @@ export class Game {
         ? `🚕 ТАКСИ АКТИВНО • [H — стоп] • [L] Фары`
         : `🚕 Нажми [H] чтобы взять пассажира! • [L] Фары`;
     } else if (pv) {
-      vehicleExtraHint = `💡 [L] Фары • [C] Камера • [H] Гудок`;
+      vehicleExtraHint =
+        myPassengers.length > 0
+          ? `👥 В салоне: ${myPassengers.map((p) => p.name).join(', ')} • [L] Фары • [C] Камера`
+          : `💡 [L] Фары • [C] Камера • [H] Гудок`;
     }
 
     let sideActivityText = '';
@@ -5170,7 +5486,7 @@ export class Game {
       }
     }
 
-    // Online Multiplayer players on radar!
+    // Online Multiplayer players + Host-synced police/enemies on radar!
     if (this.mp.isConnected()) {
       for (const rp of this.mp.getRemotePlayersList()) {
         blips.push({
@@ -5181,6 +5497,11 @@ export class Game {
           shape: 'star',
           pulse: true,
         });
+      }
+      if (this.mp.isGuestMirrorMode()) {
+        for (const wb of this.mp.getSyncedWorldMinimapBlips(this.wantedLevel)) {
+          blips.push(wb);
+        }
       }
     }
 
@@ -5392,6 +5713,7 @@ export class Game {
     this.lastNetPosMs = nowMs;
 
     const braking = !!pv && (this.keys.has('KeyS') || this.keys.has('ArrowDown') || this.keys.has('Space'));
+    const leaningOut = Boolean(this.mpPassenger && (this.mouseDown || this.mpPassenger.leanTimer > 0));
 
     return {
       protagonist: this.player.protagonist,
@@ -5414,6 +5736,9 @@ export class Game {
       vehicleColor: pv?.colorHex,
       vehicleIsTaxi: pv?.isTaxi,
       vehicleNitro: pv?.isNitroActive,
+      ridingHostId: this.mpPassenger?.driverId || '',
+      seatIdx: this.mpPassenger?.seatIdx || 0,
+      leaningOut,
       district: getDistrictAt(rx, rz).name,
     };
   }
@@ -5440,6 +5765,7 @@ export class Game {
       this.hud.showToast('Игрок не найден в комнате', '#f59e0b');
       return;
     }
+    if (this.mpPassenger) this.exitPassengerSeat(true);
     this.forceExitInteriorImmediate();
     this.sittingBench = null;
     const tx = pos.x + 3.5;
@@ -5470,6 +5796,364 @@ export class Game {
       { x: 0, z: 0 },
     ];
     this.mp.startRoomRace('Гран-при Санта-Вера (Онлайн)', checkpoints);
+  }
+
+  // ==================== MULTI-PASSENGER DRIVE-BY + SHARED WORLD SYNC + CO-OP MISSIONS ====================
+
+  private updatePlayerAsPassenger(dt: number): void {
+    if (!this.mpPassenger) return;
+    if (!this.mp.isConnected()) {
+      this.exitPassengerSeat(true);
+      return;
+    }
+    const car = this.mp.getRemoteDriverTransform(this.mpPassenger.driverId);
+    if (!car) {
+      this.exitPassengerSeat(false);
+      this.hud.showToast('🚗 Водитель покинул машину — вы вышли из салона', '#f59e0b');
+      return;
+    }
+
+    if (this.mpPassenger.leanTimer > 0) {
+      this.mpPassenger.leanTimer = Math.max(0, this.mpPassenger.leanTimer - dt);
+    }
+    const leaningOut = this.mouseDown || this.mpPassenger.leanTimer > 0;
+
+    // Aim freely 360° out the car window using camera yaw!
+    this.player.yaw = this.camYaw;
+
+    // Position player right on their assigned car seat (or leaning out the window when aiming/firing)
+    const seat = getPassengerSeatWorldPos(
+      car.x,
+      car.y,
+      car.z,
+      car.yaw,
+      this.mpPassenger.seatIdx,
+      leaningOut
+    );
+    this.player.x = seat.x;
+    this.player.y = seat.y;
+    this.player.z = seat.z;
+    this.player.rig.root.visible = true;
+    this.player.rig.root.position.set(seat.x, seat.y, seat.z);
+    this.player.rig.root.rotation.y = this.player.yaw;
+    this.player.rig.root.rotation.z = leaningOut ? (this.mpPassenger.seatIdx % 2 === 1 ? -0.18 : 0.18) : 0;
+
+    // Drive-by window pose animation
+    this.player.rig.leftLeg.rotation.x = -1.05;
+    this.player.rig.rightLeg.rotation.x = -1.05;
+    this.player.rig.rightArm.rotation.x = leaningOut ? -1.48 : -0.65;
+    this.player.rig.leftArm.rotation.x = leaningOut ? -1.15 : -0.5;
+    this.player.rig.body.position.y = leaningOut ? 0.04 : -0.18;
+
+    if (this.mouseDown && this.player.weapon !== 'fists') {
+      this.mpPassenger.leanTimer = 0.75;
+      this.tryPlayerFire();
+    }
+  }
+
+  private snapLocalPassengerToDriver(): void {
+    if (!this.mpPassenger) return;
+    const car = this.mp.getRemoteDriverTransform(this.mpPassenger.driverId);
+    if (!car) return;
+    const leaningOut = this.mouseDown || this.mpPassenger.leanTimer > 0;
+    const seat = getPassengerSeatWorldPos(
+      car.x,
+      car.y,
+      car.z,
+      car.yaw,
+      this.mpPassenger.seatIdx,
+      leaningOut
+    );
+    this.player.x = seat.x;
+    this.player.y = seat.y;
+    this.player.z = seat.z;
+    this.player.rig.root.position.set(seat.x, seat.y, seat.z);
+  }
+
+  private exitPassengerSeat(silent = false): void {
+    if (!this.mpPassenger) return;
+    const car = this.mp.getRemoteDriverTransform(this.mpPassenger.driverId);
+    const seatIdx = this.mpPassenger.seatIdx;
+    this.mpPassenger = null;
+    this.player.rig.root.rotation.z = 0;
+    this.player.rig.body.position.y = 0;
+    if (car) {
+      const side = seatIdx % 2 === 1 ? 2.45 : -2.45;
+      const cos = Math.cos(car.yaw);
+      const sin = Math.sin(car.yaw);
+      this.player.x = car.x + cos * side;
+      this.player.z = car.z - sin * side;
+      this.player.y = Math.max(0, car.y);
+    } else {
+      this.player.y = Math.max(0, this.player.y);
+    }
+    this.player.rig.root.position.set(this.player.x, this.player.y, this.player.z);
+    if (!silent) {
+      this.audio.playCarDoor(false);
+      this.hud.showToast('Вы вышли из машины', '#cbd5e1');
+    }
+  }
+
+  private buildHostWorldSyncSource(dt: number): WorldEntitySyncSource {
+    const dtSec = Math.max(0.016, Math.min(0.25, dt));
+    const nextActCache = new Map<number, { x: number; z: number; vx: number; vz: number }>();
+    const actors: WorldEntitySyncSource['actors'] = [];
+    for (const a of this.actors) {
+      if (!a.alive) continue;
+      const prev = this.actorVelCache.get(a.id);
+      const rawVx = prev ? (a.x - prev.x) / dtSec : 0;
+      const rawVz = prev ? (a.z - prev.z) / dtSec : 0;
+      const vx = Math.abs(rawVx) < 25 ? (prev ? prev.vx * 0.45 + rawVx * 0.55 : rawVx) : 0;
+      const vz = Math.abs(rawVz) < 25 ? (prev ? prev.vz * 0.45 + rawVz * 0.55 : rawVz) : 0;
+      nextActCache.set(a.id, { x: a.x, z: a.z, vx, vz });
+      actors.push({
+        id: a.id,
+        role: a.role,
+        isSwat: a.isSwat,
+        x: a.x,
+        z: a.z,
+        yaw: a.yaw,
+        vx,
+        vz,
+        hp: a.hp,
+        maxHp: a.maxHp,
+        alive: a.alive,
+        aiming: a.role !== 'civilian' && a.weapon !== 'fists',
+        weapon: a.weapon,
+      });
+    }
+    this.actorVelCache = nextActCache;
+
+    const nextVehCache = new Map<number, { x: number; z: number; vx: number; vz: number }>();
+    const vehicles: WorldEntitySyncSource['vehicles'] = [];
+    for (const v of this.vehicles) {
+      if (v.destroyed) continue;
+      if (v === this.player.vehicle) continue; // Host's own driven car is already synced in Host's player packet!
+      const isPolice = v.role === 'police';
+      const vx = Math.sin(v.yaw) * v.speed;
+      const vz = Math.cos(v.yaw) * v.speed;
+      nextVehCache.set(v.id, { x: v.x, z: v.z, vx, vz });
+      vehicles.push({
+        id: v.id,
+        type: v.type,
+        x: v.x,
+        y: v.y,
+        z: v.z,
+        yaw: v.yaw,
+        vx,
+        vz,
+        speed: v.speed,
+        colorHex: v.colorHex,
+        hp: v.hp,
+        maxHp: v.maxHp,
+        siren: isPolice && this.wantedLevel > 0,
+        destroyed: v.destroyed,
+        isTaxi: v.isTaxi,
+        isPolice,
+        isMission: v.role !== 'traffic' && v.role !== 'parked' && v.role !== 'police',
+      });
+    }
+    this.vehVelCache = nextVehCache;
+
+    return {
+      wantedLevel: this.wantedLevel,
+      actors,
+      vehicles,
+    };
+  }
+
+  private syncCoopMissionBroadcast(dt: number): void {
+    if (!this.mp.isHostAuthority()) return;
+    this.coopMissionSyncAccum += dt;
+    if (this.coopMissionSyncAccum < 0.35) return;
+    this.coopMissionSyncAccum = 0;
+
+    const mHud = this.missions.getHudState();
+    const sm = this.activeSideMission;
+    let payload: MpCoopMissionPayload | null = null;
+
+    if (mHud.activeMission) {
+      payload = {
+        active: true,
+        missionId: mHud.activeMission.id,
+        title: mHud.activeMission.title,
+        objectiveText: mHud.objectiveText,
+        subText: mHud.subText,
+        timerSeconds: mHud.timerSeconds,
+        bossName: mHud.bossName,
+        bossHpRatio: mHud.bossHpRatio,
+        markers: mHud.markers.slice(0, 6).map((mk) => ({
+          x: Number(mk.x.toFixed(1)),
+          z: Number(mk.z.toFixed(1)),
+          color: `#${mk.color.toString(16).padStart(6, '0')}`,
+          label: mk.label,
+        })),
+      };
+    } else if (sm) {
+      const markers: MpCoopMissionPayload['markers'] = [];
+      for (const p of sm.pickups) {
+        if (!p.collected && markers.length < 5) markers.push({ x: p.x, z: p.z, color: '#fbbf24' });
+      }
+      if (markers.length === 0) {
+        for (const e of sm.enemies) {
+          if (e.alive && markers.length < 5) markers.push({ x: e.x, z: e.z, color: '#ef4444' });
+        }
+      }
+      if (sm.checkpoints[sm.cpIdx]) {
+        const cp = sm.checkpoints[sm.cpIdx];
+        markers.push({ x: cp.x, z: cp.z, color: '#05d9e8' });
+      }
+      payload = {
+        active: true,
+        missionId: 0,
+        title: sm.def.title,
+        objectiveText: sm.objectiveText,
+        subText: sm.subText,
+        timerSeconds: sm.timer,
+        bossName: null,
+        bossHpRatio: null,
+        markers,
+      };
+    } else if (this.lastCoopMissionHash) {
+      payload = {
+        active: false,
+        title: '',
+        objectiveText: '',
+        subText: '',
+        timerSeconds: null,
+        bossName: null,
+        bossHpRatio: null,
+        markers: [],
+      };
+    }
+
+    if (payload) {
+      const hash = payload.active
+        ? `${payload.title}|${payload.objectiveText}|${payload.subText}|${Math.round(payload.timerSeconds ?? -1)}|${Math.round((payload.bossHpRatio ?? -1) * 100)}|${payload.markers.map((m) => `${Math.round(m.x)},${Math.round(m.z)}`).join(';')}`
+        : '';
+      if (hash !== this.lastCoopMissionHash || payload.active) {
+        this.lastCoopMissionHash = hash;
+        this.mp.sendCoopMissionState(payload);
+      }
+    }
+  }
+
+  private launchCoopStoryMission(missionId: number, requesterName?: string): void {
+    if (!this.mp.isConnected()) {
+      this.launchStoryMission(missionId, true);
+      return;
+    }
+    if (!this.mp.isHostAuthority()) {
+      this.mp.requestCoopMissionStart(missionId);
+      this.hud.closeMultiplayer();
+      this.hud.showToast(`📨 Запрос на Кооп-миссию M${missionId} отправлен хосту...`, '#38bdf8');
+      return;
+    }
+    this.hud.closeMultiplayer();
+    if (this.mode === 'menu') this.startFreeRoam();
+    this.launchStoryMission(missionId, true);
+    const mDef = MISSIONS.find((m) => m.id === missionId);
+    const label = mDef ? mDef.title : `M${missionId}`;
+    this.hud.showToast(
+      requesterName
+        ? `🤝 Кооп-миссия «${label}» запущена (по запросу ${requesterName})!`
+        : `🤝 Кооп-миссия «${label}» запущена для всей комнаты!`,
+      '#4ade80'
+    );
+    this.coopMissionSyncAccum = 1;
+  }
+
+  private handleHostWorldHit(hit: MpWorldHitPayload): void {
+    if (!this.mp.isHostAuthority()) return;
+
+    // 1) Guest shot a synced NPC / cop / SWAT / enemy / boss
+    if (hit.kind === 'actor') {
+      const targetActor = this.actors.find((a) => a.id === hit.targetId && a.alive);
+      if (!targetActor) return;
+      const wasAlive = targetActor.alive;
+      this.hitActor(targetActor, hit.damage);
+      if (wasAlive && !targetActor.alive) {
+        const cash =
+          targetActor.role === 'boss'
+            ? 800
+            : targetActor.role === 'syndicate'
+            ? 140
+            : targetActor.role === 'police'
+            ? 90
+            : 25;
+        const label =
+          targetActor.role === 'police'
+            ? targetActor.isSwat
+              ? 'SWAT ликвидирован!'
+              : 'Полицейский ликвидирован!'
+            : targetActor.role === 'boss'
+            ? 'БОСС ликвидирован!'
+            : 'Враг ликвидирован!';
+        this.mp.sendCoopKillReward(hit.fromId, cash, label);
+        this.hud.showToast(`🤝 ${hit.fromName}: ${label}`, '#38bdf8');
+      }
+      return;
+    }
+
+    // 2) Guest shot/damaged a synced vehicle
+    const targetVeh = this.vehicles.find((v) => v.id === hit.targetId && !v.destroyed);
+    if (targetVeh) {
+      const boom = targetVeh.applyDamage(hit.damage);
+      this.particles.spawnBurst(targetVeh.x, targetVeh.y + 0.85, targetVeh.z, 0xfbbf24, 5, 6, 0.35, 10, 0.28);
+      if (targetVeh.role === 'police') {
+        this.addCrime(1, `${hit.fromName} открыл огонь по патрульной машине!`, true);
+      }
+      if (boom) {
+        this.triggerExplosion(targetVeh.x, targetVeh.z, 1.35);
+      }
+    }
+  }
+
+  private handleHostClaimVehicle(vehicleId: number): void {
+    if (!this.mp.isHostAuthority()) return;
+    const idx = this.vehicles.findIndex((v) => v.id === vehicleId);
+    if (idx < 0) return;
+    const v = this.vehicles[idx];
+    if (v === this.player.vehicle) return;
+    // Remove AI car from Host world so Guest now authoritatively drives it with zero duplicate ghosts!
+    this.scene.remove(v.rig.root);
+    this.vehicles.splice(idx, 1);
+  }
+
+  private handleRemoteCoopMissionUpdate(payload: MpCoopMissionPayload): void {
+    if (this.mp.isHostAuthority()) return;
+    if (!payload.active) {
+      this.remoteCoopMission = null;
+      return;
+    }
+    const isNew = !this.remoteCoopMission || this.remoteCoopMission.title !== payload.title;
+    this.remoteCoopMission = payload;
+    if (isNew) {
+      this.audio.playCheckpoint();
+      this.hud.showToast(`🤝 Кооп-миссия: ${payload.title} — следуй за меткой!`, '#4ade80');
+    }
+  }
+
+  private handleRemoteCoopMissionDone(payload: MpCoopMissionDonePayload): void {
+    if (this.mp.isHostAuthority()) return;
+    this.remoteCoopMission = null;
+    if (payload.rewardCash > 0) this.cash += payload.rewardCash;
+    if (payload.unlockWeapon) {
+      this.player.unlockWeapon(payload.unlockWeapon, payload.ammo ?? 90);
+    }
+    if (payload.missionId) {
+      this.missions.completedMissions.add(payload.missionId);
+    }
+    this.audio.playMissionComplete();
+    const mDef = payload.missionId ? MISSIONS.find((m) => m.id === payload.missionId) : undefined;
+    if (mDef) {
+      this.hud.showBanner(payload.isFinal ? 'ending' : 'mission_complete', mDef);
+    }
+    this.hud.showToast(
+      `🤝 КООП-МИССИЯ ПРОЙДЕНА: ${payload.title} (+$${payload.rewardCash.toLocaleString('en-US')})!`,
+      '#4ade80'
+    );
+    this.saveProgress();
   }
 
   private acceptMultiplayerRace(

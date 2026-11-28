@@ -318,9 +318,41 @@ export interface MpRemotePlayerInfo {
   vehicleColor?: number;
   vehicleIsTaxi?: boolean;
   vehicleNitro?: boolean;
+  ridingHostId?: string;
+  seatIdx?: number;
   district: string;
   kills: number;
   isHost?: boolean;
+}
+
+export interface MpCoopMissionPayload {
+  active: boolean;
+  missionId?: number;
+  title: string;
+  objectiveText: string;
+  subText: string;
+  timerSeconds: number | null;
+  bossName: string | null;
+  bossHpRatio: number | null;
+  markers: { x: number; z: number; color: string; label?: string }[];
+}
+
+export interface MpCoopMissionDonePayload {
+  missionId?: number;
+  title: string;
+  rewardCash: number;
+  unlockWeapon?: WeaponId;
+  ammo?: number;
+  isFinal?: boolean;
+}
+
+export interface MpWorldHitPayload {
+  fromId: string;
+  fromName: string;
+  kind: 'actor' | 'vehicle';
+  targetId: number;
+  damage: number;
+  weapon: WeaponId;
 }
 
 export interface MpChatMessage {
@@ -347,6 +379,8 @@ export interface MpHudSnapshot {
   players: MpRemotePlayerInfo[];
   statusText: string;
   customUrl: string;
+  activeCoopMissionTitle?: string | null;
+  syncedWorldCount?: { actors: number; vehicles: number };
 }
 
 export type GameMode =
