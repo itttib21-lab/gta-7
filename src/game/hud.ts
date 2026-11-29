@@ -14,6 +14,7 @@ import {
   WEAPONS,
 } from './constants';
 import { CutsceneHudSnapshot } from './cutscenes';
+import { getLanguage, installDomTranslator, onLanguageChange } from './i18n';
 import { MissionHudState } from './missions';
 import {
   AchievementDef,
@@ -24,6 +25,7 @@ import {
   DEFAULT_SETTINGS,
   DialogueLine,
   DifficultyLevel,
+  GameLanguage,
   GameMode,
   GameSettings,
   GraphicsQuality,
@@ -112,6 +114,8 @@ export interface HudCallbacks {
   onSelectDifficulty: (diff: DifficultyLevel) => void;
   onOpenAchievements: () => void;
   onCloseAchievements: () => void;
+  // Language switcher (RU <-> EN)
+  onSetLanguage: (lang: GameLanguage) => void;
 }
 
 const PORTRAITS: Record<CharacterId, { bg: string; accent: string; svg: string }> = {
@@ -523,7 +527,13 @@ export class HudManager {
       <div id="main-menu" class="overlay-screen">
         <div class="menu-backdrop-grad"></div>
         <div class="menu-card">
-          <div class="logo-kicker">OPEN-WORLD 3D ACTION • THREE.JS • MEGA-MAP 7×7</div>
+          <div class="menu-top-row">
+            <div class="logo-kicker">OPEN-WORLD 3D ACTION • THREE.JS • MEGA-MAP 7×7</div>
+            <div class="lang-switcher" data-no-translate="true" role="group" aria-label="Language">
+              <button class="lang-pill" data-lang-pick="ru" type="button">🇷🇺 Русский</button>
+              <button class="lang-pill" data-lang-pick="en" type="button">🇬🇧 English</button>
+            </div>
+          </div>
           <h1 class="game-logo">VERA <span>NOIR</span></h1>
           <div class="game-subtitle">САНТА-ВЕРА • БОЛЬШАЯ КАРТА, КАТСЦЕНЫ И МЕДЛЕННЫЙ СЮЖЕТ</div>
           <p class="menu-story-lead">
@@ -576,6 +586,12 @@ export class HudManager {
         <div class="modal-panel">
           <div class="modal-kicker">САНТА-ВЕРА • VERA-OS</div>
           <h2 class="modal-title">ПАУЗА</h2>
+          <div class="lang-bar-pause">
+            <div class="lang-switcher" data-no-translate="true" role="group" aria-label="Language">
+              <button class="lang-pill" data-lang-pick="ru" type="button">🇷🇺 Русский</button>
+              <button class="lang-pill" data-lang-pick="en" type="button">🇬🇧 English</button>
+            </div>
+          </div>
           <div class="modal-buttons">
             <button id="btn-resume" class="btn-action btn-primary">ПРОДОЛЖИТЬ</button>
             <button id="btn-pause-ach" class="btn-action btn-ach">🏆 ДОСТИЖЕНИЯ И ПРОГРЕСС 100%</button>
@@ -612,7 +628,13 @@ export class HudManager {
               <div class="settings-kicker">VERA-OS • СИСТЕМНАЯ ПАНЕЛЬ</div>
               <h2 class="settings-title">⚙ НАСТРОЙКИ ИГРЫ</h2>
             </div>
-            <button id="btn-close-settings" class="phone-close" type="button">✕</button>
+            <div class="settings-header-right">
+              <div class="lang-switcher" data-no-translate="true" role="group" aria-label="Language">
+                <button class="lang-pill" data-lang-pick="ru" type="button">🇷🇺 RU</button>
+                <button class="lang-pill" data-lang-pick="en" type="button">🇬🇧 EN</button>
+              </div>
+              <button id="btn-close-settings" class="phone-close" type="button">✕</button>
+            </div>
           </div>
           <div class="settings-tabs">
             <button class="settings-tab active" data-stab="audio" type="button">🔊 Звук</button>
@@ -885,6 +907,28 @@ export class HudManager {
         const pid = (el as HTMLElement).dataset.hero as ProtagonistId;
         this.cb.onSelectProtagonist(pid);
       });
+    });
+
+    // Global delegated handler for all RU / EN language switcher pills (Menu, Pause, Settings)
+    this.root.addEventListener('click', (e) => {
+      const target = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-lang-pick]');
+      if (!target) return;
+      const lang = target.dataset.langPick as GameLanguage | undefined;
+      if (lang === 'ru' || lang === 'en') {
+        this.cb.onSetLanguage(lang);
+      }
+    });
+
+    // Install live DOM translator & keep all RU/EN buttons highlighted in sync
+    installDomTranslator(this.root);
+    onLanguageChange(() => this.syncLanguageButtons());
+    this.syncLanguageButtons();
+  }
+
+  public syncLanguageButtons(): void {
+    const lang = getLanguage();
+    this.root.querySelectorAll<HTMLButtonElement>('[data-lang-pick]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.langPick === lang);
     });
   }
 
@@ -2714,7 +2758,21 @@ export class HudManager {
         { id: 'expert', label: '🔴 Эксперт' },
       ];
       const curDiffCfg = DIFFICULTY_CONFIGS[s.difficulty] ?? DIFFICULTY_CONFIGS.classic;
+      const curLang = getLanguage();
       this.settingsBodyEl.innerHTML = `
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label">🌐 Язык интерфейса и озвучки</div>
+            <div class="setting-desc">Мгновенное переключение между русским и английским (меню, сюжет, диалоги, озвучка)</div>
+          </div>
+          <div class="setting-control" data-no-translate="true">
+            <div class="seg-group">
+              <button class="seg-btn ${curLang === 'ru' ? 'active' : ''}" data-lang-pick="ru" type="button">🇷🇺 Русский</button>
+              <button class="seg-btn ${curLang === 'en' ? 'active' : ''}" data-lang-pick="en" type="button">🇬🇧 English</button>
+            </div>
+          </div>
+        </div>
+
         <div class="setting-row">
           <div class="setting-info">
             <div class="setting-label">⚔ Уровень сложности</div>

@@ -28,6 +28,7 @@ import {
   WEAPONS,
 } from './constants';
 import { CUTSCENES, CutsceneManager } from './cutscenes';
+import { applyEnvironmentDefaultLanguage, getLanguage, setLanguage } from './i18n';
 import {
   Actor,
   CivilianActivity,
@@ -673,6 +674,13 @@ export class Game {
       onSelectDifficulty: (diff) => this.selectDifficulty(diff),
       onOpenAchievements: () => this.openAchievementsPanel(),
       onCloseAchievements: () => this.closeAchievementsPanel(),
+      onSetLanguage: (lang) => {
+        this.audio.stopVoice();
+        setLanguage(lang, true);
+        this.updateSettings({ language: lang }, this.hud.isSettingsOpen());
+        this.hud.syncLanguageButtons();
+        this.audio.playUiClick();
+      },
     });
 
     this.minimap = new MinimapRenderer(this.hud.minimapCanvas);
@@ -2248,6 +2256,9 @@ export class Game {
       .then(async () => {
         this.hud.setTouchControlsEnabled(yandexSdk.isMobileOrTablet);
         this.hud.setYandexPlatformMode(yandexSdk.isYandexPlatform);
+        // Apply Yandex Games environment language if player hasn't manually picked one yet
+        applyEnvironmentDefaultLanguage(yandexSdk.lang);
+        this.hud.syncLanguageButtons();
 
         // Merge cloud save if it has more progress than localStorage
         const cloud = await yandexSdk.loadCloudSave();
@@ -8473,13 +8484,18 @@ export class Game {
     try {
       const raw = localStorage.getItem(SETTINGS_KEY);
       if (!raw) {
-        this.settings = { ...DEFAULT_SETTINGS };
+        this.settings = { ...DEFAULT_SETTINGS, language: getLanguage() };
         return;
       }
       const parsed = JSON.parse(raw) as Partial<GameSettings>;
       this.settings = { ...DEFAULT_SETTINGS, ...parsed };
+      if (this.settings.language === 'ru' || this.settings.language === 'en') {
+        setLanguage(this.settings.language, true);
+      } else {
+        this.settings.language = getLanguage();
+      }
     } catch {
-      this.settings = { ...DEFAULT_SETTINGS };
+      this.settings = { ...DEFAULT_SETTINGS, language: getLanguage() };
     }
   }
 

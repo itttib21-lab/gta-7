@@ -312,6 +312,7 @@ export type TimePreset = 'dynamic' | 'dawn' | 'morning' | 'sunset' | 'night';
 export type GraphicsQuality = 'ultra_fps' | 'low' | 'medium' | 'high';
 export type CameraDistancePreset = 'close' | 'normal' | 'far';
 export type DifficultyLevel = 'classic' | 'hard' | 'expert';
+export type GameLanguage = 'ru' | 'en';
 
 export interface DifficultyConfig {
   id: DifficultyLevel;
@@ -403,6 +404,7 @@ export interface GameSettings {
   cameraDistance: CameraDistancePreset;
   // Gameplay & HUD
   difficulty: DifficultyLevel;
+  language?: GameLanguage;
   autoSave: boolean;
   showControlsHint: boolean;
 }

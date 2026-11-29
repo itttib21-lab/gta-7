@@ -1,4 +1,5 @@
 import { RADIO_STATIONS } from './constants';
+import { getLanguage, tr } from './i18n';
 import { WeaponId } from './types';
 
 export class AudioSystem {
@@ -43,10 +44,13 @@ export class AudioSystem {
   private lastWeaponSoundTime = 0;
   private lastTrafficHornTime = 0;
 
-  // Multi-Character Russian Voice Acting System (Web Speech API + Formant Fallback + Music Ducking)
+  // Multi-Character Russian & English Voice Acting System (Web Speech API + Formant Fallback + Music Ducking)
   private cachedRuVoices: SpeechSynthesisVoice[] = [];
   private cachedMaleRuVoices: SpeechSynthesisVoice[] = [];
   private cachedFemaleRuVoices: SpeechSynthesisVoice[] = [];
+  private cachedEnVoices: SpeechSynthesisVoice[] = [];
+  private cachedMaleEnVoices: SpeechSynthesisVoice[] = [];
+  private cachedFemaleEnVoices: SpeechSynthesisVoice[] = [];
   private voiceSpeaking = false;
   private voiceToken = 0;
   private voiceDuckRestoreTimer: number | null = null;
@@ -1115,10 +1119,17 @@ export class AudioSystem {
       const voices = window.speechSynthesis.getVoices() || [];
       const ru = voices.filter((v) => /^ru/i.test(v.lang) || /russian|русск/i.test(v.name));
       this.cachedRuVoices = ru;
-      const femaleRe = /irina|milena|svetlana|elena|katya|tatyana|dariya|anna|natasha|alina|olga|mariya|female|woman|женск/i;
-      const maleRe = /pavel|yuri|dmitry|maxim|aleksandr|artem|boris|sergey|ivan|nicolai|mikhail|male|man|мужск/i;
-      this.cachedFemaleRuVoices = ru.filter((v) => femaleRe.test(v.name) || (!maleRe.test(v.name) && /google/i.test(v.name)));
-      this.cachedMaleRuVoices = ru.filter((v) => maleRe.test(v.name));
+      const femaleRuRe = /irina|milena|svetlana|elena|katya|tatyana|dariya|anna|natasha|alina|olga|mariya|female|woman|женск/i;
+      const maleRuRe = /pavel|yuri|dmitry|maxim|aleksandr|artem|boris|sergey|ivan|nicolai|mikhail|male|man|мужск/i;
+      this.cachedFemaleRuVoices = ru.filter((v) => femaleRuRe.test(v.name) || (!maleRuRe.test(v.name) && /google/i.test(v.name)));
+      this.cachedMaleRuVoices = ru.filter((v) => maleRuRe.test(v.name));
+
+      const en = voices.filter((v) => /^en/i.test(v.lang) || /english/i.test(v.name));
+      this.cachedEnVoices = en;
+      const femaleEnRe = /samantha|victoria|karen|zira|aria|jenny|emma|amy|sara|claire|allison|ava|female|woman|uk english female|us english/i;
+      const maleEnRe = /david|mark|alex|daniel|george|guy|ryan|brian|james|matthew|male|man|uk english male/i;
+      this.cachedFemaleEnVoices = en.filter((v) => femaleEnRe.test(v.name) && !maleEnRe.test(v.name));
+      this.cachedMaleEnVoices = en.filter((v) => maleEnRe.test(v.name));
     };
     populate();
     if (typeof window.speechSynthesis.addEventListener === 'function') {
@@ -1129,10 +1140,14 @@ export class AudioSystem {
   }
 
   private cleanTextForSpeech(raw: string): string {
-    return raw
+    const isEn = getLanguage() === 'en';
+    const localized = tr(raw);
+    return localized
       .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, ' ')
-      .replace(/\$([0-9,]+)/g, (_, num: string) => `${num.replace(/,/g, '')} долларов`)
-      .replace(/\[([A-Za-zА-Яа-я0-9/+\s-]+)\]/g, ' клавишу $1 ')
+      .replace(/\$([0-9,]+)/g, (_, num: string) =>
+        isEn ? `${num.replace(/,/g, '')} dollars` : `${num.replace(/,/g, '')} долларов`
+      )
+      .replace(/\[([A-Za-zА-Яа-я0-9/+\s-]+)\]/g, isEn ? ' key $1 ' : ' клавишу $1 ')
       .replace(/[«»"„“•★☆▶◀✓🔒→←↑↓]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
@@ -1211,18 +1226,23 @@ export class AudioSystem {
 
     if (canUseSpeech) {
       try {
+        const isEn = getLanguage() === 'en';
         const utter = new SpeechSynthesisUtterance(clean);
-        utter.lang = 'ru-RU';
+        utter.lang = isEn ? 'en-US' : 'ru-RU';
 
-        // Pick a genuine gender-matched & character-slotted Russian system voice when available
+        // Pick a genuine gender-matched & character-slotted system voice for the active language
+        const allLangVoices = isEn ? this.cachedEnVoices : this.cachedRuVoices;
+        const femaleVoices = isEn ? this.cachedFemaleEnVoices : this.cachedFemaleRuVoices;
+        const maleVoices = isEn ? this.cachedMaleEnVoices : this.cachedMaleRuVoices;
+
         const pool =
           profile.gender === 'female'
-            ? this.cachedFemaleRuVoices.length > 0
-              ? this.cachedFemaleRuVoices
-              : this.cachedRuVoices
-            : this.cachedMaleRuVoices.length > 0
-            ? this.cachedMaleRuVoices
-            : this.cachedRuVoices;
+            ? femaleVoices.length > 0
+              ? femaleVoices
+              : allLangVoices
+            : maleVoices.length > 0
+            ? maleVoices
+            : allLangVoices;
 
         let chosenVoice: SpeechSynthesisVoice | null = null;
         if (pool.length > 0) {
@@ -1230,12 +1250,12 @@ export class AudioSystem {
           utter.voice = chosenVoice;
         }
 
-        // If the browser only provides a single female-sounding voice (e.g. Google Russian),
+        // If the browser only provides a single female-sounding voice,
         // widen male/female pitch separation subtly so every character still has a distinct voice!
         const singleFallbackPool =
           profile.gender === 'male' &&
-          this.cachedMaleRuVoices.length === 0 &&
-          this.cachedRuVoices.length > 0;
+          maleVoices.length === 0 &&
+          allLangVoices.length > 0;
         const pitchOffset = singleFallbackPool ? -0.14 : 0;
         utter.pitch = Math.max(0.48, Math.min(1.65, profile.pitch + pitchOffset));
         utter.rate = Math.max(0.75, Math.min(1.3, profile.rate));
