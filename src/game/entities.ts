@@ -770,7 +770,7 @@ export class PlayerController {
   public dodgeDirX = 0;
   public dodgeDirZ = 1;
   public jumpTimer = 0;
-  public jumpDuration = 0.56;
+  public jumpDuration = 0.62;
   public bailoutTimer = 0;
   public bailoutDuration = 0.95;
   public bailoutVx = 0;
@@ -860,7 +860,7 @@ export class PlayerController {
 
   public enterVehicle(v: Vehicle): void {
     this.vehicle = v;
-    this.rootGroup.visible = false;
+    this.rootGroup.visible = Boolean(v.spec.isMoto);
     this.x = v.x;
     this.y = v.y;
     this.z = v.z;
@@ -872,7 +872,7 @@ export class PlayerController {
     // Safely land flying hovercar / bring out of ocean near pier
     if (v.y > 1.5) v.y = 0;
     const doorPos = v.getDriverDoorWorldPos(0.88);
-    v.openDriverDoor(0.75);
+    if (!v.spec.isMoto) v.openDriverDoor(0.75);
     const exitPos = world.resolveCircleCollision(doorPos.x, doorPos.z, 0.55);
     this.x = exitPos.x;
     this.y = 0;
@@ -882,6 +882,8 @@ export class PlayerController {
     this.rootGroup.visible = true;
     this.rootGroup.rotation.set(0, this.yaw, 0);
     this.rootGroup.position.set(this.x, 0, this.z);
+    this.rig.root.rotation.set(0, 0, 0);
+    this.rig.body.position.set(0, 0, 0);
 
     if (highSpeedBailout) {
       const fwd = v.getForward();

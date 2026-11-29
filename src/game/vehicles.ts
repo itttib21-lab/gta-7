@@ -379,8 +379,8 @@ export class Vehicle {
       particles.spawnBurst(rearX, this.y + 0.45, rearZ, 0x05d9e8, 2, 3.2, 0.55, 0, 0.22);
     }
 
-    // Dynamic chassis lean & pitch (including flight bank!)
-    const bankMul = this.spec.canFly && this.y > 1 ? 0.24 : 0.085;
+    // Dynamic chassis lean & pitch (including flight bank & sharp motorcycle corner lean!)
+    const bankMul = this.spec.isMoto ? 0.42 : this.spec.canFly && this.y > 1 ? 0.24 : 0.085;
     this.rig.bodyGroup.rotation.z = THREE.MathUtils.lerp(
       this.rig.bodyGroup.rotation.z,
       -steer * Math.min(1, Math.abs(this.speed) / 22 + (this.y > 1 ? 0.4 : 0)) * bankMul,

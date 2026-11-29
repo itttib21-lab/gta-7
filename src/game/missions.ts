@@ -31,6 +31,7 @@ export interface MissionHost {
   setWantedLevel: (stars: number) => void;
   setWeather: (w: WeatherType) => void;
   setProtagonist: (p: ProtagonistId) => void;
+  unlockProtagonist?: (p: ProtagonistId) => void;
   queueDialogue: (lines: DialogueLine[]) => void;
   unlockWeapon: (w: WeaponId, ammo: number) => void;
   grantArmor: (amount: number) => void;
@@ -136,6 +137,21 @@ export class MissionManager {
       case 10:
         this.setupMission10(host);
         break;
+      case 11:
+        this.setupMission11(host);
+        break;
+      case 12:
+        this.setupMission12(host);
+        break;
+      case 13:
+        this.setupMission13(host);
+        break;
+      case 14:
+        this.setupMission14(host);
+        break;
+      case 15:
+        this.setupMission15(host);
+        break;
     }
   }
 
@@ -155,169 +171,266 @@ export class MissionManager {
     host.clearMissionEntities();
   }
 
-  // ==========================================
-  // M1: ТИХОЕ УТРО В МОРРО-СОЛ (Calm slow-burn tour!)
-  // ==========================================
-  private setupMission1(host: MissionHost): void {
-    this.objectiveText = 'Доедь до пляжного кафе «Тропикана» на Сол-Бич';
-    this.subText = 'Спокойная утренняя поездка: сядь в авто [F] и следуй к жёлтому маяку у океана';
+  // =========================================================
+  // ACT I: МАТЕО SOLO (M1–M3 → M3 UNLOCKS ВИКИ!)
+  // =========================================================
 
-    host.spawnVehicle('sedan', -46, 95, Math.PI / 2, 'mission_ally', 0x3b82f6);
+  // M1: УТРО В БЭЙСАЙД-МАРИНЕ (Deliver muscle car «Валькирия V8» to Bayside Marina -> Sol Beach -> Dima's Garage)
+  private setupMission1(host: MissionHost): void {
+    this.objectiveText = 'Сядь в маслкар «Валькирия V8» и доставь его в Бэйсайд-Марину';
+    this.subText = 'Классический V8 ждёт у гаража — нажми [F], чтобы сесть за руль';
+
+    this.targetVehicle = host.spawnVehicle('muscle', -46, 95, Math.PI / 2, 'mission_ally', 0xdc2626);
 
     host.queueDialogue([
       {
         speaker: 'dima',
         speakerName: 'Дима «Гаечный»',
         role: 'Гараж Морро-Сол',
-        text: 'Не гони, Матео — прокатись через центр к Сол-Бич. Возле кафе «Тропикана» старый механик оставил нам блок зажигания.',
-        duration: 5.2,
+        text: 'Матео, «Валькирия V8» готова как с завода! Отгони её клиенту в новый яхт-квартал Бэйсайд-Марина и забери расчёт у кафе «Тропикана».',
+        duration: 5.5,
         isPhone: true,
       },
       {
         speaker: 'mateo',
         speakerName: 'Матео «Тигр» Дуарте',
         role: 'Морро-Сол',
-        text: 'Принял. Заодно посмотрю, как сильно изменился пляж за эти годы.',
-        duration: 4.2,
+        text: 'Звук мотора — песня! Еду в Бэйсайд-Марину, заодно посмотрим, что творится на набережной.',
+        duration: 4.5,
       },
     ]);
   }
 
-  // ==========================================
-  // M2: РАБОТА НА СОЛ-БИЧ (Dealership -> Casino -> First ambush)
-  // ==========================================
+  // M2: ФОНАРИ ЧАЙНАТАУНА (Ride cyberbike «Вайпер-900» through Neon Chinatown, fight ambush, deliver encrypted drive)
   private setupMission2(host: MissionHost): void {
-    this.objectiveText = 'Забери спорткар «Аврора GT» у автосалона «Люкс-Моторс»';
-    this.subText = 'Следуй к голубому маяку на Набережной Эдема';
+    this.objectiveText = 'Оседлай кибербайк «Вайпер-900» и забери шифр-диск у Арок Чайнатауна';
+    this.subText = 'Пистолет «Сокол-9» открыт (слот 2) — берегись засады синдиката «Эклипс»!';
+    host.unlockWeapon('pistol', 110);
 
-    this.targetVehicle = host.spawnVehicle(
-      'sports',
-      LANDMARKS.dealershipSpawn.x,
-      LANDMARKS.dealershipSpawn.z,
-      0,
-      'mission_target',
-      0x05d9e8
+    this.targetVehicle = host.spawnVehicle('moto', -46, 92, 0, 'mission_ally', 0xff2a6d);
+    const cx = LANDMARKS.chinatownArch.x;
+    const cz = LANDMARKS.chinatownArch.z;
+    this.missionPickups.push(host.spawnPickup('mission_stash', cx, cz + 6, 400, 'm2_disk'));
+    this.missionActors.push(
+      host.spawnActor('syndicate', cx - 8, cz + 12, 'pistol', 55, 'm2'),
+      host.spawnActor('syndicate', cx + 8, cz + 12, 'pistol', 55, 'm2'),
+      host.spawnActor('syndicate', cx, cz - 10, 'pistol', 60, 'm2')
     );
-
-    host.queueDialogue([
-      {
-        speaker: 'danny',
-        speakerName: 'Дэнни «Кэш» Ковач',
-        role: 'Брокер Сол-Бич',
-        text: 'Голубая «Аврора GT» уже оформлена у «Люкс-Моторс». Подай её ко входу в Казино «Сол-Бич Палас» — и без царапин!',
-        duration: 5.2,
-        isPhone: true,
-      },
-    ]);
-  }
-
-  // ==========================================
-  // M3: ЧЁРНАЯ БУХГАЛТЕРИЯ (Viki's quiet grounded street recon!)
-  // ==========================================
-  private setupMission3(host: MissionHost): void {
-    this.checkpoints = [
-      { x: LANDMARKS.bank.x, z: LANDMARKS.bank.z, label: 'Точка 1: Банк' },
-      { x: LANDMARKS.centralPlaza.x, z: LANDMARKS.centralPlaza.z, label: 'Точка 2: Центральный парк' },
-      { x: LANDMARKS.beachPier.x, z: LANDMARKS.beachPier.z, label: 'Точка 3: Пирс Сол-Бич' },
-    ];
-    this.checkpointIdx = 0;
-    this.holdProgress = 0;
-    this.holdTarget = 5.0;
-
-    this.objectiveText = 'Осмотри точку инкассации у Банка (1 / 3)';
-    this.subText = 'Спокойно подъедь к голубому маяку и задержись на 5 секунд, чтобы записать номера';
-
-    host.spawnVehicle('sedan', 70, -35, -Math.PI / 2, 'mission_ally', 0x6366f1);
-
-    host.queueDialogue([
-      {
-        speaker: 'viki',
-        speakerName: 'Виктория «Вики» Лоренц',
-        role: 'Аналитик',
-        text: 'Без оружия и без спешки — просто проедем мимо трёх точек инкассации. Первая остановка прямо у Федерального Банка.',
-        duration: 5.5,
-      },
-    ]);
-  }
-
-  // ==========================================
-  // M4: ДОЛГ ПЕРЕД КВАРТАЛОМ (Act II opens)
-  // ==========================================
-  private setupMission4(host: MissionHost): void {
-    this.objectiveText = 'Отбей 3 кассы квартала у рэкетиров картеля (0 / 3)';
-    this.subText = 'Пистолет «Сокол-9» готов (слот 2, стрельба ЛКМ). Охрана у лавок вооружена';
-    host.unlockWeapon('pistol', 120);
-
-    const stashes = [
-      { x: -105, z: -35 },
-      { x: 105, z: -105 },
-      { x: 175, z: -105 },
-    ];
-
-    for (const s of stashes) {
-      this.missionPickups.push(host.spawnPickup('mission_stash', s.x, s.z, 550, 'm4'));
-      this.missionActors.push(
-        host.spawnActor('syndicate', s.x - 4.5, s.z + 3, 'pistol', 60, 'm4'),
-        host.spawnActor('syndicate', s.x + 4.5, s.z - 3, 'pistol', 65, 'm4')
-      );
-    }
-
-    host.spawnPickup('health', 35, -70, 50, 'm4');
-    host.spawnPickup('armor', 140, -105, 50, 'm4');
-
-    host.queueDialogue([
-      {
-        speaker: 'danny',
-        speakerName: 'Дэнни «Кэш» Ковач',
-        role: 'Брокер',
-        text: 'Я отметил на карте три точки, где ребята «Красного Прилива» собрали дань с лавок. Спокойно забери сумки и возвращайся домой.',
-        duration: 5.5,
-        isPhone: true,
-      },
-    ]);
-  }
-
-  // ==========================================
-  // M5: НОЧНОЙ ЗАЕЗД НЕОН-ДРАЙВ (6-checkpoint mega-city race!)
-  // ==========================================
-  private setupMission5(host: MissionHost): void {
-    this.checkpoints = [
-      { x: 245, z: -105, label: 'Сол-Бич Север' },
-      { x: 245, z: 105, label: 'Курортная аллея' },
-      { x: 105, z: 245, label: 'Подъезд к Порту' },
-      { x: -105, z: 175, label: 'Морро-Сол' },
-      { x: -175, z: -35, label: 'Брайтон-Крик' },
-      { x: 105, z: -35, label: 'Финиш: Неон-Драйв' },
-    ];
-    this.checkpointIdx = 0;
-    this.timer = 195;
-
-    this.objectiveText = 'Пройди ночной круг по Санта-Вере (0 / 6)';
-    this.subText = 'Комфортный запас времени — Shift для ускорения, Пробел для дрифта';
-
-    host.spawnVehicle('sports', 70, -35, Math.PI / 2, 'mission_ally', 0xff2a6d);
-    this.chaseVehicles.push(
-      host.spawnVehicle('suv', 175, -35, -Math.PI / 2, 'syndicate_chase', 0x0b0b12)
-    );
+    host.spawnPickup('health', cx + 12, cz + 2, 50, 'm2');
 
     host.queueDialogue([
       {
         speaker: 'elena',
         speakerName: 'Елена Вега',
-        role: 'Клуб «Мираж»',
-        text: '«Аврора GT» уже заправлена у входа. Пройди спокойным кругом 6 маяков через набережную и центр — получишь пропуска в порт.',
+        role: 'Связной',
+        text: 'Хакер из Неон-Чайнатауна обещает стереть долг Димы из банковской базы, если ты привезёшь ей чёрный диск с площади у Красных Арок.',
         duration: 5.5,
+        isPhone: true,
+      },
+      {
+        speaker: 'mateo',
+        speakerName: 'Матео «Тигр» Дуарте',
+        role: 'На байке',
+        text: 'Принял. Беру «Вайпер-900» и мчу на северо-запад, в Чайнатаун!',
+        duration: 4.0,
+      },
+    ]);
+  }
+
+  // M3: СЕРВЕР НА ПРИЧАЛЕ (Mateo rescues Viki's black-box server at Port San Lazaro → UNLOCKS ВИКИ!)
+  private setupMission3(host: MissionHost): void {
+    this.objectiveText = 'Прорвись в Порт Сан-Лазаро и отбей серверный кейс Вики!';
+    this.subText = 'Уничтожь охрану «Эклипса» у доков и забери золотой кейс';
+    host.unlockWeapon('pistol', 140);
+    host.grantArmor(60);
+
+    host.spawnVehicle('muscle', LANDMARKS.chinatownArch.x + 14, LANDMARKS.chinatownArch.z + 14, Math.PI, 'mission_ally', 0xf59e0b);
+
+    const sx = 28;
+    const sz = 290;
+    this.missionPickups.push(host.spawnPickup('mission_stash', sx, sz, 900, 'm3_server'));
+    this.missionActors.push(
+      host.spawnActor('syndicate', sx - 9, sz - 6, 'pistol', 60, 'm3'),
+      host.spawnActor('syndicate', sx + 9, sz - 6, 'pistol', 60, 'm3'),
+      host.spawnActor('syndicate', sx - 5, sz + 7, 'smg', 70, 'm3'),
+      host.spawnActor('syndicate', sx + 6, sz + 7, 'pistol', 65, 'm3')
+    );
+    host.spawnPickup('health', sx - 16, sz - 12, 60, 'm3');
+    host.spawnPickup('armor', sx + 16, sz - 12, 60, 'm3');
+
+    host.queueDialogue([
+      {
+        speaker: 'viki',
+        speakerName: 'Виктория «Вики» Лоренц',
+        role: 'Зашифрованная линия',
+        text: 'Матео! Люди «Эклипса» накрыли мой ретранслятор и утащили главный сервер на причал Сан-Лазаро! Отбей его — и я в деле с тобой до конца!',
+        duration: 5.8,
         isPhone: true,
       },
     ]);
   }
 
-  // ==========================================
-  // M6: АРХИВ ШТРАФСТОЯНКИ (Grounded impound heist)
-  // ==========================================
+  // =========================================================
+  // ACT II: МАТЕО + ВИКИ PARALLEL INTERSECTING ARCS (M4–M6 → M6 UNLOCKS ДЭННИ!)
+  // =========================================================
+
+  // M4: ЦИФРОВОЙ СЛЕД «ЭГИДЫ» (Viki's solo debut: quiet hack of 3 city Aegis nodes -> return to Chinatown Hideout)
+  private setupMission4(host: MissionHost): void {
+    this.checkpoints = [
+      { x: LANDMARKS.bank.x, z: LANDMARKS.bank.z, label: 'Узел 1: Федеральный Банк' },
+      { x: LANDMARKS.centralPlaza.x, z: LANDMARKS.centralPlaza.z, label: 'Узел 2: Центральный Парк' },
+      { x: LANDMARKS.beachPier.x, z: LANDMARKS.beachPier.z, label: 'Узел 3: Пирс Сол-Бич' },
+    ];
+    this.checkpointIdx = 0;
+    this.holdProgress = 0;
+    this.holdTarget = 5.0;
+
+    this.objectiveText = 'Взломай 1-й узел слежки «Эгида» у Федерального Банка (1 / 3)';
+    this.subText = 'Тихая операция Вики: подъедь к голубому маяку и удерживай позицию 5 сек';
+
+    host.spawnVehicle('sports', LANDMARKS.vikiHideout.x + 16, LANDMARKS.vikiHideout.z + 10, Math.PI / 2, 'mission_ally', 0x05d9e8);
+
+    host.queueDialogue([
+      {
+        speaker: 'viki',
+        speakerName: 'Виктория «Вики» Лоренц',
+        role: 'Штаб в Чайнатауне',
+        text: 'Пока Матео проверяет слухи в гоночном клубе Виста-Хайтс, я вскрою городскую сеть «Эгида». Три узла — тихо, без шума.',
+        duration: 5.6,
+      },
+    ]);
+  }
+
+  // M5: КОРОЛИ ВИСТА-ХАЙТС (Mateo parallel arc: street race in «Солярис Apex» through Vista Heights & Golden Bridge!)
+  private setupMission5(host: MissionHost): void {
+    this.checkpoints = [
+      { x: 265, z: -345, label: 'Бульвар Виста-Хайтс' },
+      { x: 175, z: -245, label: 'Спуск к Неон-Драйв' },
+      { x: 245, z: -35, label: 'Казино Палас' },
+      { x: 385, z: 35, label: 'Золотой Мост (Восток)' },
+      { x: 525, z: 105, label: 'Остров Пальма-Кис' },
+      { x: 245, z: 185, label: 'Бэйсайд-Марина' },
+      { x: 70, z: -35, label: 'Финиш: Клуб Мираж' },
+    ];
+    this.checkpointIdx = 0;
+    this.timer = 225;
+
+    this.objectiveText = 'Выиграй заезд элиты на гиперкаре «Солярис Apex» (0 / 7)';
+    this.subText = 'Shift — Нитро, Пробел — дрифт. Пройди все 7 маяков по новому городу!';
+
+    host.spawnVehicle('supercar', LANDMARKS.vistaLookout.x, LANDMARKS.vistaLookout.z + 18, Math.PI / 2, 'mission_ally', 0x05d9e8);
+    this.chaseVehicles.push(host.spawnVehicle('sports', 260, -340, Math.PI / 2, 'syndicate_chase', 0xff2a6d));
+
+    host.queueDialogue([
+      {
+        speaker: 'elena',
+        speakerName: 'Елена Вега',
+        role: 'Виста-Хайтс',
+        text: '«Солярис Apex» подан к обзорной площадке! Покажи богачам с холмов и мосту Пальма-Кис, кто король дорог Санта-Веры!',
+        duration: 5.4,
+        isPhone: true,
+      },
+    ]);
+  }
+
+  // M6: АРХИВ СТАЛЬ-СИТИ (Viki rescues framed ex-detective Danny Kovacs in Steel City → UNLOCKS ДЭННИ!)
   private setupMission6(host: MissionHost): void {
-    this.objectiveText = 'Проберись на штрафстоянку и угони фургон «Гром»';
-    this.subText = 'Штрафстоянка в центре — обезвредь 3 охранников и садись в фургон';
+    this.objectiveText = 'Проберись в Сталь-Сити, собери 3 кейса архива и вытащи Дэнни Ковача (0 / 3)';
+    this.subText = 'Вики получила сигнал SOS от бывшего детектива в промзоне на западе';
+    host.unlockWeapon('smg', 180);
+    host.grantArmor(80);
+
+    const files = [
+      { x: -570, z: -20 },
+      { x: -555, z: 65 },
+      { x: -610, z: 25 },
+    ];
+    for (const f of files) {
+      this.missionPickups.push(host.spawnPickup('mission_stash', f.x, f.z, 700, 'm6'));
+      this.missionActors.push(
+        host.spawnActor('syndicate', f.x - 5, f.z + 4, 'pistol', 65, 'm6'),
+        host.spawnActor('syndicate', f.x + 5, f.z - 4, 'smg', 70, 'm6')
+      );
+    }
+    host.spawnPickup('health', -575, 25, 65, 'm6');
+    host.spawnPickup('armor', -540, 20, 65, 'm6');
+
+    host.queueDialogue([
+      {
+        speaker: 'danny',
+        speakerName: 'Дэнни «Кэш» Ковач',
+        role: 'Сигнал SOS • Сталь-Сити',
+        text: 'Если это ты, хакер из Чайнатауна — я зажат в промзоне Сталь-Сити! Наёмники «Эклипса» охотятся за моим архивом Громова. Помоги вырваться!',
+        duration: 5.8,
+        isPhone: true,
+      },
+    ]);
+  }
+
+  // =========================================================
+  // ACT III: ALL 3 PROTAGONISTS — THREE BRAIDED PARALLEL FRONTS (M7–M11)
+  // =========================================================
+
+  // M7: ВОЗВРАЩЕНИЕ КОВАЧА (Danny's debut in Canyon Speedway with 6x6 Monster Truck «Голиаф 6x6»!)
+  private setupMission7(host: MissionHost): void {
+    this.objectiveText = 'Разгроми блокпост Громова в Каньон-Спидвей и забери 3 ящика досье (0 / 3)';
+    this.subText = 'Дебют Дэнни! Монстр-трак «Голиаф 6x6» и автомат «АК-77» готовы к бою!';
+    host.unlockWeapon('rifle', 180);
+    host.grantArmor(100);
+
+    host.spawnVehicle('monster', LANDMARKS.dannyBunker.x + 14, LANDMARKS.dannyBunker.z + 12, -Math.PI / 2, 'mission_ally', 0x14532d);
+
+    const boxes = [
+      { x: LANDMARKS.canyonSpeedway.x - 54, z: LANDMARKS.canyonSpeedway.z + 32 },
+      { x: LANDMARKS.canyonSpeedway.x, z: LANDMARKS.canyonSpeedway.z - 52 },
+      { x: LANDMARKS.canyonSpeedway.x + 48, z: LANDMARKS.canyonSpeedway.z + 12 },
+    ];
+    for (const b of boxes) {
+      this.missionPickups.push(host.spawnPickup('mission_stash', b.x, b.z, 850, 'm7'));
+      this.missionActors.push(
+        host.spawnActor('syndicate', b.x - 6, b.z + 4, 'smg', 75, 'm7'),
+        host.spawnActor('syndicate', b.x + 6, b.z - 4, 'rifle', 80, 'm7')
+      );
+    }
+    host.spawnPickup('health', LANDMARKS.canyonSpeedway.x, LANDMARKS.canyonSpeedway.z, 75, 'm7');
+    host.spawnPickup('armor', LANDMARKS.canyonSpeedway.x + 12, LANDMARKS.canyonSpeedway.z, 75, 'm7');
+
+    host.queueDialogue([
+      {
+        speaker: 'danny',
+        speakerName: 'Дэнни «Кэш» Ковач',
+        role: 'Каньон-Спидвей',
+        text: 'Спасибо за спасение, Вики. Теперь моя очередь свести счёты с Громовым на Складе-13! «Голиаф 6x6» прогрет — едем забирать моё имя обратно!',
+        duration: 5.8,
+      },
+    ]);
+  }
+
+  // M8: ДОЛГ БЭЙСАЙДА (Mateo defends Dima's Garage + intercepts syndicate commander SUV!)
+  private setupMission8(host: MissionHost): void {
+    this.objectiveText = 'Отрази штурм синдиката на Гараж Димы (осталось 4)';
+    this.subText = 'Защити мастерскую в Морро-Сол, затем перехвати их командира';
+    host.grantArmor(100);
+
+    const ambushes = [
+      { x: -38, z: 86, w: 'pistol' as WeaponId },
+      { x: -72, z: 105, w: 'smg' as WeaponId },
+      { x: -42, z: 66, w: 'smg' as WeaponId },
+      { x: -64, z: 105, w: 'rifle' as WeaponId },
+    ];
+    for (const a of ambushes) {
+      this.missionActors.push(host.spawnActor('syndicate', a.x, a.z, a.w, 72, 'm8'));
+    }
+    host.spawnVehicle('muscle', -46, 95, Math.PI / 2, 'mission_ally', 0xdc2626);
+    host.spawnPickup('health', -66, 76, 75, 'm8');
+    host.spawnPickup('armor', -52, 76, 75, 'm8');
+  }
+
+  // M9: ПРИЗРАК В СЕТИ (Viki steals armored van in pouring rain -> Pay'n'Spray -> Garage!)
+  private setupMission9(host: MissionHost): void {
+    host.setWeather('rain');
+    this.objectiveText = 'Под ливнем угони бронефургон инкассации со штрафстоянки Громова';
+    this.subText = 'Мокрые улицы скользкие! Обезвредь охрану и садись в фургон «Гром»';
 
     this.targetVehicle = host.spawnVehicle(
       'van',
@@ -327,112 +440,159 @@ export class MissionManager {
       'mission_target',
       0x1e3a5f
     );
-
     this.missionActors.push(
-      host.spawnActor('police', -82, 16, 'pistol', 60, 'm6'),
-      host.spawnActor('police', -58, 16, 'pistol', 60, 'm6'),
-      host.spawnActor('police', -70, 4, 'pistol', 65, 'm6')
+      host.spawnActor('police', -82, 16, 'pistol', 65, 'm9'),
+      host.spawnActor('police', -58, 16, 'pistol', 65, 'm9'),
+      host.spawnActor('police', -70, 4, 'smg', 75, 'm9')
     );
-
-    host.spawnPickup('armor', -70, 29, 60, 'm6');
-    host.spawnPickup('health', -56, 30, 50, 'm6');
+    host.spawnPickup('armor', -70, 29, 75, 'm9');
+    host.spawnPickup('health', -56, 30, 60, 'm9');
   }
 
-  // ==========================================
-  // M7: СЕЙФ «САНТА-ВЕРА ФЕДЕРАЛ» (Grounded bank job!)
-  // ==========================================
-  private setupMission7(host: MissionHost): void {
-    this.holdProgress = 0;
-    this.holdTarget = 18.0;
-    this.waveSpawned = false;
-
-    this.objectiveText = 'Подойди ко входу в Банк — начнём вскрытие ячейки';
-    this.subText = 'Внедорожник отхода уже припаркован прямо рядом с колоннами';
-
-    host.unlockWeapon('rifle', 120);
+  // M10: КАНЬОН БЕЗ ПРАВИЛ (Danny sabotages 4 Eclipse radar relay stations across Airport SVX & San Valley!)
+  private setupMission10(host: MissionHost): void {
+    this.objectiveText = 'Уничтожь 4 радиолокационных узла «Эклипса» у Аэропорта SVX (0 / 4)';
+    this.subText = 'Стреляй по красным топливным блокам у антенн или тарань их на «Голиафе»!';
+    host.unlockWeapon('rifle', 200);
     host.grantArmor(100);
-    host.spawnVehicle('suv', -54, -105, Math.PI, 'mission_ally', 0x111827);
-    host.spawnPickup('health', -84, -118, 60, 'm7');
-    host.spawnPickup('armor', -56, -118, 75, 'm7');
-  }
 
-  // ==========================================
-  // M8: ЦЕНА ПРЕДАТЕЛЬСТВА (Garage defense + Courier chase)
-  // ==========================================
-  private setupMission8(host: MissionHost): void {
-    this.objectiveText = 'Отрази налёт картеля на Гараж Димы (осталось 4)';
-    this.subText = 'Держи укрытие и защити мастерскую в Морро-Сол';
+    host.spawnVehicle('monster', -340, -24, 0, 'mission_ally', 0x1e293b);
 
-    host.grantArmor(100);
-    const ambushes = [
-      { x: -38, z: 86, w: 'pistol' as WeaponId },
-      { x: -72, z: 105, w: 'smg' as WeaponId },
-      { x: -42, z: 66, w: 'pistol' as WeaponId },
-      { x: -64, z: 105, w: 'smg' as WeaponId },
+    const relays = [
+      { x: -375, z: -85 },
+      { x: -355, z: 75 },
+      { x: -425, z: 12 },
+      { x: -295, z: -155 },
     ];
-    for (const a of ambushes) {
-      this.missionActors.push(host.spawnActor('syndicate', a.x, a.z, a.w, 68, 'm8'));
-    }
-    host.spawnPickup('health', -66, 76, 75, 'm8');
-    host.spawnPickup('armor', -52, 76, 75, 'm8');
-  }
-
-  // ==========================================
-  // M9: СКЛАДЫ ПОРТА САН-ЛАЗАРО (Port Sabotage)
-  // ==========================================
-  private setupMission9(host: MissionHost): void {
-    this.objectiveText = 'Уничтожь 4 склада контрабанды в Порту Сан-Лазаро (0 / 4)';
-    this.subText = 'Стреляй по красным бочкам или бросай гранаты [5]';
-
-    host.unlockWeapon('grenade', 8);
-    host.unlockWeapon('rifle', 150);
-
-    const depots = [
-      { x: -60, z: 290 },
-      { x: -5, z: 286 },
-      { x: 55, z: 298 },
-      { x: 122, z: 292 },
-    ];
-
-    for (const d of depots) {
-      this.missionProps.push(host.spawnExplosive(d.x, d.z, 'cargo_depot', 'm9'));
+    for (const r of relays) {
+      this.missionProps.push(host.spawnExplosive(r.x, r.z, 'cargo_depot', 'm10'));
       this.missionActors.push(
-        host.spawnActor('syndicate', d.x - 6, d.z - 5, 'pistol', 65, 'm9'),
-        host.spawnActor('syndicate', d.x + 6, d.z + 4, 'smg', 70, 'm9')
+        host.spawnActor('syndicate', r.x - 6, r.z + 5, 'smg', 70, 'm10'),
+        host.spawnActor('syndicate', r.x + 6, r.z - 5, 'rifle', 75, 'm10')
       );
     }
-
-    host.spawnPickup('health', -25, 270, 75, 'm9');
-    host.spawnPickup('armor', 35, 270, 75, 'm9');
-    host.spawnPickup('ammo', 88, 270, 1, 'm9');
+    host.spawnPickup('health', -350, -10, 75, 'm10');
+    host.spawnPickup('armor', -360, 20, 75, 'm10');
   }
 
-  // ==========================================
-  // M10 (FINALE): УРАГАН «КАССАНДРА»: РАССВЕТ
-  // ==========================================
-  private setupMission10(host: MissionHost): void {
-    host.setWeather('storm');
-    this.objectiveText = 'Посреди урагана перехвати броневик Виктора Красса «Цербер V12»!';
-    this.subText = 'Он мчится через город к вертолёту в Порту Сан-Лазаро — останови его!';
-
-    host.spawnVehicle('sports', -54, 72, 0, 'mission_ally', 0xfbbf24);
+  // M11: ОСОБНЯК НА ВИСТА-ХАЙТС (Viki + Mateo crossover: assault financier villa -> steal biometric master-key!)
+  private setupMission11(host: MissionHost): void {
+    this.objectiveText = 'Штурмуй виллу финансиста на Виста-Хайтс и забери биометрический ключ!';
+    this.subText = 'Матео прикрывает отход — ликвидируй охрану у бассейна и забери ключ';
     host.grantArmor(100);
+
+    const vx = LANDMARKS.vistaVilla.x;
+    const vz = LANDMARKS.vistaVilla.z;
+    host.spawnVehicle('supercar', LANDMARKS.vistaLookout.x + 14, LANDMARKS.vistaLookout.z + 10, 0, 'mission_ally', 0xa855f7);
+
+    this.missionPickups.push(host.spawnPickup('mission_stash', vx, vz + 16, 1500, 'm11_key'));
+    this.missionActors.push(
+      host.spawnActor('syndicate', vx - 10, vz + 14, 'smg', 75, 'm11'),
+      host.spawnActor('syndicate', vx + 10, vz + 14, 'rifle', 80, 'm11'),
+      host.spawnActor('syndicate', vx - 4, vz + 24, 'smg', 75, 'm11'),
+      host.spawnActor('syndicate', vx + 5, vz + 24, 'rifle', 85, 'm11')
+    );
+    host.spawnPickup('health', vx - 18, vz + 20, 75, 'm11');
+    host.spawnPickup('armor', vx + 18, vz + 20, 75, 'm11');
+  }
+
+  // =========================================================
+  // ACT IV: ОПЕРАЦИЯ «ЭКЛИПС» — CONVERGENCE & FINALE (M12–M15)
+  // =========================================================
+
+  // M12: ТЯЖЁЛЫЙ АРСЕНАЛ ФОРТ-ВЕРЫ (Danny raids Fort Vera Harbor, destroys 4 depots & unlocks grenades!)
+  private setupMission12(host: MissionHost): void {
+    this.objectiveText = 'Уничтожь 4 склада боеприпасов в Гавани Форт-Вера (0 / 4)';
+    this.subText = 'Открыты гранаты «РГД-7» [слот 5]! Отрежь снабжение синдиката на южном острове';
+    host.unlockWeapon('grenade', 10);
+    host.unlockWeapon('rifle', 220);
+    host.grantArmor(100);
+
+    const depots = [
+      { x: -65, z: 438 },
+      { x: 18, z: 452 },
+      { x: 96, z: 444 },
+      { x: -125, z: 462 },
+    ];
+    for (const d of depots) {
+      this.missionProps.push(host.spawnExplosive(d.x, d.z, 'cargo_depot', 'm12'));
+      this.missionActors.push(
+        host.spawnActor('syndicate', d.x - 6, d.z - 5, 'smg', 75, 'm12'),
+        host.spawnActor('syndicate', d.x + 6, d.z + 5, 'rifle', 80, 'm12')
+      );
+    }
+    host.spawnPickup('health', -15, 425, 80, 'm12');
+    host.spawnPickup('armor', 35, 425, 80, 'm12');
+    host.spawnPickup('ammo', 0, 432, 1, 'm12');
+  }
+
+  // M13: БЛЭКАУТ САНТА-ВЕРЫ (Viki's timed storm blackout of 3 Aegis power nodes!)
+  private setupMission13(host: MissionHost): void {
+    host.setWeather('storm');
+    this.checkpoints = [
+      { x: 0, z: -70, label: 'Энергоузел 1: Торре-Веритас' },
+      { x: 105, z: -35, label: 'Энергоузел 2: Неон-Драйв' },
+      { x: -70, z: -120, label: 'Энергоузел 3: Щит Банка' },
+    ];
+    this.checkpointIdx = 0;
+    this.holdProgress = 0;
+    this.holdTarget = 5.0;
+    this.timer = 190;
+
+    this.objectiveText = 'Под грозой перегрузи энергоузел у Торре-Веритас (1 / 3)';
+    this.subText = 'Успей обрушить защиту «Эгиды» до таймера — берегись патрулей!';
+    host.spawnVehicle('moto', 70, -35, -Math.PI / 2, 'mission_ally', 0x05d9e8);
+    host.grantArmor(100);
+  }
+
+  // M14: ОГРАБЛЕНИЕ «САНТА-ВЕРА ФЕДЕРАЛ» (All 3 heroes converge! Defend Bank 20s -> grab Vault #01 -> escape to Danny's Bunker!)
+  private setupMission14(host: MissionHost): void {
+    this.holdProgress = 0;
+    this.holdTarget = 20.0;
+    this.waveSpawned = false;
+
+    this.objectiveText = 'Все трое на позиции! Подойди ко входу в Главный Банк';
+    this.subText = 'Матео держит периметр, Вики взламывает сейф, Дэнни на бронетраке отхода!';
+
+    host.unlockWeapon('rifle', 220);
+    host.unlockWeapon('grenade', 8);
+    host.grantArmor(100);
+    host.spawnVehicle('monster', -54, -105, Math.PI, 'mission_ally', 0x111827);
+    host.spawnPickup('health', -84, -118, 75, 'm14');
+    host.spawnPickup('armor', -56, -118, 100, 'm14');
+  }
+
+  // M15 (GRAND FINALE): РАССВЕТ НАД САНТА-ВЕРОЙ (Hurricane showdown vs Victor Krass!)
+  private setupMission15(host: MissionHost): void {
+    host.setWeather('storm');
+    this.objectiveText = 'ФИНАЛ: В ураган перехвати броневик Виктора Красса «Цербер V12»!';
+    this.subText = 'Красс бежит от Торре-Веритас к вертолёту в Порту — остановите его втроём!';
+
+    host.spawnVehicle('supercar', 12, -52, 0, 'mission_ally', 0xfacc15);
+    host.grantArmor(100);
+    host.unlockWeapon('rifle', 250);
+    host.unlockWeapon('grenade', 10);
 
     this.targetVehicle = host.spawnVehicle('boss', 35, -35, 0, 'boss', 0x0b0b12);
     this.targetVehicle.locked = true;
+    this.targetVehicle.hp = 520;
+    this.targetVehicle.maxHp = 520;
     this.targetVehicle.waypoints = [
       { x: 35, z: 35 },
       { x: 105, z: 35 },
       { x: 175, z: 35 },
-      { x: 175, z: 175 },
-      { x: 105, z: 175 },
+      { x: 245, z: 175 },
+      { x: 175, z: 245 },
       { x: 105, z: 245 },
       { x: 95, z: 282 },
     ];
 
-    this.chaseVehicles.push(host.spawnVehicle('suv', 35, -48, 0, 'syndicate_chase', 0x18181b));
-    host.spawnPickup('health', 72, 280, 75, 'm10');
-    host.spawnPickup('armor', 118, 280, 75, 'm10');
+    this.chaseVehicles.push(
+      host.spawnVehicle('suv', 35, -48, 0, 'syndicate_chase', 0x18181b),
+      host.spawnVehicle('muscle', 48, -35, 0, 'syndicate_chase', 0x7f1d1d)
+    );
+    host.spawnPickup('health', 72, 280, 100, 'm15');
+    host.spawnPickup('armor', 118, 280, 100, 'm15');
   }
 
   /** Co-Op aware distance check: returns distance from the CLOSEST player (Host or any online teammate!) */
@@ -473,10 +633,10 @@ export class MissionManager {
         this.updateMission2(host);
         break;
       case 3:
-        this.updateMission3(dt, host);
+        this.updateMission3(host);
         break;
       case 4:
-        this.updateMission4(host);
+        this.updateMission4(dt, host);
         break;
       case 5:
         this.updateMission5(host);
@@ -485,7 +645,7 @@ export class MissionManager {
         this.updateMission6(host);
         break;
       case 7:
-        this.updateMission7(dt, host);
+        this.updateMission7(host);
         break;
       case 8:
         this.updateMission8(host);
@@ -496,199 +656,122 @@ export class MissionManager {
       case 10:
         this.updateMission10(host);
         break;
+      case 11:
+        this.updateMission11(host);
+        break;
+      case 12:
+        this.updateMission12(host);
+        break;
+      case 13:
+        this.updateMission13(dt, host);
+        break;
+      case 14:
+        this.updateMission14(dt, host);
+        break;
+      case 15:
+        this.updateMission15(host);
+        break;
     }
   }
 
+  // --- M1 UPDATE ---
   private updateMission1(host: MissionHost): void {
-    if (this.stage === 0) {
-      this.markers = [{ x: LANDMARKS.beachCafe.x, z: LANDMARKS.beachCafe.z, radius: 4.8, color: 0xfacc15, type: 'goto', label: 'Кафе Тропикана' }];
-      if (this.distToAnyPlayer(host, LANDMARKS.beachCafe.x, LANDMARKS.beachCafe.z) < 9.0) {
-        this.stage = 1;
-        host.playCheckpointSound();
-        this.objectiveText = 'Загляни в супермаркет «Вера-Март 24/7» за провизией';
-        this.subText = 'Посылка в багажнике! Следуй к зелёному маяку по пути в гараж';
-        host.queueDialogue([
-          {
-            speaker: 'mateo',
-            speakerName: 'Матео «Тигр» Дуарте',
-            role: 'Пляж Сол-Бич',
-            text: 'Запчасти забрал. Видел на набережной патрули «Центуриона» — теперь здесь сканируют даже номера у пляжа.',
-            duration: 4.8,
-          },
-          {
-            speaker: 'dima',
-            speakerName: 'Дима «Гаечный»',
-            role: 'Гараж Морро-Сол',
-            text: 'А я тебе говорил! Заскочи по пути в «Вера-Март» за кофе и батареями — и возвращайся в гараж.',
-            duration: 4.6,
-            isPhone: true,
-          },
-        ]);
-      }
-    } else if (this.stage === 1) {
-      this.markers = [{ x: LANDMARKS.supermarketEast.x, z: LANDMARKS.supermarketEast.z, radius: 4.8, color: 0x22c55e, type: 'goto', label: 'Вера-Март' }];
-      if (this.distToAnyPlayer(host, LANDMARKS.supermarketEast.x, LANDMARKS.supermarketEast.z) < 9.0) {
-        this.stage = 2;
-        host.playCheckpointSound();
-        this.objectiveText = 'Возвращайся с посылкой в Гараж Димы';
-        this.subText = 'Жёлтый маяк в районе Склонов Морро-Сол';
-        host.queueDialogue([
-          {
-            speaker: 'mateo',
-            speakerName: 'Матео «Тигр» Дуарте',
-            role: 'Восточный Центр',
-            text: 'Всё купил. Еду домой в Морро-Сол — кстати, можно в любой момент заходить в магазины и в свою квартиру на [E].',
-            duration: 4.8,
-          },
-        ]);
-      }
-    } else {
-      this.markers = [{ x: LANDMARKS.garageSpawn.x, z: LANDMARKS.garageSpawn.z, radius: 5.5, color: 0xfacc15, type: 'goto', label: 'Гараж Димы' }];
-      if (this.distToAnyPlayer(host, LANDMARKS.garageSpawn.x, LANDMARKS.garageSpawn.z) < 8.5) {
-        this.completeActiveMission(host);
-      }
-    }
-  }
-
-  private updateMission2(host: MissionHost): void {
     const car = this.targetVehicle;
-    if (!car || car.destroyed) {
-      this.abortMission(host);
-      host.onMissionFailed('Заказной спорткар «Аврора GT» был уничтожен!');
-      return;
-    }
-
     if (this.stage === 0) {
-      this.markers = [{ x: car.x, z: car.z, radius: 3.5, color: 0x05d9e8, type: 'vehicle', label: 'Аврора GT' }];
-      if (host.playerVehicle === car) {
-        this.stage = 1;
-        this.objectiveText = 'Доставь «Аврору GT» ко входу в Казино «Сол-Бич Палас»';
-        this.subText = 'Аккуратно доедь по Курортной аллее к золотому маяку у пляжа';
-        host.playCheckpointSound();
-      }
-    } else if (this.stage === 1) {
-      if (host.playerVehicle !== car) {
-        this.objectiveText = 'Вернись за руль «Авроры GT»!';
-        this.markers = [{ x: car.x, z: car.z, radius: 3.5, color: 0x05d9e8, type: 'vehicle' }];
+      if (car && !car.destroyed && host.playerVehicle !== car) {
+        this.markers = [{ x: car.x, z: car.z, radius: 3.5, color: 0xfacc15, type: 'vehicle', label: 'Валькирия V8' }];
         return;
       }
-      this.markers = [{ x: LANDMARKS.casinoPalace.x, z: LANDMARKS.casinoPalace.z, radius: 5.5, color: 0xfbbf24, type: 'goto', label: 'Казино Палас' }];
-      if (Math.hypot(car.x - LANDMARKS.casinoPalace.x, car.z - LANDMARKS.casinoPalace.z) < 9.5) {
-        this.stage = 2;
+      this.markers = [{ x: LANDMARKS.baysideMarina.x, z: LANDMARKS.baysideMarina.z, radius: 6.0, color: 0x06b6d4, type: 'goto', label: 'Бэйсайд-Марина' }];
+      if (this.distToAnyPlayer(host, LANDMARKS.baysideMarina.x, LANDMARKS.baysideMarina.z) < 12.0) {
+        this.stage = 1;
         host.playCheckpointSound();
-        host.unlockWeapon('pistol', 90);
-        // Ambush! Two cartel collectors + pursuit SUV!
-        this.missionActors.push(
-          host.spawnActor('syndicate', 202, 24, 'pistol', 55, 'm2'),
-          host.spawnActor('syndicate', 218, 24, 'pistol', 55, 'm2')
-        );
-        this.chaseVehicles.push(host.spawnVehicle('suv', 245, 35, -Math.PI / 2, 'syndicate_chase', 0x18181b));
-        this.objectiveText = 'Засада картеля! Уходи на «Авроре GT» обратно в Гараж Димы!';
-        this.subText = 'Жми Shift для Нитро — не дай коллекторам разбить машину!';
+        this.objectiveText = 'Забери конверт с оплатой у пляжного кафе «Тропикана»';
+        this.subText = 'Машина доставлена! Следуй на север вдоль пляжа Сол-Бич';
         host.queueDialogue([
           {
-            speaker: 'danny',
-            speakerName: 'Дэнни «Кэш» Ковач',
-            role: 'Срочный звонок',
-            text: 'Чёрт, Матео, клиент не заплатил картелю — это коллекторы «Красного Прилива»! Срывайся с места и гони тачку в Гараж Димы!',
-            duration: 5.4,
+            speaker: 'mateo',
+            speakerName: 'Матео «Тигр» Дуарте',
+            role: 'Бэйсайд-Марина',
+            text: 'Яхты, неон, дорогие виллы... а в гараже Димы уже ходят коллекторы «Эклипса». Заберу оплату на Сол-Бич.',
+            duration: 4.8,
+          },
+        ]);
+      }
+    } else if (this.stage === 1) {
+      this.markers = [{ x: LANDMARKS.beachCafe.x, z: LANDMARKS.beachCafe.z, radius: 5.0, color: 0xfacc15, type: 'goto', label: 'Кафе Тропикана' }];
+      if (this.distToAnyPlayer(host, LANDMARKS.beachCafe.x, LANDMARKS.beachCafe.z) < 9.5) {
+        this.stage = 2;
+        host.playCheckpointSound();
+        this.objectiveText = 'Отвези оплату обратно в Гараж Димы в Морро-Сол';
+        this.subText = 'Жёлтый маяк на юго-западе центра';
+      }
+    } else {
+      this.markers = [{ x: LANDMARKS.garageSpawn.x, z: LANDMARKS.garageSpawn.z, radius: 5.5, color: 0x4ade80, type: 'goto', label: 'Гараж Димы' }];
+      if (this.distToAnyPlayer(host, LANDMARKS.garageSpawn.x, LANDMARKS.garageSpawn.z) < 9.5) {
+        this.completeActiveMission(host);
+      }
+    }
+  }
+
+  // --- M2 UPDATE ---
+  private updateMission2(host: MissionHost): void {
+    const disk = this.missionPickups[0];
+    if (this.stage === 0) {
+      if (disk && !disk.collected) {
+        this.markers = [{ x: disk.x, z: disk.z, radius: 2.8, color: 0xf43f5e, type: 'pickup', label: 'Шифр-диск' }];
+      } else {
+        this.stage = 1;
+        host.setWantedLevel(1);
+        host.playCheckpointSound();
+        this.objectiveText = 'Доставь шифр-диск в штаб хакера в Неон-Чайнатауне!';
+        this.subText = 'Прорвись к голубому маяку на северо-западе квартала';
+        host.queueDialogue([
+          {
+            speaker: 'viki',
+            speakerName: 'Неизвестный голос (Вики)',
+            role: 'Шифрованный канал',
+            text: 'Отлично, парень! Диск у тебя — тащи его к моей вышке на углу Чайнатауна, пока люди «Эклипса» не накрыли частоту!',
+            duration: 5.0,
             isPhone: true,
           },
         ]);
       }
-    } else if (this.stage === 2) {
-      if (host.playerVehicle !== car) {
-        this.objectiveText = 'Вернись за руль «Авроры GT»!';
-        this.markers = [{ x: car.x, z: car.z, radius: 3.5, color: 0x05d9e8, type: 'vehicle' }];
-        return;
-      }
-      this.markers = [{ x: LANDMARKS.garageSpawn.x, z: LANDMARKS.garageSpawn.z, radius: 5.5, color: 0xfacc15, type: 'goto', label: 'Гараж Димы' }];
-      if (Math.hypot(car.x - LANDMARKS.garageSpawn.x, car.z - LANDMARKS.garageSpawn.z) < 9.0) {
-        this.completeActiveMission(host);
-      }
-    }
-  }
-
-  private updateMission3(dt: number, host: MissionHost): void {
-    if (this.stage === 0) {
-      const cp = this.checkpoints[this.checkpointIdx];
-      this.markers = [{ x: cp.x, z: cp.z, radius: 5.2, color: 0x05d9e8, type: 'checkpoint', label: cp.label }];
-      const d = this.distToAnyPlayer(host, cp.x, cp.z);
-
-      if (d < 10.5) {
-        this.holdProgress += dt;
-        const pct = Math.min(100, Math.round((this.holdProgress / this.holdTarget) * 100));
-        this.objectiveText = `Осмотр точки (${cp.label}): ${pct}%`;
-        this.subText = 'Спокойно постой рядом с маяком, пока Вики сверяет номера...';
-
-        if (this.holdProgress >= this.holdTarget) {
-          this.holdProgress = 0;
-          this.checkpointIdx++;
-          host.playCheckpointSound();
-          if (this.checkpointIdx >= this.checkpoints.length) {
-            this.stage = 1;
-            this.objectiveText = 'Все 3 точки осмотрены! Вернись в Клуб «Мираж»';
-            this.subText = 'Следуй к розовому маяку на Неон-Драйв';
-            host.queueDialogue([
-              {
-                speaker: 'viki',
-                speakerName: 'Виктория «Вики» Лоренц',
-                role: 'Аналитик',
-                text: 'Все номера и графики записаны! Вижу прямую связку между кассами в центре и людьми Красса... Возвращаюсь в «Мираж».',
-                duration: 5.2,
-              },
-            ]);
-          } else {
-            const next = this.checkpoints[this.checkpointIdx];
-            this.objectiveText = `Осмотри точку (${next.label}) (${this.checkpointIdx + 1} / 3)`;
-            this.subText = 'Спокойно подъедь к следующему голубому маяку и задержись на 5 секунд';
-          }
-        }
-      } else {
-        this.holdProgress = Math.max(0, this.holdProgress - dt * 0.5);
-        this.objectiveText = `Осмотри точку (${cp.label}) (${this.checkpointIdx + 1} / 3)`;
-        this.subText = 'Подъедь к голубому маяку и задержись на 5 секунд для тихой разведки';
-      }
     } else {
-      this.markers = [{ x: LANDMARKS.clubMirage.x, z: LANDMARKS.clubMirage.z, radius: 5.2, color: 0xf43f8e, type: 'goto', label: 'Клуб Мираж' }];
-      if (this.distToAnyPlayer(host, LANDMARKS.clubMirage.x, LANDMARKS.clubMirage.z) < 8.5) {
+      this.markers = [{ x: LANDMARKS.vikiHideout.x, z: LANDMARKS.vikiHideout.z, radius: 5.5, color: 0x05d9e8, type: 'goto', label: 'Штаб Вики' }];
+      if (this.distToAnyPlayer(host, LANDMARKS.vikiHideout.x, LANDMARKS.vikiHideout.z) < 9.5) {
+        host.setWantedLevel(0);
         this.completeActiveMission(host);
       }
     }
   }
 
-  private updateMission4(host: MissionHost): void {
-    const remaining = this.missionPickups.filter((p) => !p.collected);
+  // --- M3 UPDATE (UNLOCKS ВИКИ!) ---
+  private updateMission3(host: MissionHost): void {
+    const srv = this.missionPickups[0];
     if (this.stage === 0) {
-      const got = 3 - remaining.length;
-      this.objectiveText = `Отбей кассы квартала у рэкетиров (${got} / 3)`;
-      this.markers = remaining.map((p) => ({
-        x: p.x,
-        z: p.z,
-        radius: 2.4,
-        color: 0xfacc15,
-        type: 'pickup',
-      }));
-      if (remaining.length === 0) {
+      if (srv && !srv.collected) {
+        this.markers = [{ x: srv.x, z: srv.z, radius: 3.0, color: 0xfacc15, type: 'pickup', label: 'Сервер Вики' }];
+      } else {
         this.stage = 1;
         host.setWantedLevel(2);
-        this.objectiveText = 'Верни деньги в Квартиру-Убежище в Морро-Сол!';
-        this.subText = 'Копы уже едут — уходи к зелёному маяку твоего дома';
         host.playCheckpointSound();
+        this.chaseVehicles.push(host.spawnVehicle('suv', 42, 245, -Math.PI / 2, 'syndicate_chase', 0x18181b));
+        this.objectiveText = 'Сервер отбит! Прорвись с Вики в её штаб в Неон-Чайнатауне!';
+        this.subText = 'Уходи от погони к голубому маяку Чайнатауна';
         host.queueDialogue([
           {
-            speaker: 'danny',
-            speakerName: 'Дэнни «Кэш» Ковач',
-            role: 'Решала',
-            text: 'Красиво сработано, Матео! Все три сумки у тебя — вези их в своё убежище в Морро-Сол, там раздадим людям.',
-            duration: 4.8,
-            isPhone: true,
+            speaker: 'viki',
+            speakerName: 'Виктория «Вики» Лоренц',
+            role: 'В машине с Матео',
+            text: 'Ты реально вытащил мой сервер из-под носа «Эклипса»! Гони в Чайнатаун — теперь мы работаем в паре!',
+            duration: 5.2,
           },
         ]);
       }
     } else {
-      this.markers = [{ x: LANDMARKS.safehouse.x, z: LANDMARKS.safehouse.z, radius: 5.2, color: 0x4ade80, type: 'goto', label: 'Убежище' }];
-      if (this.distToAnyPlayer(host, LANDMARKS.safehouse.x, LANDMARKS.safehouse.z) < 8.5) {
+      this.markers = [{ x: LANDMARKS.vikiHideout.x, z: LANDMARKS.vikiHideout.z, radius: 6.0, color: 0x05d9e8, type: 'goto', label: 'Штаб Вики' }];
+      if (this.distToAnyPlayer(host, LANDMARKS.vikiHideout.x, LANDMARKS.vikiHideout.z) < 10.5) {
         host.setWantedLevel(0);
         host.unlockWeapon('smg', 160);
         this.completeActiveMission(host);
@@ -696,26 +779,159 @@ export class MissionManager {
     }
   }
 
+  // --- M4 UPDATE (VIKI DEBUT: 3 AEGIS NODES) ---
+  private updateMission4(dt: number, host: MissionHost): void {
+    if (this.stage === 0) {
+      const cp = this.checkpoints[this.checkpointIdx];
+      this.markers = [{ x: cp.x, z: cp.z, radius: 5.5, color: 0x05d9e8, type: 'checkpoint', label: cp.label }];
+      if (this.distToAnyPlayer(host, cp.x, cp.z) < 11.0) {
+        this.holdProgress += dt;
+        const pct = Math.min(100, Math.round((this.holdProgress / this.holdTarget) * 100));
+        this.objectiveText = `Взлом сети «Эгида» (${cp.label}): ${pct}%`;
+        this.subText = 'Вики скачивает зашифрованные маршруты — удерживай позицию...';
+        if (this.holdProgress >= this.holdTarget) {
+          this.holdProgress = 0;
+          this.checkpointIdx++;
+          host.playCheckpointSound();
+          if (this.checkpointIdx >= this.checkpoints.length) {
+            this.stage = 1;
+            this.objectiveText = 'Все 3 узла взломаны! Вернись в штаб Чайнатауна';
+            this.subText = 'Найдено секретное досье на пропавшего экс-агента Дэнни Ковача!';
+            host.queueDialogue([
+              {
+                speaker: 'viki',
+                speakerName: 'Виктория «Вики» Лоренц',
+                role: 'Сеть «Эгида»',
+                text: 'Есть! Красс и инспектор Громов подставили бывшего детектива Дэнни Ковача — он прячется где-то в Сталь-Сити. Еду в штаб!',
+                duration: 5.5,
+              },
+            ]);
+          } else {
+            const next = this.checkpoints[this.checkpointIdx];
+            this.objectiveText = `Взломай узел (${next.label}) (${this.checkpointIdx + 1} / 3)`;
+          }
+        }
+      } else {
+        this.holdProgress = Math.max(0, this.holdProgress - dt * 0.4);
+      }
+    } else {
+      this.markers = [{ x: LANDMARKS.vikiHideout.x, z: LANDMARKS.vikiHideout.z, radius: 5.5, color: 0x05d9e8, type: 'goto', label: 'Штаб Вики' }];
+      if (this.distToAnyPlayer(host, LANDMARKS.vikiHideout.x, LANDMARKS.vikiHideout.z) < 9.5) {
+        this.completeActiveMission(host);
+      }
+    }
+  }
+
+  // --- M5 UPDATE (MATEO PARALLEL ARC: VISTA HEIGHTS & GOLDEN BRIDGE RACE) ---
   private updateMission5(host: MissionHost): void {
     const cp = this.checkpoints[this.checkpointIdx];
-    this.objectiveText = `Ночной заезд по Санта-Вере (${this.checkpointIdx} / ${this.checkpoints.length}) — ${cp.label ?? ''}`;
-    this.markers = [{ x: cp.x, z: cp.z, radius: 6.5, color: 0xfacc15, type: 'checkpoint', label: cp.label }];
+    this.objectiveText = `Заезд Виста-Хайтс (${this.checkpointIdx} / ${this.checkpoints.length}) — ${cp.label ?? ''}`;
+    this.markers = [{ x: cp.x, z: cp.z, radius: 7.0, color: 0xfacc15, type: 'checkpoint', label: cp.label }];
 
-    if (this.distToAnyPlayer(host, cp.x, cp.z) < 11.0) {
+    if (this.distToAnyPlayer(host, cp.x, cp.z) < 13.0) {
       host.playCheckpointSound();
       this.checkpointIdx++;
-      if (this.timer !== null) this.timer += 12;
+      if (this.timer !== null) this.timer += 14;
       if (this.checkpointIdx >= this.checkpoints.length) {
         this.completeActiveMission(host);
       }
     }
   }
 
+  // --- M6 UPDATE (VIKI RESCUES DANNY → UNLOCKS ДЭННИ!) ---
   private updateMission6(host: MissionHost): void {
+    const remaining = this.missionPickups.filter((p) => !p.collected);
+    if (this.stage === 0) {
+      const got = 3 - remaining.length;
+      this.objectiveText = `Забери архив Дэнни в промзоне Сталь-Сити (${got} / 3)`;
+      this.markers = remaining.map((p) => ({ x: p.x, z: p.z, radius: 2.8, color: 0xfacc15, type: 'pickup', label: 'Архив' }));
+      if (remaining.length === 0) {
+        this.stage = 1;
+        host.setWantedLevel(2);
+        host.playCheckpointSound();
+        this.objectiveText = 'Вывези Дэнни Ковача на север — в его Бункер в Каньон-Спидвей!';
+        this.subText = 'Езжай по северной трассе к жёлтому маяку Склада-13';
+        host.queueDialogue([
+          {
+            speaker: 'danny',
+            speakerName: 'Дэнни «Кэш» Ковач',
+            role: 'Спасён Вики',
+            text: 'Я твой должник, Вики! Гони на север в Каньон-Спидвей, у меня там бункер и старые стволы — пора объединиться с твоим гонщиком!',
+            duration: 5.5,
+          },
+        ]);
+      }
+    } else {
+      this.markers = [{ x: LANDMARKS.dannyBunker.x, z: LANDMARKS.dannyBunker.z, radius: 6.5, color: 0xfacc15, type: 'goto', label: 'Бункер Дэнни' }];
+      if (this.distToAnyPlayer(host, LANDMARKS.dannyBunker.x, LANDMARKS.dannyBunker.z) < 11.5) {
+        host.setWantedLevel(0);
+        host.unlockWeapon('rifle', 160);
+        this.completeActiveMission(host);
+      }
+    }
+  }
+
+  // --- M7 UPDATE (DANNY DEBUT IN CANYON SPEEDWAY!) ---
+  private updateMission7(host: MissionHost): void {
+    const remaining = this.missionPickups.filter((p) => !p.collected);
+    if (this.stage === 0) {
+      const got = 3 - remaining.length;
+      this.objectiveText = `Забери 3 ящика досье на Складе-13 в Каньон-Спидвей (${got} / 3)`;
+      this.markers = remaining.map((p) => ({ x: p.x, z: p.z, radius: 3.0, color: 0xfacc15, type: 'pickup', label: 'Досье' }));
+      if (remaining.length === 0) {
+        this.stage = 1;
+        host.setWantedLevel(2);
+        host.playCheckpointSound();
+        this.objectiveText = 'Доставь улики обратно в Бункер Дэнни!';
+        this.subText = 'Отрывайся от патрулей на бронетраке «Голиаф 6x6»';
+      }
+    } else {
+      this.markers = [{ x: LANDMARKS.dannyBunker.x, z: LANDMARKS.dannyBunker.z, radius: 6.0, color: 0x4ade80, type: 'goto', label: 'Бункер Дэнни' }];
+      if (this.distToAnyPlayer(host, LANDMARKS.dannyBunker.x, LANDMARKS.dannyBunker.z) < 11.0) {
+        host.setWantedLevel(0);
+        this.completeActiveMission(host);
+      }
+    }
+  }
+
+  // --- M8 UPDATE (MATEO GARAGE DEFENSE + COMMANDER CHASE) ---
+  private updateMission8(host: MissionHost): void {
+    if (this.stage === 0) {
+      const alive = this.missionActors.filter((a) => a.alive);
+      this.objectiveText = `Отрази штурм на Гараж Димы (осталось ${alive.length})`;
+      this.markers = alive.map((a) => ({ x: a.x, z: a.z, radius: 2.2, color: 0xef4444, type: 'target' }));
+      if (alive.length === 0) {
+        this.stage = 1;
+        host.playCheckpointSound();
+        this.targetVehicle = host.spawnVehicle('suv', 35, 105, Math.PI / 2, 'boss', 0x18181b);
+        this.targetVehicle.locked = true;
+        this.targetVehicle.hp = 270;
+        this.targetVehicle.maxHp = 270;
+        this.targetVehicle.waypoints = [
+          { x: 175, z: 105 },
+          { x: 245, z: 175 },
+          { x: 175, z: 245 },
+          { x: 35, z: 175 },
+        ];
+        this.objectiveText = 'Перехвати и уничтожь джип главаря у Бэйсайд-Марины!';
+        this.subText = 'Тарань или расстреляй его, чтобы забрать план конвоев Красса!';
+      }
+    } else {
+      const suv = this.targetVehicle;
+      if (!suv) return;
+      this.markers = [{ x: suv.x, z: suv.z, radius: 4.2, color: 0xef4444, type: 'target', label: 'Командир Эклипса' }];
+      if (suv.destroyed) {
+        this.completeActiveMission(host);
+      }
+    }
+  }
+
+  // --- M9 UPDATE (VIKI NIGHT RAIN VAN HEIST) ---
+  private updateMission9(host: MissionHost): void {
     const van = this.targetVehicle;
     if (!van || van.destroyed) {
       this.abortMission(host);
-      host.onMissionFailed('Бронефургон «Гром» с архивом был уничтожен!');
+      host.onMissionFailed('Бронефургон инкассации был уничтожен!');
       return;
     }
 
@@ -729,213 +945,192 @@ export class MissionManager {
           {
             speaker: 'gromov',
             speakerName: 'Инспектор Громов',
-            role: 'Депо Валлор-Айленд',
-            text: 'Внимание патрулям! Кто-то угнал архивный фургон со штрафстоянки — перекройте ближайший квартал!',
+            role: 'Экстренный перехват',
+            text: 'Тревога! Из-под дождя угнали инкассаторский броневик! Блокировать все мосты!',
             duration: 4.8,
-            isPhone: true,
-          },
-          {
-            speaker: 'dima',
-            speakerName: 'Дима «Гаечный»',
-            role: 'Гараж Морро-Сол',
-            text: 'Спокойно езжай в мою «Перекраску» рядом с гаражом — перебьём номера и погоня ★★ сразу стихнет!',
-            duration: 5.0,
             isPhone: true,
           },
         ]);
       }
-    } else if (this.stage === 1) {
+    } else {
       if (host.playerVehicle !== van) {
-        this.objectiveText = 'Вернись в фургон «Гром»!';
+        this.objectiveText = 'Вернись за руль бронефургона!';
         this.markers = [{ x: van.x, z: van.z, radius: 4.0, color: 0x38bdf8, type: 'vehicle' }];
         return;
       }
       if (host.wantedLevel > 0) {
         this.objectiveText = 'Сбрось погоню ★★ в «Перекраске» у Гаража Димы!';
-        this.subText = 'Заедь под голубой навес «Перекраска» или в «Турбо-Бич»';
+        this.subText = 'Заедь под голубой навес «Перекраска» в Морро-Сол';
         this.markers = [{ x: LANDMARKS.payNSpray.x, z: LANDMARKS.payNSpray.z, radius: 4.8, color: 0x22d3ee, type: 'goto', label: 'Перекраска' }];
       } else {
-        this.objectiveText = 'Хвост сброшен! Загони бронефургон в Гараж Димы';
-        this.subText = 'Паркуй фургон на жёлтом маркере';
+        this.objectiveText = 'Погоня сброшена! Загони фургон в Гараж Димы';
         this.markers = [{ x: LANDMARKS.garageSpawn.x, z: LANDMARKS.garageSpawn.z, radius: 5.5, color: 0xfacc15, type: 'goto', label: 'Гараж Димы' }];
-        if (Math.hypot(van.x - LANDMARKS.garageSpawn.x, van.z - LANDMARKS.garageSpawn.z) < 9.0) {
-          host.unlockWeapon('rifle', 150);
-          host.grantArmor(100);
+        if (Math.hypot(van.x - LANDMARKS.garageSpawn.x, van.z - LANDMARKS.garageSpawn.z) < 10.0) {
           this.completeActiveMission(host);
         }
       }
     }
   }
 
-  private updateMission7(dt: number, host: MissionHost): void {
-    const bx = LANDMARKS.bank.x;
-    const bz = LANDMARKS.bank.z;
+  // --- M10 UPDATE (DANNY AIRPORT RADAR SABOTAGE) ---
+  private updateMission10(host: MissionHost): void {
+    const alive = this.missionProps.filter((p) => !p.destroyed);
+    const done = this.missionProps.length - alive.length;
+    this.objectiveText = `Уничтожь ретрансляторы «Эклипса» у Аэропорта SVX (${done} / ${this.missionProps.length})`;
+    this.markers = alive.map((p) => ({ x: p.x, z: p.z, radius: 3.5, color: 0xef4444, type: 'target', label: 'Ретранслятор' }));
+    if (alive.length === 0) {
+      this.completeActiveMission(host);
+    }
+  }
 
+  // --- M11 UPDATE (VIKI + MATEO VISTA HEIGHTS MANSION HEIST) ---
+  private updateMission11(host: MissionHost): void {
+    const key = this.missionPickups[0];
     if (this.stage === 0) {
-      this.markers = [{ x: bx, z: bz, radius: 5.2, color: 0xa3e635, type: 'goto', label: 'Вход в Банк' }];
-      if (this.distToAnyPlayer(host, bx, bz) < 8.0) {
+      if (key && !key.collected) {
+        this.markers = [{ x: key.x, z: key.z, radius: 3.0, color: 0xa855f7, type: 'pickup', label: 'Мастер-ключ' }];
+      } else {
         this.stage = 1;
         host.setWantedLevel(2);
         host.playCheckpointSound();
-        this.missionActors.push(
-          host.spawnActor('police', bx - 14, bz + 14, 'pistol', 60, 'm7'),
-          host.spawnActor('police', bx + 14, bz + 14, 'pistol', 60, 'm7'),
-          host.spawnActor('syndicate', bx, bz + 18, 'smg', 70, 'm7')
-        );
-        host.queueDialogue([
-          {
-            speaker: 'viki',
-            speakerName: 'Виктория «Вики» Лоренц',
-            role: 'Взлом сейфа',
-            text: 'Я у щитка сигнализации! Прикройте вход 18 секунд, пока открывается ячейка №01!',
-            duration: 5.0,
-            isPhone: true,
-          },
-        ]);
-      }
-    } else if (this.stage === 1) {
-      this.markers = [{ x: bx, z: bz, radius: 9.0, color: 0xfacc15, type: 'goto', label: 'Оборона Банка' }];
-      const d = this.distToAnyPlayer(host, bx, bz);
-      if (d < 22) {
-        this.holdProgress += dt;
-      }
-      const left = Math.max(0, Math.ceil(this.holdTarget - this.holdProgress));
-      this.objectiveText = `Прикрывай Вики у Банка! До открытия ячейки: ${left} сек`;
-      this.subText = 'Оставайся на площади у входа — держи охрану на дистанции';
-
-      if (!this.waveSpawned && this.holdProgress > 9) {
-        this.waveSpawned = true;
-        this.missionActors.push(
-          host.spawnActor('police', bx - 16, bz + 16, 'pistol', 60, 'm7'),
-          host.spawnActor('syndicate', bx + 16, bz + 16, 'smg', 70, 'm7')
-        );
-      }
-
-      if (this.holdProgress >= this.holdTarget) {
-        this.stage = 2;
-        host.setWantedLevel(3);
-        this.missionPickups.push(host.spawnPickup('mission_stash', bx, bz - 2, 2000, 'm7_key'));
-        host.playCheckpointSound();
-        this.objectiveText = 'Забери папку с компроматом у входа в Банк!';
-        this.subText = 'Хватай золотой кейс и садись во внедорожник отхода';
-        host.queueDialogue([
-          {
-            speaker: 'danny',
-            speakerName: 'Дэнни «Кэш» Ковач',
-            role: 'Ограбление',
-            text: 'Ячейка открыта! Забирай кейс — едем домой в Морро-Сол, по пути легко сбросим патрули ★★★!',
-            duration: 5.2,
-            isPhone: true,
-          },
-        ]);
-      }
-    } else if (this.stage === 2) {
-      const keyPickup = this.missionPickups[0];
-      if (keyPickup && !keyPickup.collected) {
-        this.markers = [{ x: keyPickup.x, z: keyPickup.z, radius: 2.5, color: 0xfacc15, type: 'pickup', label: 'Кейс ячейки №01' }];
-      } else {
-        this.stage = 3;
-        host.playCheckpointSound();
-        this.objectiveText = 'Доставь кейс в Квартиру-Убежище (Морро-Сол)!';
-        this.subText = 'Можно сбросить погоню в «Перекраске» или доехать напрямую до дома';
+        this.objectiveText = 'Биометрический ключ добыт! Уходи в штаб Чайнатауна!';
+        this.subText = 'Матео на гиперкаре ждёт на подъезде — уходи с холмов Виста-Хайтс';
       }
     } else {
-      this.markers = [{ x: LANDMARKS.safehouse.x, z: LANDMARKS.safehouse.z, radius: 5.5, color: 0x4ade80, type: 'goto', label: 'Убежище' }];
-      if (this.distToAnyPlayer(host, LANDMARKS.safehouse.x, LANDMARKS.safehouse.z) < 9.5) {
+      this.markers = [{ x: LANDMARKS.vikiHideout.x, z: LANDMARKS.vikiHideout.z, radius: 6.0, color: 0x05d9e8, type: 'goto', label: 'Штаб Вики' }];
+      if (this.distToAnyPlayer(host, LANDMARKS.vikiHideout.x, LANDMARKS.vikiHideout.z) < 10.5) {
         host.setWantedLevel(0);
         this.completeActiveMission(host);
       }
     }
   }
 
-  private updateMission8(host: MissionHost): void {
-    if (this.stage === 0) {
-      const alive = this.missionActors.filter((a) => a.alive);
-      this.objectiveText = `Отрази налёт картеля на Гараж Димы (осталось ${alive.length})`;
-      this.markers = alive.map((a) => ({
-        x: a.x,
-        z: a.z,
-        radius: 2.2,
-        color: 0xef4444,
-        type: 'target',
-      }));
-      if (alive.length === 0) {
-        this.stage = 1;
+  // --- M12 UPDATE (DANNY FORT VERA HARBOR ARSENAL RAID) ---
+  private updateMission12(host: MissionHost): void {
+    const alive = this.missionProps.filter((p) => !p.destroyed);
+    const done = this.missionProps.length - alive.length;
+    this.objectiveText = `Уничтожь склады Форт-Веры (${done} / ${this.missionProps.length})`;
+    this.subText = 'Гранаты «РГД-7» [слот 5] сносят контейнеры с одного броска!';
+    this.markers = alive.map((p) => ({ x: p.x, z: p.z, radius: 3.6, color: 0xef4444, type: 'target', label: 'Арсенал' }));
+    if (alive.length === 0) {
+      host.unlockWeapon('grenade', 12);
+      host.grantArmor(100);
+      this.completeActiveMission(host);
+    }
+  }
+
+  // --- M13 UPDATE (VIKI TIMED STORM BLACKOUT) ---
+  private updateMission13(dt: number, host: MissionHost): void {
+    const cp = this.checkpoints[this.checkpointIdx];
+    this.markers = [{ x: cp.x, z: cp.z, radius: 5.5, color: 0x05d9e8, type: 'checkpoint', label: cp.label }];
+    if (this.distToAnyPlayer(host, cp.x, cp.z) < 11.5) {
+      this.holdProgress += dt;
+      const pct = Math.min(100, Math.round((this.holdProgress / this.holdTarget) * 100));
+      this.objectiveText = `Перегрузка энергоузла (${cp.label}): ${pct}%`;
+      if (this.holdProgress >= this.holdTarget) {
+        this.holdProgress = 0;
+        this.checkpointIdx++;
         host.playCheckpointSound();
-        this.targetVehicle = host.spawnVehicle('suv', 35, 105, Math.PI / 2, 'boss', 0x18181b);
-        this.targetVehicle.locked = true;
-        this.targetVehicle.hp = 250;
-        this.targetVehicle.maxHp = 250;
-        this.targetVehicle.waypoints = [
-          { x: 175, z: 105 },
-          { x: 175, z: 245 },
-          { x: 35, z: 245 },
-          { x: 35, z: 105 },
-        ];
-        this.objectiveText = 'Перехвати и уничтожь командирский джип картеля!';
-        this.subText = 'У командира координаты терминала Красса в порту — тарань или расстреляй его!';
+        host.setWantedLevel(Math.min(3, this.checkpointIdx));
+        if (this.checkpointIdx >= this.checkpoints.length) {
+          host.setWantedLevel(0);
+          host.queueDialogue([
+            {
+              speaker: 'viki',
+              speakerName: 'Виктория «Вики» Лоренц',
+              role: 'Общий канал команды',
+              text: 'БЛЭКАУТ! Защита «Эгиды» легла! Матео, Дэнни — встречаемся у входа в «Санта-Вера Федерал», берём главный сейф!',
+              duration: 5.5,
+              isPhone: true,
+            },
+          ]);
+          this.completeActiveMission(host);
+        } else {
+          const next = this.checkpoints[this.checkpointIdx];
+          this.objectiveText = `Перегрузи энергоузел (${next.label}) (${this.checkpointIdx + 1} / 3)`;
+        }
+      }
+    } else {
+      this.holdProgress = Math.max(0, this.holdProgress - dt * 0.35);
+    }
+  }
+
+  // --- M14 UPDATE (ALL 3 HEROES CONVERGENCE BANK HEIST!) ---
+  private updateMission14(dt: number, host: MissionHost): void {
+    const bx = LANDMARKS.bank.x;
+    const bz = LANDMARKS.bank.z;
+
+    if (this.stage === 0) {
+      this.markers = [{ x: bx, z: bz, radius: 5.5, color: 0xa3e635, type: 'goto', label: 'Главный Банк' }];
+      if (this.distToAnyPlayer(host, bx, bz) < 9.0) {
+        this.stage = 1;
+        host.setWantedLevel(3);
+        host.playCheckpointSound();
+        this.missionActors.push(
+          host.spawnActor('police', bx - 14, bz + 14, 'smg', 70, 'm14'),
+          host.spawnActor('police', bx + 14, bz + 14, 'smg', 70, 'm14'),
+          host.spawnActor('syndicate', bx, bz + 18, 'rifle', 80, 'm14')
+        );
         host.queueDialogue([
           {
-            speaker: 'dima',
-            speakerName: 'Дима «Гаечный»',
-            role: 'Гараж Морро-Сол',
-            text: 'Гараж отстояли! Но их командирский джип сваливает на восток — догони и останови его, пока он не ушёл в порт!',
-            duration: 5.0,
+            speaker: 'viki',
+            speakerName: 'Виктория «Вики» Лоренц',
+            role: 'Взлом Ячейки №01',
+            text: 'Мастер-ключ подошёл! Матео, Дэнни — держите колонны 20 секунд, пока я забираю чёрную кассу Красса!',
+            duration: 5.2,
             isPhone: true,
           },
         ]);
       }
+    } else if (this.stage === 1) {
+      this.markers = [{ x: bx, z: bz, radius: 9.5, color: 0xfacc15, type: 'goto', label: 'Оборона Банка' }];
+      if (this.distToAnyPlayer(host, bx, bz) < 24) {
+        this.holdProgress += dt;
+      }
+      const left = Math.max(0, Math.ceil(this.holdTarget - this.holdProgress));
+      this.objectiveText = `Прикрывай Вики и Дэнни у Банка! До открытия сейфа: ${left} сек`;
+      if (!this.waveSpawned && this.holdProgress > 10) {
+        this.waveSpawned = true;
+        this.missionActors.push(
+          host.spawnActor('police', bx - 16, bz + 16, 'rifle', 75, 'm14'),
+          host.spawnActor('syndicate', bx + 16, bz + 16, 'rifle', 85, 'm14')
+        );
+      }
+      if (this.holdProgress >= this.holdTarget) {
+        this.stage = 2;
+        this.missionPickups.push(host.spawnPickup('mission_stash', bx, bz - 2, 3500, 'm14_vault'));
+        host.playCheckpointSound();
+        this.objectiveText = 'Забери золотой кейс из Ячейки №01!';
+      }
+    } else if (this.stage === 2) {
+      const vault = this.missionPickups[0];
+      if (vault && !vault.collected) {
+        this.markers = [{ x: vault.x, z: vault.z, radius: 2.8, color: 0xfacc15, type: 'pickup', label: 'Чёрная касса' }];
+      } else {
+        this.stage = 3;
+        host.playCheckpointSound();
+        this.objectiveText = 'Прорвись с кейсом в Бункер Дэнни (Каньон-Спидвей)!';
+        this.subText = 'Хватай бронетрак «Голиаф 6x6» и уходи на северо-запад!';
+      }
     } else {
-      const suv = this.targetVehicle;
-      if (!suv) return;
-      this.markers = [{ x: suv.x, z: suv.z, radius: 4.0, color: 0xef4444, type: 'target', label: 'Командир картеля' }];
-      if (suv.destroyed) {
+      this.markers = [{ x: LANDMARKS.dannyBunker.x, z: LANDMARKS.dannyBunker.z, radius: 7.0, color: 0x4ade80, type: 'goto', label: 'Бункер Дэнни' }];
+      if (this.distToAnyPlayer(host, LANDMARKS.dannyBunker.x, LANDMARKS.dannyBunker.z) < 12.0) {
+        host.setWantedLevel(0);
         this.completeActiveMission(host);
       }
     }
   }
 
-  private updateMission9(host: MissionHost): void {
-    const aliveDepots = this.missionProps.filter((p) => !p.destroyed);
-    const destroyedCount = this.missionProps.length - aliveDepots.length;
-    this.objectiveText = `Уничтожь склады контрабанды в Порту Сан-Лазаро (${destroyedCount} / ${this.missionProps.length})`;
-    this.subText = 'Стреляй по красным бочкам или бросай гранаты [5]!';
-
-    this.markers = aliveDepots.map((p) => ({
-      x: p.x,
-      z: p.z,
-      radius: 3.4,
-      color: 0xef4444,
-      type: 'target',
-      label: 'Склад',
-    }));
-
-    if (aliveDepots.length === 0) {
-      host.unlockWeapon('grenade', 10);
-      host.grantArmor(100);
-      host.queueDialogue([
-        {
-          speaker: 'krass',
-          speakerName: 'Виктор Красс',
-          role: 'Глава Синдиката',
-          text: 'Дуарте! Лоренц! Вы сожгли мой терминал перед самым штормом?! Встретимся на вертолётной площадке — я лично закопаю вас в этом порту!',
-          duration: 5.5,
-          isPhone: true,
-        },
-      ]);
-      this.completeActiveMission(host);
-    }
-  }
-
-  private updateMission10(host: MissionHost): void {
+  // --- M15 UPDATE (GRAND FINALE VS VICTOR KRASS!) ---
+  private updateMission15(host: MissionHost): void {
     const bossCar = this.targetVehicle;
 
     if (this.stage === 0) {
       if (!bossCar) return;
-      this.markers = [{ x: bossCar.x, z: bossCar.z, radius: 4.5, color: 0xef4444, type: 'target', label: 'Виктор Красс' }];
+      this.markers = [{ x: bossCar.x, z: bossCar.z, radius: 4.8, color: 0xef4444, type: 'target', label: 'Виктор Красс' }];
 
-      const atHelipad = Math.hypot(bossCar.x - LANDMARKS.docksHelipad.x, bossCar.z - LANDMARKS.docksHelipad.z) < 25;
-      const playerNearBoss = this.distToAnyPlayer(host, bossCar.x, bossCar.z) < 28;
+      const atHelipad = Math.hypot(bossCar.x - LANDMARKS.docksHelipad.x, bossCar.z - LANDMARKS.docksHelipad.z) < 26;
+      const playerNearBoss = this.distToAnyPlayer(host, bossCar.x, bossCar.z) < 30;
       if (atHelipad && !bossCar.destroyed) {
         this.objectiveText = 'Красс у вертолёта! Добей броневик «Цербер V12»!';
       }
@@ -944,30 +1139,30 @@ export class MissionManager {
         const spawnX = bossCar.destroyed ? bossCar.x + 3.5 : LANDMARKS.docksHelipad.x - 8;
         const spawnZ = bossCar.destroyed ? bossCar.z + 3.5 : LANDMARKS.docksHelipad.z - 8;
 
-        this.bossActor = host.spawnActor('boss', spawnX, spawnZ, 'rifle', 560, 'm10_boss');
+        this.bossActor = host.spawnActor('boss', spawnX, spawnZ, 'rifle', 640, 'm15_boss');
         this.missionActors.push(
           this.bossActor,
-          host.spawnActor('syndicate', spawnX - 6, spawnZ + 4, 'smg', 100, 'm10'),
-          host.spawnActor('syndicate', spawnX + 6, spawnZ - 4, 'rifle', 105, 'm10'),
-          host.spawnActor('syndicate', spawnX + 2, spawnZ + 7, 'smg', 100, 'm10')
+          host.spawnActor('syndicate', spawnX - 6, spawnZ + 4, 'smg', 105, 'm15'),
+          host.spawnActor('syndicate', spawnX + 6, spawnZ - 4, 'rifle', 110, 'm15'),
+          host.spawnActor('syndicate', spawnX + 2, spawnZ + 7, 'rifle', 105, 'm15')
         );
 
         this.objectiveText = 'ЛИКВИДИРУЙ ВИКТОРА КРАССА!';
-        this.subText = 'Финальная схватка сквозь ураган «Кассандра» — АК-77 и гранаты!';
+        this.subText = 'Финальная схватка сквозь ураган — Матео, Вики и Дэнни против главы «Эклипса»!';
         host.playCheckpointSound();
         host.queueDialogue([
           {
             speaker: 'krass',
             speakerName: 'Виктор Красс',
-            role: 'Босс Синдиката',
-            text: 'Мой броневик?! Тогда разберёмся под этим штормом, щенки — Санта-Вера принадлежит мне!',
-            duration: 5.0,
+            role: 'Глава Синдиката «Эклипс»',
+            text: 'Уличный гонщик, хакерша и списанный коп?! Вы думаете, сможете отобрать у меня Санта-Веру?!',
+            duration: 5.2,
           },
         ]);
       }
     } else {
       if (!this.bossActor) return;
-      this.markers = [{ x: this.bossActor.x, z: this.bossActor.z, radius: 2.8, color: 0xef4444, type: 'target', label: 'Виктор Красс' }];
+      this.markers = [{ x: this.bossActor.x, z: this.bossActor.z, radius: 3.0, color: 0xef4444, type: 'target', label: 'Виктор Красс' }];
 
       if (!this.bossActor.alive) {
         host.setWantedLevel(0);
@@ -982,6 +1177,11 @@ export class MissionManager {
     const isFinal = finished.id === MISSIONS.length;
     this.completedMissions.add(finished.id);
     host.addCash(finished.rewardCash);
+
+    // Progressive Character Unlock (M3 -> Viki, M6 -> Danny)!
+    if (finished.unlocksProtagonist && host.unlockProtagonist) {
+      host.unlockProtagonist(finished.unlocksProtagonist);
+    }
 
     this.activeMission = null;
     this.stage = 0;
@@ -999,7 +1199,7 @@ export class MissionManager {
     let bossName: string | null = null;
     let bossHpRatio: number | null = null;
 
-    if (this.activeMission?.id === 10) {
+    if (this.activeMission?.id === 15) {
       if (this.stage === 0 && this.targetVehicle && !this.targetVehicle.destroyed) {
         bossName = 'БРОНЕВИК КРАССА «ЦЕРБЕР V12»';
         bossHpRatio = this.targetVehicle.hp / this.targetVehicle.maxHp;
@@ -1008,7 +1208,7 @@ export class MissionManager {
         bossHpRatio = this.bossActor.hp / this.bossActor.maxHp;
       }
     } else if (this.activeMission?.id === 8 && this.stage === 1 && this.targetVehicle && !this.targetVehicle.destroyed) {
-      bossName = 'КОМАНДИРСКИЙ ДЖИП КАРТЕЛЯ';
+      bossName = 'КОМАНДИРСКИЙ ДЖИП «ЭКЛИПСА»';
       bossHpRatio = this.targetVehicle.hp / this.targetVehicle.maxHp;
     }
 

@@ -199,6 +199,19 @@ export class CityWorld {
   private ambientLight!: THREE.AmbientLight;
   private windowMaterials: THREE.MeshStandardMaterial[] = [];
   private facadeMaterialPool = new Map<string, THREE.MeshStandardMaterial>();
+  private facadeWeatherMeta: {
+    mat: THREE.MeshStandardMaterial;
+    baseColor: THREE.Color;
+    baseRoughness: number;
+    baseMetalness: number;
+    isReflective: boolean;
+  }[] = [];
+  private wetRoadMats: THREE.MeshStandardMaterial[] = [];
+  private neonTrimMats: { mat: THREE.MeshStandardMaterial; baseColor: THREE.Color; phase: number }[] = [];
+  private stormBeaconMat!: THREE.MeshStandardMaterial;
+  private wetPuddleMat!: THREE.MeshStandardMaterial;
+  private wetPuddlesGroup?: THREE.Group;
+  public wetness = 0;
   private lampBulbMat!: THREE.MeshStandardMaterial;
 
   // Celestial Sky Dome + Sun + Moon + Stars
@@ -269,6 +282,12 @@ export class CityWorld {
 
   constructor(scene: THREE.Scene, private textures: TextureLibrary) {
     this.scene = scene;
+    this.stormBeaconMat = new THREE.MeshStandardMaterial({
+      color: 0xff2a4b,
+      emissive: 0xff1e42,
+      emissiveIntensity: 0.9,
+      roughness: 0.25,
+    });
     this.setupLightingAndSky();
     this.buildBaseTerrain();
     this.buildRoadNetwork();
@@ -280,6 +299,7 @@ export class CityWorld {
     this.buildStreetProps();
     this.buildLivingAmbience();
     this.buildRainSystem();
+    this.buildRainPuddles();
     this.applyTimeLighting();
     this.buildOptimizationCaches();
   }
@@ -306,6 +326,7 @@ export class CityWorld {
     addRoot(this.blimpGroup);
     addRoot(this.beachVolleyball);
     addRoot(this.rainLines);
+    addRoot(this.wetPuddlesGroup);
     for (const y of this.yachts) addRoot(y.group);
     for (const p of this.portalRings) {
       addRoot(p.ring);
@@ -316,9 +337,13 @@ export class CityWorld {
     for (const g of this.seagulls) addRoot(g.group);
     for (const b of this.sailingBoats) addRoot(b.group);
 
-    // Preserve exact Material instances that mutate at runtime (day/night glow & traffic lights)
+    // Preserve exact Material instances that mutate at runtime (day/night glow, weather PBR & traffic lights)
     const dynamicMaterials = new Set<THREE.Material>();
     for (const m of this.windowMaterials) dynamicMaterials.add(m);
+    for (const rm of this.wetRoadMats) dynamicMaterials.add(rm);
+    for (const nt of this.neonTrimMats) dynamicMaterials.add(nt.mat);
+    if (this.stormBeaconMat) dynamicMaterials.add(this.stormBeaconMat);
+    if (this.wetPuddleMat) dynamicMaterials.add(this.wetPuddleMat);
     if (this.lampBulbMat) dynamicMaterials.add(this.lampBulbMat);
     for (const mx of this.trafficLightMatsX) {
       dynamicMaterials.add(mx.red);
@@ -563,6 +588,7 @@ export class CityWorld {
       roughness: 0.86,
       metalness: 0.08,
     });
+    this.wetRoadMats.push(roadNSMat, roadEWMat, interMat);
 
     const segNSGeo = new THREE.PlaneGeometry(ROAD_WIDTH, segLen);
     segNSGeo.rotateX(-Math.PI / 2);
@@ -626,18 +652,45 @@ export class CityWorld {
     emissiveMap.repeat.set(repX, repY);
 
     const isReflective = style === 'glass' || style === 'glassGold';
+    const baseRoughness = isReflective ? 0.24 : style === 'modern' ? 0.55 : 0.74;
+    const baseMetalness = isReflective ? 0.58 : style === 'industrial' ? 0.45 : 0.14;
     const wallMat = new THREE.MeshStandardMaterial({
       color: tintHex,
       map,
       emissive: new THREE.Color(0xffffff),
       emissiveMap,
       emissiveIntensity: 0.5,
-      roughness: isReflective ? 0.24 : style === 'modern' ? 0.55 : 0.74,
-      metalness: isReflective ? 0.58 : style === 'industrial' ? 0.45 : 0.14,
+      roughness: baseRoughness,
+      metalness: baseMetalness,
     });
     this.facadeMaterialPool.set(key, wallMat);
     this.windowMaterials.push(wallMat);
+    this.facadeWeatherMeta.push({
+      mat: wallMat,
+      baseColor: new THREE.Color(tintHex),
+      baseRoughness,
+      baseMetalness,
+      isReflective,
+    });
     return wallMat;
+  }
+
+  private getNeonTrimMaterial(hex: number): THREE.MeshStandardMaterial {
+    const existing = this.neonTrimMats.find((n) => n.baseColor.getHex() === hex);
+    if (existing) return existing.mat;
+    const mat = new THREE.MeshStandardMaterial({
+      color: hex,
+      emissive: new THREE.Color(hex),
+      emissiveIntensity: 1.5,
+      roughness: 0.2,
+      metalness: 0.1,
+    });
+    this.neonTrimMats.push({
+      mat,
+      baseColor: new THREE.Color(hex),
+      phase: this.neonTrimMats.length * 1.73,
+    });
+    return mat;
   }
 
   private addBuilding(
@@ -659,6 +712,16 @@ export class CityWorld {
       awningColor?: number;
       waterTower?: boolean;
       castShadow?: boolean;
+      archShape?:
+        | 'box'
+        | 'cylindrical'
+        | 'l_wing'
+        | 'tapered_prism'
+        | 'cantilever'
+        | 'pagoda'
+        | 'sawtooth'
+        | 'twin_tower'
+        | 'art_deco_spire';
     }
   ): THREE.Group {
     const group = new THREE.Group();
@@ -667,10 +730,11 @@ export class CityWorld {
     const wallMat = this.getPooledFacadeMaterial(style, repX, repY, tintHex);
     const roofMat = new THREE.MeshStandardMaterial({ color: 0x262c38, roughness: 0.85 });
     const trimStoneMat = new THREE.MeshStandardMaterial({ color: 0xdbe2ea, roughness: 0.65 });
+    const shape = opts?.archShape ?? (opts?.cylindrical ? 'cylindrical' : 'box');
 
     let topH = h;
 
-    if (opts?.cylindrical) {
+    if (shape === 'cylindrical') {
       // Iconic curved cylindrical / octagonal skyscraper or Art-Deco drum tower!
       const rad = Math.min(w, d) * 0.48;
       const cylMat = this.getPooledFacadeMaterial(style, Math.max(2, repX + 1), repY, tintHex);
@@ -693,11 +757,265 @@ export class CityWorld {
       if (neonTrimHex !== undefined) {
         const ring = new THREE.Mesh(
           new THREE.TorusGeometry(rad * 1.02, 0.32, 8, 24),
-          new THREE.MeshBasicMaterial({ color: neonTrimHex })
+          this.getNeonTrimMaterial(neonTrimHex)
         );
         ring.rotation.x = Math.PI / 2;
         ring.position.set(x, h - 0.5, z);
         group.add(ring);
+      }
+    } else if (shape === 'tapered_prism') {
+      // GTA VI Futuristic Sleek Tapered Faceted Glass Skyscraper!
+      const radBot = Math.min(w, d) * 0.56;
+      const radTop = radBot * 0.52;
+      const prismMat = this.getPooledFacadeMaterial(style, Math.max(2, repX + 1), repY, tintHex);
+      const prism = new THREE.Mesh(
+        new THREE.CylinderGeometry(radTop, radBot, h, 6),
+        [prismMat, roofMat, roofMat]
+      );
+      prism.rotation.y = Math.PI / 6;
+      prism.position.set(x, h * 0.5, z);
+      prism.castShadow = h > 16;
+      prism.receiveShadow = true;
+      const basePodium = new THREE.Mesh(new THREE.CylinderGeometry(radBot * 1.08, radBot * 1.1, 4.0, 6), roofMat);
+      basePodium.rotation.y = Math.PI / 6;
+      basePodium.position.set(x, 2.0, z);
+      const crystalTip = new THREE.Mesh(
+        new THREE.ConeGeometry(radTop * 0.95, Math.max(6, h * 0.2), 6),
+        prismMat
+      );
+      crystalTip.rotation.y = Math.PI / 6;
+      crystalTip.position.set(x, h + Math.max(6, h * 0.2) * 0.5, z);
+      group.add(prism, basePodium, crystalTip);
+      topH = h + Math.max(6, h * 0.2);
+      if (neonTrimHex !== undefined) {
+        const halo = new THREE.Mesh(
+          new THREE.TorusGeometry(radTop * 1.04, 0.28, 6, 6),
+          this.getNeonTrimMaterial(neonTrimHex)
+        );
+        halo.rotation.x = Math.PI / 2;
+        halo.position.set(x, h - 0.3, z);
+        group.add(halo);
+      }
+    } else if (shape === 'cantilever') {
+      // Modern Vice-City Cantilever Overhang Tower with Sky-Terrace Deck!
+      const baseH = h * 0.48;
+      const topPartH = h * 0.52;
+      const baseMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(w * 0.64, baseH, d * 0.68),
+        [wallMat, wallMat, roofMat, roofMat, wallMat, wallMat]
+      );
+      baseMesh.position.set(x - w * 0.14, baseH * 0.5, z);
+      baseMesh.castShadow = true;
+      baseMesh.receiveShadow = true;
+
+      const upperMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(w * 1.02, topPartH, d * 0.96),
+        [wallMat, wallMat, roofMat, roofMat, wallMat, wallMat]
+      );
+      upperMesh.position.set(x + w * 0.04, baseH + topPartH * 0.5, z);
+      upperMesh.castShadow = true;
+      upperMesh.receiveShadow = true;
+
+      const colMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45, metalness: 0.35 });
+      const col1 = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.65, baseH, 8), colMat);
+      col1.position.set(x + w * 0.38, baseH * 0.5, z - d * 0.32);
+      const col2 = col1.clone();
+      col2.position.z = z + d * 0.32;
+      const deckSlab = new THREE.Mesh(new THREE.BoxGeometry(w * 1.08, 0.45, d * 1.02), trimStoneMat);
+      deckSlab.position.set(x + w * 0.04, baseH + 0.1, z);
+      group.add(baseMesh, upperMesh, col1, col2, deckSlab);
+      if (neonTrimHex !== undefined) {
+        const edge = new THREE.Mesh(
+          new THREE.BoxGeometry(w * 1.1, 0.36, d * 1.04),
+          this.getNeonTrimMaterial(neonTrimHex)
+        );
+        edge.position.set(x + w * 0.04, h - 0.4, z);
+        group.add(edge);
+      }
+    } else if (shape === 'l_wing') {
+      // Asymmetric L-Wing Urban Complex with Courtyard Terrace!
+      const wingAH = h;
+      const wingBH = Math.max(8, h * 0.58);
+      const wingA = new THREE.Mesh(
+        new THREE.BoxGeometry(w * 0.54, wingAH, d),
+        [wallMat, wallMat, roofMat, roofMat, wallMat, wallMat]
+      );
+      wingA.position.set(x - w * 0.23, wingAH * 0.5, z);
+      wingA.castShadow = h > 14;
+      wingA.receiveShadow = true;
+      const wingB = new THREE.Mesh(
+        new THREE.BoxGeometry(w * 0.52, wingBH, d * 0.54),
+        [wallMat, wallMat, roofMat, roofMat, wallMat, wallMat]
+      );
+      wingB.position.set(x + w * 0.24, wingBH * 0.5, z + d * 0.22);
+      wingB.castShadow = true;
+      wingB.receiveShadow = true;
+      const roofGarden = new THREE.Mesh(
+        new THREE.BoxGeometry(w * 0.46, 0.45, d * 0.48),
+        new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.9 })
+      );
+      roofGarden.position.set(x + w * 0.24, wingBH + 0.24, z + d * 0.22);
+      const parapetA = new THREE.Mesh(new THREE.BoxGeometry(w * 0.58, 0.7, d + 0.4), trimStoneMat);
+      parapetA.position.set(x - w * 0.23, wingAH + 0.3, z);
+      group.add(wingA, wingB, roofGarden, parapetA);
+      if (neonTrimHex !== undefined) {
+        const trim = new THREE.Mesh(
+          new THREE.BoxGeometry(w * 0.6, 0.45, d + 0.5),
+          this.getNeonTrimMaterial(neonTrimHex)
+        );
+        trim.position.set(x - w * 0.23, wingAH - 0.5, z);
+        group.add(trim);
+      }
+    } else if (shape === 'pagoda') {
+      // Neon-Chinatown Multi-Tier Pagoda Roof & Crimson Eaves!
+      const baseH = h * 0.62;
+      const upperH = h * 0.38;
+      const eaveMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.48, metalness: 0.25 });
+      const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.35, metalness: 0.72 });
+      const lowerBox = new THREE.Mesh(
+        new THREE.BoxGeometry(w * 0.92, baseH, d * 0.92),
+        [wallMat, wallMat, roofMat, roofMat, wallMat, wallMat]
+      );
+      lowerBox.position.set(x, baseH * 0.5, z);
+      lowerBox.castShadow = true;
+      lowerBox.receiveShadow = true;
+
+      const eave1 = new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.86, 2.2, 4), eaveMat);
+      eave1.rotation.y = Math.PI / 4;
+      eave1.scale.set(w / Math.max(w, d), 1, d / Math.max(w, d));
+      eave1.position.set(x, baseH + 0.9, z);
+
+      const upperBox = new THREE.Mesh(
+        new THREE.BoxGeometry(w * 0.68, upperH, d * 0.68),
+        [wallMat, wallMat, roofMat, roofMat, wallMat, wallMat]
+      );
+      upperBox.position.set(x, baseH + upperH * 0.5, z);
+
+      const eave2 = new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.68, 3.4, 4), eaveMat);
+      eave2.rotation.y = Math.PI / 4;
+      eave2.scale.set(w / Math.max(w, d), 1, d / Math.max(w, d));
+      eave2.position.set(x, h + 1.5, z);
+
+      const finial = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.34, 2.8, 8), goldMat);
+      finial.position.set(x, h + 4.0, z);
+      group.add(lowerBox, eave1, upperBox, eave2, finial);
+      topH = h + 4.4;
+      if (neonTrimHex !== undefined) {
+        const trim = new THREE.Mesh(
+          new THREE.BoxGeometry(w * 0.98, 0.36, d * 0.98),
+          this.getNeonTrimMaterial(neonTrimHex)
+        );
+        trim.position.set(x, baseH - 0.25, z);
+        group.add(trim);
+      }
+    } else if (shape === 'sawtooth') {
+      // Industrial / Creative Loft Sawtooth Skylight Factory!
+      const baseMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(w, h, d),
+        [wallMat, wallMat, roofMat, roofMat, wallMat, wallMat]
+      );
+      baseMesh.position.set(x, h * 0.5, z);
+      baseMesh.castShadow = true;
+      baseMesh.receiveShadow = true;
+      group.add(baseMesh);
+      const ridgeCount = Math.max(2, Math.min(4, Math.floor(d / 5.5)));
+      const ridgeStep = d / ridgeCount;
+      const skylightMat = new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        emissive: 0x0c4a6e,
+        emissiveIntensity: 0.65,
+        roughness: 0.18,
+        metalness: 0.72,
+      });
+      for (let i = 0; i < ridgeCount; i++) {
+        const rz = z - d * 0.5 + ridgeStep * (i + 0.5);
+        const tooth = new THREE.Mesh(new THREE.BoxGeometry(w * 0.94, 2.5, ridgeStep * 0.72), roofMat);
+        tooth.position.set(x, h + 1.0, rz);
+        tooth.rotation.x = 0.38;
+        const pane = new THREE.Mesh(new THREE.BoxGeometry(w * 0.9, 1.9, 0.16), skylightMat);
+        pane.position.set(x, h + 1.1, rz + ridgeStep * 0.32);
+        group.add(tooth, pane);
+      }
+      const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.9, 6.5, 10), roofMat);
+      stack.position.set(x + w * 0.36, h + 3.2, z - d * 0.32);
+      group.add(stack);
+      topH = h + 3.2;
+    } else if (shape === 'twin_tower') {
+      // Dramatic Twin Glass Skyscrapers Linked by a High-Altitude Illuminated Skybridge!
+      const gap = Math.max(3.6, w * 0.22);
+      const tw = (w - gap) * 0.5;
+      const hA = h;
+      const hB = h * 0.86;
+      const towerA = new THREE.Mesh(
+        new THREE.BoxGeometry(tw, hA, d * 0.92),
+        [wallMat, wallMat, roofMat, roofMat, wallMat, wallMat]
+      );
+      towerA.position.set(x - (gap + tw) * 0.5, hA * 0.5, z);
+      towerA.castShadow = true;
+      towerA.receiveShadow = true;
+      const towerB = new THREE.Mesh(
+        new THREE.BoxGeometry(tw, hB, d * 0.92),
+        [wallMat, wallMat, roofMat, roofMat, wallMat, wallMat]
+      );
+      towerB.position.set(x + (gap + tw) * 0.5, hB * 0.5, z);
+      towerB.castShadow = true;
+      towerB.receiveShadow = true;
+      const bridgeY = hB * 0.68;
+      const bridgeMat = new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        emissive: 0x0284c7,
+        emissiveIntensity: 0.75,
+        roughness: 0.15,
+        metalness: 0.78,
+      });
+      const skyBridge = new THREE.Mesh(new THREE.BoxGeometry(gap + 2.4, 3.2, d * 0.42), bridgeMat);
+      skyBridge.position.set(x, bridgeY, z);
+      const podium = new THREE.Mesh(new THREE.BoxGeometry(w + 0.6, 4.2, d + 0.4), roofMat);
+      podium.position.set(x, 2.1, z);
+      group.add(towerA, towerB, skyBridge, podium);
+      if (neonTrimHex !== undefined) {
+        const trimMat = this.getNeonTrimMaterial(neonTrimHex);
+        const crownA = new THREE.Mesh(new THREE.BoxGeometry(tw + 0.6, 0.48, d * 0.96), trimMat);
+        crownA.position.set(x - (gap + tw) * 0.5, hA - 0.35, z);
+        const crownB = new THREE.Mesh(new THREE.BoxGeometry(tw + 0.6, 0.48, d * 0.96), trimMat);
+        crownB.position.set(x + (gap + tw) * 0.5, hB - 0.35, z);
+        group.add(crownA, crownB);
+      }
+    } else if (shape === 'art_deco_spire') {
+      // Iconic 3-Step Terraced Art-Deco Cathedral Skyscraper with Vertical Fins & Illuminated Spire!
+      const h1 = h * 0.56;
+      const h2 = h * 0.28;
+      const h3 = h * 0.16;
+      const tier1 = new THREE.Mesh(
+        new THREE.BoxGeometry(w, h1, d),
+        [wallMat, wallMat, roofMat, roofMat, wallMat, wallMat]
+      );
+      tier1.position.set(x, h1 * 0.5, z);
+      tier1.castShadow = true;
+      tier1.receiveShadow = true;
+      const tier2 = new THREE.Mesh(
+        new THREE.BoxGeometry(w * 0.74, h2, d * 0.74),
+        [wallMat, wallMat, roofMat, roofMat, wallMat, wallMat]
+      );
+      tier2.position.set(x, h1 + h2 * 0.5, z);
+      const tier3 = new THREE.Mesh(
+        new THREE.BoxGeometry(w * 0.48, h3, d * 0.48),
+        [wallMat, wallMat, roofMat, roofMat, wallMat, wallMat]
+      );
+      tier3.position.set(x, h1 + h2 + h3 * 0.5, z);
+      const spireH = Math.max(8, h * 0.24);
+      const spire = new THREE.Mesh(new THREE.ConeGeometry(Math.min(w, d) * 0.16, spireH, 4), trimStoneMat);
+      spire.rotation.y = Math.PI / 4;
+      spire.position.set(x, h + spireH * 0.5, z);
+      group.add(tier1, tier2, tier3, spire);
+      topH = h + spireH;
+      if (neonTrimHex !== undefined) {
+        const trimMat = this.getNeonTrimMaterial(neonTrimHex);
+        const fin1 = new THREE.Mesh(new THREE.BoxGeometry(w * 0.78, 0.45, d * 0.78), trimMat);
+        fin1.position.set(x, h1 + h2 - 0.3, z);
+        const fin2 = new THREE.Mesh(new THREE.BoxGeometry(w * 0.52, 0.42, d * 0.52), trimMat);
+        fin2.position.set(x, h - 0.3, z);
+        group.add(fin1, fin2);
       }
     } else {
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [
@@ -826,7 +1144,7 @@ export class CityWorld {
       }
 
       if (neonTrimHex !== undefined) {
-        const trimMat = new THREE.MeshBasicMaterial({ color: neonTrimHex });
+        const trimMat = this.getNeonTrimMaterial(neonTrimHex);
         const trim = new THREE.Mesh(new THREE.BoxGeometry(w + 0.8, 0.55, d + 0.8), trimMat);
         trim.position.set(x, h - 0.55, z);
         group.add(trim);
@@ -857,8 +1175,8 @@ export class CityWorld {
       board.position.set(x, topH + 2.5 + bh * 0.5, z + d * 0.32);
       group.add(legL, legR, board);
     } else if (topH > 28 && !opts?.pitchedRoof) {
-      // Sculpted Rooftop Glass Penthouse Pavilion + Spire Antenna + Aviation Beacon
-      if (!opts?.cylindrical && w >= 16 && d >= 16) {
+      // Sculpted Rooftop Glass Penthouse Pavilion + Spire Antenna + Weather-Reactive Aviation Storm Beacon
+      if (shape === 'box' && w >= 16 && d >= 16) {
         const pent = new THREE.Mesh(
           new THREE.BoxGeometry(w * 0.42, 3.2, d * 0.42),
           new THREE.MeshStandardMaterial({
@@ -879,10 +1197,7 @@ export class CityWorld {
         new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.75, roughness: 0.25 })
       );
       spire.position.set(x, topH + 7.2, z);
-      const beacon = new THREE.Mesh(
-        new THREE.SphereGeometry(0.48, 8, 8),
-        new THREE.MeshBasicMaterial({ color: 0xff2a6d })
-      );
+      const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.54, 8, 8), this.stormBeaconMat);
       beacon.position.set(x, topH + 12.8, z);
       group.add(spire, beacon);
     } else if (opts?.waterTower && !opts?.pitchedRoof) {
@@ -996,7 +1311,8 @@ export class CityWorld {
       return (seed - 1) / 2147483646;
     };
 
-    const padMat = new THREE.MeshStandardMaterial({ map: this.textures.sidewalk, roughness: 0.88 });
+    const padMat = new THREE.MeshStandardMaterial({ map: this.textures.sidewalk, roughness: 0.88, metalness: 0.06 });
+    this.wetRoadMats.push(padMat);
     const padGeo = new THREE.BoxGeometry(BLOCK_SIZE, 0.22, BLOCK_SIZE);
 
     for (let ix = 0; ix < BLOCK_COORDS.length; ix++) {
@@ -1078,6 +1394,7 @@ export class CityWorld {
         }
 
         // === PROCEDURAL DISTRICT BLOCKS ===
+        const isChinatown = gx <= -2 && gz <= -2;
         const isDowntown = gx >= -1 && gx <= 1 && gz >= -2 && gz <= 0;
         const isNeon = gx >= 1 && gz <= -1;
         const isResort = gx >= 2 && gz >= -2;
@@ -1094,11 +1411,11 @@ export class CityWorld {
         const neonTrims = [0xff2a6d, 0x05d9e8, 0xc084fc, 0xfbbf24];
         const awningPalette = [0xe11d48, 0x0284c7, 0x16a34a, 0xd97706, 0x9333ea];
 
-        const singleTower = (isDowntown || (isResort && gz < 2)) && rand() > 0.4;
+        const singleTower = (isDowntown || (isResort && gz < 2)) && rand() > 0.36;
         if (singleTower) {
           const w = 28 + rand() * 10;
           const d = 28 + rand() * 10;
-          const h = isDowntown ? 40 + rand() * 36 : 24 + rand() * 22;
+          const h = isDowntown ? 40 + rand() * 38 : 24 + rand() * 24;
           const towerStyle: FacadeStyle = isResort
             ? rand() > 0.45
               ? 'modern'
@@ -1115,12 +1432,33 @@ export class CityWorld {
               : rand() > 0.5
               ? 0x38bdf8
               : 0xff2a6d;
-          const isCyl = isDowntown && rand() > 0.52;
+          const shapeRoll = rand();
+          const archShape:
+            | 'cylindrical'
+            | 'tapered_prism'
+            | 'twin_tower'
+            | 'art_deco_spire'
+            | 'cantilever'
+            | 'box' = isDowntown
+            ? shapeRoll < 0.22
+              ? 'tapered_prism'
+              : shapeRoll < 0.42
+              ? 'twin_tower'
+              : shapeRoll < 0.62
+              ? 'art_deco_spire'
+              : shapeRoll < 0.8
+              ? 'cylindrical'
+              : 'cantilever'
+            : shapeRoll < 0.42
+            ? 'cantilever'
+            : shapeRoll < 0.72
+            ? 'art_deco_spire'
+            : 'box';
           this.addBuilding(bx, bz, w, d, h, towerStyle, tint, undefined, trim, {
-            cylindrical: isCyl,
-            stepped: !isCyl,
-            balconies: towerStyle === 'modern',
-            billboardIndex: !isCyl && rand() > 0.62 ? Math.floor(rand() * 4) : undefined,
+            archShape,
+            stepped: archShape === 'box',
+            balconies: archShape === 'box' && towerStyle === 'modern',
+            billboardIndex: archShape === 'box' && rand() > 0.55 ? Math.floor(rand() * 4) : undefined,
           });
           this.addLeafyTree(bx - 21, bz + 21);
           this.addPalmTree(bx + 21, bz - 21);
@@ -1162,60 +1500,89 @@ export class CityWorld {
             let tint = 0xffffff;
             let trim: number | undefined;
             let stepped = false;
-            let cylindrical = false;
             let pitchedRoof = false;
             let balconies = false;
             let billboardIndex: number | undefined;
+            let archShape:
+              | 'box'
+              | 'cylindrical'
+              | 'l_wing'
+              | 'tapered_prism'
+              | 'cantilever'
+              | 'pagoda'
+              | 'sawtooth'
+              | 'twin_tower'
+              | 'art_deco_spire' = 'box';
 
-            if (isDowntown) {
+            if (isChinatown) {
+              bStyle = r > 0.35 ? 'neon' : 'brick';
+              h = 13 + rand() * 14;
+              tint = r > 0.45 ? 0xfee2e2 : 0xfef3c7;
+              trim = r > 0.45 ? 0xf43f5e : 0xfacc15;
+              archShape = r > 0.25 ? 'pagoda' : 'l_wing';
+            } else if (isDowntown) {
               bStyle = r > 0.52 ? 'glass' : r > 0.22 ? 'glassGold' : 'modern';
               h = 24 + rand() * 32;
-              stepped = h > 26 && rand() > 0.42;
-              cylindrical = Math.abs(w - d) < 2 && rand() > 0.84;
+              if (r > 0.78) archShape = 'tapered_prism';
+              else if (r > 0.58) archShape = 'art_deco_spire';
+              else if (r > 0.42) archShape = 'cantilever';
+              else if (Math.abs(w - d) < 2 && r > 0.28) archShape = 'cylindrical';
+              else if (r > 0.14) archShape = 'l_wing';
+              stepped = archShape === 'box' && h > 26 && rand() > 0.42;
               trim = rand() > 0.45 ? neonTrims[Math.floor(rand() * neonTrims.length)] : undefined;
-              billboardIndex = slotIdx === 1 && !cylindrical && rand() > 0.6 ? Math.floor(rand() * 4) : undefined;
+              billboardIndex = slotIdx === 1 && archShape === 'box' && rand() > 0.6 ? Math.floor(rand() * 4) : undefined;
             } else if (isNeon) {
               bStyle = r > 0.32 ? 'neon' : 'glass';
               h = 16 + rand() * 24;
               tint = bStyle === 'neon' ? 0xf3e8ff : 0xe0f2fe;
               trim = neonTrims[Math.floor(rand() * neonTrims.length)];
-              stepped = h > 24 && rand() > 0.5;
-              billboardIndex = slotIdx === 1 && rand() > 0.35 ? Math.floor(rand() * 4) : undefined;
+              archShape = r > 0.65 ? 'cantilever' : r > 0.38 ? 'l_wing' : r > 0.2 ? 'tapered_prism' : 'box';
+              stepped = archShape === 'box' && h > 24 && rand() > 0.5;
+              billboardIndex = slotIdx === 1 && archShape === 'box' && rand() > 0.35 ? Math.floor(rand() * 4) : undefined;
             } else if (isResort) {
               bStyle = r > 0.62 ? 'modern' : r > 0.32 ? 'deco' : 'mediterranean';
               h = bStyle === 'mediterranean' ? 10 + rand() * 8 : 15 + rand() * 18;
               tint = bStyle === 'deco' ? decoTints[Math.floor(rand() * decoTints.length)] : 0xffffff;
               trim = bStyle === 'deco' && rand() > 0.35 ? 0x2dd4bf : undefined;
-              balconies = bStyle === 'modern';
-              pitchedRoof = bStyle === 'mediterranean';
+              if (bStyle === 'modern' && r > 0.78) archShape = 'cantilever';
+              else if (bStyle === 'deco' && r > 0.46) archShape = 'art_deco_spire';
+              else if (r > 0.2 && bStyle !== 'mediterranean') archShape = 'l_wing';
+              balconies = archShape === 'box' && bStyle === 'modern';
+              pitchedRoof = archShape === 'box' && bStyle === 'mediterranean';
             } else if (isIndustrial) {
               bStyle = r > 0.35 ? 'industrial' : 'brick';
               h = 10 + rand() * 9;
               tint = 0xe2e8f0;
+              archShape = r > 0.35 ? 'sawtooth' : 'l_wing';
             } else if (isMorro) {
               bStyle = r > 0.48 ? 'mediterranean' : 'brick';
               h = 10 + rand() * 12;
               tint = bStyle === 'brick' ? 0xfde68a : 0xffffff;
-              pitchedRoof = bStyle === 'mediterranean' && h < 17;
+              archShape = r > 0.65 ? 'l_wing' : 'box';
+              pitchedRoof = archShape === 'box' && bStyle === 'mediterranean' && h < 17;
             } else {
               bStyle = r > 0.7 ? 'modern' : r > 0.45 ? 'brick' : r > 0.22 ? 'glassGold' : 'mediterranean';
               h = bStyle === 'glassGold' ? 20 + rand() * 18 : 11 + rand() * 15;
-              balconies = bStyle === 'modern';
-              pitchedRoof = bStyle === 'mediterranean' && h < 17;
-              stepped = bStyle === 'glassGold' && rand() > 0.45;
+              if (bStyle === 'modern' && r > 0.82) archShape = 'cantilever';
+              else if (bStyle === 'glassGold' && r > 0.32) archShape = 'art_deco_spire';
+              else if (r > 0.52) archShape = 'l_wing';
+              balconies = archShape === 'box' && bStyle === 'modern';
+              pitchedRoof = archShape === 'box' && bStyle === 'mediterranean' && h < 17;
+              stepped = archShape === 'box' && bStyle === 'glassGold' && rand() > 0.45;
             }
 
             this.addBuilding(bx + ox, bz + oz, w, d, h, bStyle, tint, undefined, trim, {
+              archShape,
               stepped,
-              cylindrical,
               pitchedRoof,
               balconies,
               billboardIndex,
               awningColor:
-                oz > 0 && !balconies && !cylindrical && rand() > 0.52
+                oz > 0 && archShape === 'box' && !balconies && rand() > 0.52
                   ? awningPalette[Math.floor(rand() * awningPalette.length)]
                   : undefined,
-              waterTower: (bStyle === 'brick' || bStyle === 'industrial') && rand() > 0.5,
+              waterTower:
+                archShape === 'box' && (bStyle === 'brick' || bStyle === 'industrial') && rand() > 0.5,
             });
           }
         }
@@ -2329,7 +2696,328 @@ export class CityWorld {
     this.buildPalmaKeysAndGoldenBridge();
     this.buildSanValleySuburbs();
     this.buildFortVeraHarbor();
+    // === 4 BRAND-NEW GTA-VI EXPANSION DISTRICTS ===
+    this.buildNeonChinatownLandmarks();
+    this.buildBaysideMarinaDistrict();
+    this.buildVistaHeightsDistrict();
+    this.buildCanyonSpeedwayDistrict();
     this.buildHighwayDirectionGantries();
+  }
+
+  /**
+   * GTA-VI EXPANSION DISTRICT 1: НЕОН-ЧАЙНАТАУН (Crimson Paifang Arch, Lantern Canopies & Viki's Hacker Loft)
+   */
+  private buildNeonChinatownLandmarks(): void {
+    const redMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.42, metalness: 0.28 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.3, metalness: 0.72 });
+    const lanternMat = this.getNeonTrimMaterial(0xf43f5e);
+    const goldNeon = this.getNeonTrimMaterial(0xfacc15);
+
+    // Ceremonial Paifang Gate spanning the Chinatown avenue (x = -175, z = -175)
+    const gx = LANDMARKS.chinatownArch.x;
+    const gz = LANDMARKS.chinatownArch.z;
+    for (const sx of [-9.5, 9.5]) {
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.8, 12.5, 10), redMat);
+      col.position.set(gx + sx, 6.25, gz);
+      const base = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.8, 2.1), goldMat);
+      base.position.set(gx + sx, 0.9, gz);
+      this.scene.add(col, base);
+      this.colliders.push({
+        minX: gx + sx - 1.1,
+        maxX: gx + sx + 1.1,
+        minZ: gz - 1.1,
+        maxZ: gz + 1.1,
+        height: 12.5,
+      });
+    }
+    const lintel = new THREE.Mesh(new THREE.BoxGeometry(22.5, 1.5, 2.0), redMat);
+    lintel.position.set(gx, 11.4, gz);
+    const eave = new THREE.Mesh(new THREE.BoxGeometry(24.8, 1.2, 3.6), redMat);
+    eave.position.set(gx, 12.8, gz);
+    const neonStrip = new THREE.Mesh(new THREE.BoxGeometry(20.5, 0.45, 2.2), goldNeon);
+    neonStrip.position.set(gx, 10.6, gz);
+    this.scene.add(lintel, eave, neonStrip);
+    this.addSignBoard(
+      gx,
+      11.4,
+      gz + 1.15,
+      11.5,
+      2.3,
+      0,
+      'НЕОН-ЧАЙНАТАУН',
+      'КИБЕР-КВАРТАЛ • НОЧНОЙ РЫНОК',
+      '#450a0a',
+      '#facc15',
+      '#f43f5e'
+    );
+
+    // Suspended glowing crimson lantern garlands over the street!
+    for (let i = -3; i <= 3; i++) {
+      const l = new THREE.Mesh(new THREE.SphereGeometry(0.65, 8, 8), lanternMat);
+      l.scale.set(1, 1.25, 1);
+      l.position.set(gx + i * 2.8, 9.3 - Math.abs(i) * 0.12, gz - 14);
+      const l2 = l.clone();
+      l2.position.z = gz + 14;
+      this.scene.add(l, l2);
+    }
+
+    // Viki's Cyber Hideout marker roof dish at (-210, -210)
+    const vx = LANDMARKS.vikiHideout.x;
+    const vz = LANDMARKS.vikiHideout.z;
+    const dishMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.72, roughness: 0.28 });
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.4, 4.2, 8), dishMat);
+    hub.position.set(vx, 2.1, vz - 6);
+    this.addSignBoard(vx, 5.2, vz - 6, 7.6, 2.0, 0, 'ШТАБ ВИКИ', 'СЕТЬ «НЕОН» • ЧАЙНАТАУН', '#0b1120', '#05d9e8', '#f43f5e');
+    this.scene.add(hub);
+  }
+
+  /**
+   * GTA-VI EXPANSION DISTRICT 2: БЭЙСАЙД-МАРИНА (Yacht Promenade, Cantilever Club & Turquoise Pier!)
+   */
+  private buildBaysideMarinaDistrict(): void {
+    const mx = LANDMARKS.baysideMarina.x;
+    const mz = LANDMARKS.baysideMarina.z;
+    const deckMat = new THREE.MeshStandardMaterial({ color: 0x7c5c3b, roughness: 0.78 });
+    const cyanNeon = this.getNeonTrimMaterial(0x06b6d4);
+
+    // Wide waterfront boardwalk & pier extending toward ocean
+    const promenade = new THREE.Mesh(new THREE.BoxGeometry(92, 0.55, 22), deckMat);
+    promenade.position.set(mx + 22, 0.28, mz);
+    promenade.receiveShadow = true;
+    this.scene.add(promenade);
+
+    const fingerPier = new THREE.Mesh(new THREE.BoxGeometry(58, 0.45, 7.5), deckMat);
+    fingerPier.position.set(mx + 62, 0.25, mz + 16);
+    this.scene.add(fingerPier);
+
+    // Cantilever Glass Bayside Yacht Club
+    this.addBuilding(mx - 12, mz - 22, 24, 18, 17, 'modern', 0xf0fdfa, undefined, 0x06b6d4, {
+      archShape: 'cantilever',
+    });
+    this.addSignBoard(
+      mx - 12,
+      18.2,
+      mz - 12,
+      10.5,
+      2.3,
+      0,
+      'БЭЙСАЙД-МАРИНА',
+      'ЯХТ-КЛУБ • ЛАУНЖ • ПРИЧАЛ',
+      '#083344',
+      '#22d3ee',
+      '#facc15'
+    );
+
+    // Turquoise glowing pier bollards & palm row
+    for (let i = -3; i <= 3; i++) {
+      const bx = mx + i * 13;
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 2.2, 8), cyanNeon);
+      post.position.set(bx, 1.35, mz + 10.2);
+      this.scene.add(post);
+      if (i % 2 === 0) this.addPalmTree(bx, mz - 9.5);
+    }
+
+    // Moored yachts bobbing in Bayside Marina!
+    this.buildYacht(mx + 56, mz + 28, Math.PI * 0.5, 0xf8fafc, 0x06b6d4, 0.4);
+    this.buildYacht(mx + 78, mz + 4, Math.PI * 0.5, 0x1e293b, 0xf59e0b, 1.9);
+  }
+
+  /**
+   * GTA-VI EXPANSION DISTRICT 3: ВИСТА-ХАЙТС (Hillside Millionaire Villas, Infinity Pools & Panoramic Lookout!)
+   */
+  private buildVistaHeightsDistrict(): void {
+    const roadMat = new THREE.MeshStandardMaterial({ map: this.textures.roadEW, roughness: 0.84, metalness: 0.08 });
+    this.wetRoadMats.push(roadMat);
+    const terraceMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.72 });
+    const poolMat = new THREE.MeshStandardMaterial({
+      color: 0x06b6d4,
+      emissive: 0x0891b2,
+      emissiveIntensity: 0.6,
+      roughness: 0.12,
+      metalness: 0.45,
+    });
+    const purpleNeon = this.getNeonTrimMaterial(0xa855f7);
+
+    // Scenic North Vista Boulevard linking Downtown North to Vista Heights!
+    const mainRoad = new THREE.Mesh(new THREE.PlaneGeometry(240, 14), roadMat);
+    mainRoad.rotation.x = -Math.PI / 2;
+    mainRoad.position.set(225, 0.04, -345);
+    const connector = new THREE.Mesh(new THREE.PlaneGeometry(14, 115), roadMat);
+    connector.rotation.x = -Math.PI / 2;
+    connector.position.set(175, 0.04, -295);
+    this.scene.add(mainRoad, connector);
+
+    // Panoramic Vista Lookout Observatory Deck (x = 220, z = -360)
+    const lx = LANDMARKS.vistaLookout.x;
+    const lz = LANDMARKS.vistaLookout.z;
+    const plaza = new THREE.Mesh(new THREE.CylinderGeometry(16, 17, 0.65, 24), terraceMat);
+    plaza.position.set(lx, 0.32, lz);
+    const haloRing = new THREE.Mesh(new THREE.TorusGeometry(15.6, 0.35, 8, 28), purpleNeon);
+    haloRing.rotation.x = Math.PI / 2;
+    haloRing.position.set(lx, 0.75, lz);
+    this.scene.add(plaza, haloRing);
+    this.addSignBoard(
+      lx,
+      5.2,
+      lz - 15,
+      11.5,
+      2.3,
+      0,
+      'ВИСТА-ХАЙТС',
+      'ОБЗОРНАЯ ПЛОЩАДКА • ВИЛЛЫ',
+      '#1e1b4b',
+      '#e9d5ff',
+      '#a855f7'
+    );
+
+    // Luxury Cantilever & L-Wing Millionaire Villas + Glowing Infinity Pools!
+    const villas: [number, number, number, number, number, 'cantilever' | 'l_wing'][] = [
+      [148, -395, 26, 20, 13, 'cantilever'],
+      [265, -395, 32, 22, 16, 'l_wing'], // Krass Financier Villa (M11 target!)
+      [325, -335, 24, 22, 14, 'cantilever'],
+      [148, -305, 22, 18, 12, 'l_wing'],
+    ];
+    for (const [vx, vz, vw, vd, vh, shape] of villas) {
+      this.addBuilding(vx, vz, vw, vd, vh, 'modern', 0xf8fafc, undefined, 0xa855f7, { archShape: shape });
+      const pool = new THREE.Mesh(new THREE.BoxGeometry(11, 0.35, 5.5), poolMat);
+      pool.position.set(vx, 0.25, vz + vd * 0.5 + 5.5);
+      this.scene.add(pool);
+      this.addPalmTree(vx - vw * 0.52, vz + vd * 0.45);
+      this.addPalmTree(vx + vw * 0.52, vz + vd * 0.45);
+    }
+  }
+
+  /**
+   * GTA-VI EXPANSION DISTRICT 4: КАНЬОН-СПИДВЕЙ И СКЛАД-13 (Race Oval, Stunt Ramps, Floodlights & Danny's Bunker!)
+   */
+  private buildCanyonSpeedwayDistrict(): void {
+    const cx = LANDMARKS.canyonSpeedway.x;
+    const cz = LANDMARKS.canyonSpeedway.z;
+    const dirtMat = new THREE.MeshStandardMaterial({ color: 0x78553a, roughness: 0.92 });
+    const trackMat = new THREE.MeshStandardMaterial({ map: this.textures.roadEW, roughness: 0.82, metalness: 0.08 });
+    this.wetRoadMats.push(trackMat);
+    const goldNeon = this.getNeonTrimMaterial(0xfacc15);
+
+    // Canyon Speedway dusty infield + paved racing ring!
+    const infield = new THREE.Mesh(new THREE.CircleGeometry(72, 28), dirtMat);
+    infield.rotation.x = -Math.PI / 2;
+    infield.position.set(cx, 0.025, cz);
+    const ovalTrack = new THREE.Mesh(new THREE.RingGeometry(46, 68, 32), trackMat);
+    ovalTrack.rotation.x = -Math.PI / 2;
+    ovalTrack.position.set(cx, 0.045, cz);
+    this.scene.add(infield, ovalTrack);
+
+    // Connector road south to Steel-City & Airport SVX!
+    const accessRoad = new THREE.Mesh(new THREE.PlaneGeometry(14, 120), trackMat);
+    accessRoad.rotation.x = -Math.PI / 2;
+    accessRoad.position.set(cx + 35, 0.04, cz + 78);
+    this.scene.add(accessRoad);
+
+    // Grandstand + Giant Speedway Arch Sign!
+    const standMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.72, metalness: 0.35 });
+    const stand = new THREE.Mesh(new THREE.BoxGeometry(44, 9.5, 11), standMat);
+    stand.position.set(cx, 4.75, cz - 78);
+    this.scene.add(stand);
+    this.colliders.push({
+      minX: cx - 22,
+      maxX: cx + 22,
+      minZ: cz - 83.5,
+      maxZ: cz - 72.5,
+      height: 9.5,
+    });
+    this.addSignBoard(
+      cx,
+      12.2,
+      cz - 72,
+      15,
+      2.8,
+      0,
+      'КАНЬОН-СПИДВЕЙ',
+      'ТРЕК • ТРАМПЛИНЫ • СКЛАД-13',
+      '#1c1917',
+      '#facc15',
+      '#ef4444'
+    );
+
+    // Sawtooth Warehouse «Склад-13» & Danny's Bunker!
+    this.addBuilding(cx - 58, cz + 48, 28, 22, 12, 'industrial', 0xd6d3d1, undefined, 0xf97316, {
+      archShape: 'sawtooth',
+    });
+    const bx = LANDMARKS.dannyBunker.x;
+    const bz = LANDMARKS.dannyBunker.z;
+    this.addBuilding(bx, bz, 20, 16, 9, 'industrial', 0xcbd5e1, undefined, 0xfacc15, { archShape: 'l_wing' });
+    this.addSignBoard(
+      bx,
+      10.6,
+      bz + 8.5,
+      9.5,
+      2.1,
+      0,
+      'БУНКЕР ДЭННИ',
+      'СКЛАД-13 • ЗАЩИЩЁННАЯ БАЗА',
+      '#0f172a',
+      '#facc15',
+      '#38bdf8'
+    );
+
+    // Stunt Launch Ramp right on the Speedway straight!
+    const rampMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.45, metalness: 0.35 });
+    const ramp = new THREE.Mesh(new THREE.BoxGeometry(9.5, 2.2, 14), rampMat);
+    ramp.position.set(cx, 1.0, cz + 56);
+    ramp.rotation.x = -0.22;
+    const rampLight = new THREE.Mesh(new THREE.BoxGeometry(9.8, 0.35, 0.45), goldNeon);
+    rampLight.position.set(cx, 2.35, cz + 49);
+    this.scene.add(ramp, rampLight);
+    this.stuntRamps.push({
+      x: cx,
+      z: cz + 56,
+      halfW: 5.0,
+      halfL: 7.2,
+      height: 3.1,
+      dirX: 0,
+      dirZ: -1,
+    });
+  }
+
+  /**
+   * GTA-VI WEATHER-REACTIVE RAIN PUDDLES: Shimmering reflective street pools that emerge in Rain & Storm!
+   */
+  private buildRainPuddles(): void {
+    this.wetPuddleMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0c4a6e,
+      emissiveIntensity: 0.35,
+      roughness: 0.04,
+      metalness: 0.92,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const group = new THREE.Group();
+    const puddleGeo = new THREE.CircleGeometry(1, 14);
+    puddleGeo.rotateX(-Math.PI / 2);
+
+    let seed = 91823;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+
+    // Scatter glossy street puddles along intersections & main boulevards
+    for (const rx of ROAD_COORDS) {
+      for (const rz of ROAD_COORDS) {
+        if (rand() < 0.32) continue;
+        const m = new THREE.Mesh(puddleGeo, this.wetPuddleMat);
+        const sx = 2.6 + rand() * 3.4;
+        const sz = 2.2 + rand() * 3.2;
+        m.scale.set(sx, 1, sz);
+        m.position.set(rx + (rand() - 0.5) * 9, 0.048, rz + (rand() - 0.5) * 9);
+        group.add(m);
+      }
+    }
+    group.visible = false;
+    this.wetPuddlesGroup = group;
+    this.scene.add(group);
   }
 
   /**
@@ -3850,6 +4538,13 @@ export class CityWorld {
       }
     }
 
+    // === GTA-VI WEATHER-REACTIVE BUILDINGS, ROADS, PUDDLES, NEON & STORM BEACONS ===
+    const targetWet =
+      this.weather === 'storm' ? 1.0 : this.weather === 'rain' ? 0.85 : this.weather === 'fog' ? 0.3 : 0.0;
+    const wetRate = targetWet > this.wetness ? 0.38 : 0.2;
+    this.wetness = THREE.MathUtils.lerp(this.wetness, targetWet, Math.min(1, dt * wetRate));
+    this.updateWeatherReactiveSurfaces(elapsed);
+
     for (const prop of this.destructibles) {
       if (prop.knocked && prop.fallTimer < 1) {
         prop.fallTimer = Math.min(1, prop.fallTimer + dt * 3.2);
@@ -3857,6 +4552,69 @@ export class CityWorld {
         prop.mesh.rotation.x = prop.fallDirZ * angle;
         prop.mesh.rotation.z = -prop.fallDirX * angle;
       }
+    }
+  }
+
+  /**
+   * GTA-VI Weather-Reactive Architecture & Street Surfaces:
+   * - Rain/Storm/Fog smoothly transforms building facades (wet glossy sheen, damp darkening, warm storm interiors),
+   *   asphalt roads (mirror-wet specular roughness), shimmering street puddles, neon bloom/storm flicker,
+   *   skyscraper aviation beacons, and lightning rim flashes — with ZERO extra draw calls!
+   */
+  private updateWeatherReactiveSurfaces(elapsed: number): void {
+    const w = this.wetness;
+    const isStorm = this.weather === 'storm';
+    const isFog = this.weather === 'fog';
+    const flash = this.lightningFlash;
+
+    // 1. Building facades: damp color absorption + glossy wet specular sheen + lightning bounce!
+    const dampMul = 1.0 - w * 0.16 + flash * 0.28;
+    for (let i = 0; i < this.facadeWeatherMeta.length; i++) {
+      const fm = this.facadeWeatherMeta[i];
+      fm.mat.roughness = THREE.MathUtils.lerp(fm.baseRoughness, fm.isReflective ? 0.05 : 0.24, w);
+      fm.mat.metalness = Math.min(0.94, fm.baseMetalness + w * (fm.isReflective ? 0.28 : 0.3));
+      fm.mat.color.copy(fm.baseColor).multiplyScalar(dampMul);
+    }
+
+    // 2. Asphalt roads & sidewalks: turn slick specular mirror-wet in rain/storm!
+    const roadRough = THREE.MathUtils.lerp(0.86, 0.14, w);
+    const roadMetal = THREE.MathUtils.lerp(0.08, 0.48, w);
+    const roadTint = 1.0 - w * 0.24 + flash * 0.22;
+    for (let i = 0; i < this.wetRoadMats.length; i++) {
+      const rm = this.wetRoadMats[i];
+      rm.roughness = roadRough;
+      rm.metalness = roadMetal;
+      rm.color.setRGB(roadTint, roadTint, Math.min(1, roadTint + w * 0.04));
+    }
+
+    // 3. Reflective street rain puddles fade in smoothly & catch sky/neon/lightning!
+    if (this.wetPuddlesGroup && this.wetPuddleMat) {
+      const showPuddles = w > 0.06;
+      this.wetPuddlesGroup.visible = showPuddles;
+      if (showPuddles) {
+        this.wetPuddleMat.opacity = Math.min(0.64, (w - 0.06) * 0.68);
+        this.wetPuddleMat.emissiveIntensity = 0.28 + this.nightFactor * 0.55 + flash * 1.4;
+        this.wetPuddleMat.color.copy(this.cHorizon).lerp(this.cTmp.setHex(0x38bdf8), 0.35 + this.nightFactor * 0.35);
+      }
+    }
+
+    // 4. Neon trims & storefront signs: glow stronger in rain/fog/night + electrical buzz flicker in storms!
+    const neonBase = 1.2 + this.nightFactor * 0.95 + w * 0.65 + (isFog ? 0.45 : 0);
+    for (let i = 0; i < this.neonTrimMats.length; i++) {
+      const nt = this.neonTrimMats[i];
+      let flicker = 1.0;
+      if (isStorm) {
+        const wave = Math.sin(elapsed * 23 + nt.phase * 7) * Math.sin(elapsed * 9.3 + nt.phase);
+        flicker = wave > 0.72 ? 0.42 : 1.0 + flash * 0.35;
+      }
+      nt.mat.emissiveIntensity = neonBase * flicker;
+    }
+
+    // 5. Skyscraper aviation & storm beacons pulse dramatically through storm clouds & fog!
+    if (this.stormBeaconMat) {
+      const pulse = 0.5 + 0.5 * Math.sin(elapsed * (isStorm ? 6.5 : 3.2));
+      const beaconBoost = isStorm ? 4.2 : isFog ? 3.2 : 0.7 + this.nightFactor * 2.2;
+      this.stormBeaconMat.emissiveIntensity = 0.35 + pulse * beaconBoost;
     }
   }
 
@@ -3918,6 +4676,8 @@ export class CityWorld {
       sunInt *= 0.76;
       starOpacity *= 0.25;
       sunGlow *= 0.35;
+      winEmissive = Math.max(winEmissive, 0.75);
+      lampEmissive = Math.max(lampEmissive, 1.85);
     }
 
     (this.scene.background as THREE.Color).copy(this.cHorizon);

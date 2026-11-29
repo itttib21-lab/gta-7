@@ -207,6 +207,7 @@ export class Game {
   private vigilanteLevel = 0;
 
   private freeRoamMode = false;
+  private unlockedProtagonists: Set<ProtagonistId> = new Set(['mateo']);
   private completedSideMissions: Set<PostStoryMissionId> = new Set();
   private collectedBriefcases: Set<number> = new Set();
 
@@ -564,9 +565,25 @@ export class Game {
     const fortSub = this.spawnVehicle('sub', 280, 445, Math.PI / 2, 'parked', 0x06b6d4);
     fortSub.y = -0.1;
 
-    // 36 Ambient smart traffic cars (including Yellow Taxis, Delivery Vans & calm patrolling Cruisers!)
-    const trafficTypes: VehicleType[] = ['sedan', 'sedan', 'suv', 'sports', 'van', 'sedan'];
-    for (let i = 0; i < 36; i++) {
+    // === 9–12. 4 BRAND-NEW GTA-VI EXPANSION DISTRICTS & NEW VEHICLES! ===
+    // 9. Neon-Chinatown: Cyberbike «Вайпер-900» & Retro Muscle «Валькирия V8»!
+    this.spawnVehicle('moto', LANDMARKS.chinatownArch.x + 12, LANDMARKS.chinatownArch.z + 16, 0, 'parked', 0xff2a6d);
+    this.spawnVehicle('muscle', LANDMARKS.vikiHideout.x + 14, LANDMARKS.vikiHideout.z + 12, Math.PI / 2, 'parked', 0xf59e0b);
+    // 10. Bayside Marina: Hypercar «Солярис Apex» & Muscle V8 along the yacht promenade!
+    this.spawnVehicle('supercar', LANDMARKS.baysideMarina.x - 24, LANDMARKS.baysideMarina.z + 4, Math.PI / 2, 'parked', 0x05d9e8);
+    this.spawnVehicle('muscle', LANDMARKS.baysideMarina.x - 42, LANDMARKS.baysideMarina.z - 12, 0, 'parked', 0xdc2626);
+    // 11. Vista Heights: Millionaire «Солярис Apex» & Cyberbike at the panoramic lookout!
+    this.spawnVehicle('supercar', LANDMARKS.vistaLookout.x + 16, LANDMARKS.vistaLookout.z + 14, -Math.PI / 2, 'parked', 0xa855f7);
+    this.spawnVehicle('moto', LANDMARKS.vistaVilla.x - 16, LANDMARKS.vistaVilla.z + 24, 0, 'parked', 0x05d9e8);
+    // 12. Canyon Speedway & Bunker: Lifted 6x6 Monster Truck «Голиаф 6x6» & Track Muscle V8!
+    this.spawnVehicle('monster', LANDMARKS.dannyBunker.x + 14, LANDMARKS.dannyBunker.z + 12, -Math.PI / 2, 'parked', 0x14532d);
+    this.spawnVehicle('muscle', LANDMARKS.canyonSpeedway.x + 54, LANDMARKS.canyonSpeedway.z, Math.PI, 'parked', 0xfacc15);
+    // Plus a Cyberbike & Muscle parked right in Central Santa Vera for instant discovery!
+    this.spawnVehicle('moto', LANDMARKS.garageSpawn.x + 18, LANDMARKS.garageSpawn.z + 12, Math.PI / 2, 'parked', 0x22c55e);
+
+    // 40 Ambient smart traffic cars (including Muscle V8s, Hypercars, Cyberbikes, Taxis, Vans & Cruisers!)
+    const trafficTypes: VehicleType[] = ['sedan', 'muscle', 'suv', 'sports', 'moto', 'van', 'supercar', 'sedan'];
+    for (let i = 0; i < 40; i++) {
       const axis: 'x' | 'z' = i % 2 === 0 ? 'x' : 'z';
       const roadIdx = (i % (ROAD_COORDS.length - 2)) + 1;
       const dir: 1 | -1 = i % 3 === 0 ? -1 : 1;
@@ -620,6 +637,13 @@ export class Game {
       [118, -518, 'walk', 'vendor'],
       [62, 430, 'walk', 'civilian'],
       [-125, 428, 'walk', 'vendor'],
+      // Neon-Chinatown, Bayside Marina, Vista Heights & Canyon Speedway citizens!
+      [LANDMARKS.chinatownArch.x - 10, LANDMARKS.chinatownArch.z + 10, 'chat', 'vendor'],
+      [LANDMARKS.chinatownArch.x + 12, LANDMARKS.chinatownArch.z - 10, 'walk', 'clubber'],
+      [LANDMARKS.baysideMarina.x - 10, LANDMARKS.baysideMarina.z + 4, 'beach_chill', 'beach'],
+      [LANDMARKS.baysideMarina.x + 18, LANDMARKS.baysideMarina.z - 4, 'walk', 'suit'],
+      [LANDMARKS.vistaLookout.x - 6, LANDMARKS.vistaLookout.z + 6, 'chat', 'suit'],
+      [LANDMARKS.canyonSpeedway.x + 12, LANDMARKS.canyonSpeedway.z - 64, 'dance', 'clubber'],
     ];
     for (const [nx, nz, act, app] of newDistrictNpcs) {
       const safe = this.world.resolveCircleCollision(nx, nz, 0.7);
@@ -1025,6 +1049,10 @@ export class Game {
         police: 2500,
         swat: 7200,
         boss: 5000,
+        muscle: 1650,
+        supercar: 3200,
+        moto: 1250,
+        monster: 2900,
       };
       const cost = prices[vtype] ?? 1200;
       if (this.cash < cost) return `Нужно $${cost.toLocaleString('en-US')}!`;
@@ -1157,7 +1185,36 @@ export class Game {
   // LIFECYCLE, PROTAGONISTS & ABILITIES
   // ==========================================
 
+  private unlockProtagonist(id: ProtagonistId, silent = false): void {
+    const already = this.unlockedProtagonists.has(id);
+    this.unlockedProtagonists.add(id);
+    if (!already && !silent) {
+      const spec = PROTAGONISTS[id];
+      this.audio.playMissionComplete();
+      this.hud.showToast(
+        `🔓 ОТКРЫТ НОВЫЙ ПЕРСОНАЖ: ${spec.name}! Переключение на [T] или в Смартфоне [Tab]`,
+        spec.accent
+      );
+    }
+    this.saveProgress();
+  }
+
   private switchProtagonist(id: ProtagonistId, silent = false): void {
+    // Story Mode Progressive Character Unlock Enforcement!
+    if (!silent && !this.freeRoamMode && !this.unlockedProtagonists.has(id)) {
+      const unlockHint =
+        id === 'viki'
+          ? '🔒 Вики Лоренц откроется после миссии M3 «Сервер на причале»!'
+          : id === 'danny'
+          ? '🔒 Дэнни Ковач откроется после миссии M6 «Архив Сталь-Сити»!'
+          : '🔒 Персонаж ещё не открыт по сюжету!';
+      this.audio.playUiClick();
+      this.hud.showToast(unlockHint, '#f59e0b');
+      return;
+    }
+    if (silent) {
+      this.unlockedProtagonists.add(id);
+    }
     if (this.player.protagonist === id) return;
     this.player.setProtagonist(id);
     this.player.specialActiveTimer = 0;
@@ -1171,8 +1228,18 @@ export class Game {
   }
 
   private cycleProtagonist(): void {
-    const idx = PROTAGONIST_ORDER.indexOf(this.player.protagonist);
-    const next = PROTAGONIST_ORDER[(idx + 1) % PROTAGONIST_ORDER.length];
+    const available = this.freeRoamMode
+      ? PROTAGONIST_ORDER
+      : PROTAGONIST_ORDER.filter((id) => this.unlockedProtagonists.has(id));
+    if (available.length <= 1) {
+      this.hud.showToast(
+        '🔒 Пока доступен только Матео — пройди миссию M3 чтобы открыть Вики (и M6 для Дэнни)!',
+        '#f59e0b'
+      );
+      return;
+    }
+    const idx = available.indexOf(this.player.protagonist);
+    const next = available[(idx + 1) % available.length];
     this.switchProtagonist(next);
   }
 
@@ -1261,6 +1328,7 @@ export class Game {
     this.missions.abortMission(this.createMissionHost());
     this.stopSideActivities();
     this.freeRoamMode = false;
+    this.unlockedProtagonists = new Set(['mateo']);
     this.sittingBench = null;
     this.missions.completedMissions.clear();
     this.completedSideMissions.clear();
@@ -1318,6 +1386,7 @@ export class Game {
     this.missions.abortMission(this.createMissionHost());
     this.stopSideActivities();
     this.freeRoamMode = true;
+    this.unlockedProtagonists = new Set(['mateo', 'viki', 'danny']);
     this.sittingBench = null;
     this.syncBriefcaseVisibility();
     this.cash = Math.max(this.cash, 7500);
@@ -1363,6 +1432,7 @@ export class Game {
       setWantedLevel: (stars) => this.setWantedLevel(stars),
       setWeather: (w) => this.world.setWeather(w),
       setProtagonist: (p) => this.switchProtagonist(p, true),
+      unlockProtagonist: (p) => this.unlockProtagonist(p),
       queueDialogue: (lines) => this.queueDialogue(lines),
       unlockWeapon: (w, ammo) => {
         this.player.unlockWeapon(w, ammo);
@@ -1385,8 +1455,9 @@ export class Game {
             missionId: mission.id,
             title: mission.title,
             rewardCash: mission.rewardCash,
-            unlockWeapon: mission.id === 4 ? 'smg' : mission.id === 6 ? 'rifle' : undefined,
-            ammo: mission.id === 4 ? 160 : mission.id === 6 ? 150 : undefined,
+            unlockWeapon:
+              mission.id === 3 ? 'smg' : mission.id === 6 ? 'rifle' : mission.id === 12 ? 'grenade' : undefined,
+            ammo: mission.id === 3 ? 160 : mission.id === 6 ? 160 : mission.id === 12 ? 10 : undefined,
             isFinal,
           });
           this.lastCoopMissionHash = '';
@@ -1404,7 +1475,7 @@ export class Game {
           this.hud.showBanner('mission_complete', mission);
         }
         if (mission.id === 5) {
-          this.spawnVehicle('sports', LANDMARKS.garageCarBay.x, LANDMARKS.garageCarBay.z, 0, 'parked', 0x05d9e8);
+          this.spawnVehicle('supercar', LANDMARKS.garageCarBay.x, LANDMARKS.garageCarBay.z, 0, 'parked', 0x05d9e8);
         }
       },
       onMissionFailed: (reason: string) => {
@@ -2549,7 +2620,10 @@ export class Game {
       } else if (code === 'Space' && !this.player.vehicle && !this.mpPassenger && !this.carjackState && this.player.alive) {
         e.preventDefault();
         if (this.sittingBench) this.standUpFromBench();
-        else this.triggerOnFootJumpOrRoll();
+        else this.triggerOnFootJumpOrRoll(false);
+      } else if (code === 'AltLeft' && !this.player.vehicle && !this.mpPassenger && !this.carjackState && this.player.alive) {
+        e.preventDefault();
+        if (!this.sittingBench) this.triggerOnFootJumpOrRoll(true);
       } else if (code === 'KeyH' && this.player.vehicle) {
         this.handleCarHorn();
       } else if (code === 'KeyL' && this.player.vehicle) {
@@ -3010,7 +3084,7 @@ export class Game {
     }
   }
 
-  private triggerOnFootJumpOrRoll(): void {
+  private triggerOnFootJumpOrRoll(forceRoll = false): void {
     if (this.player.dodgeRollTimer > 0 || this.player.jumpTimer > 0 || this.player.bailoutTimer > 0) return;
 
     let forward = 0;
@@ -3020,8 +3094,10 @@ export class Game {
     if (this.keys.has('KeyA')) strafe += 1;
     if (this.keys.has('KeyD')) strafe -= 1;
 
-    if (forward !== 0 || strafe !== 0) {
-      // Tactical 360° Combat Dodge Roll in movement direction!
+    // Combat Dodge Roll triggers ONLY when actively firing/aiming while moving, or explicitly via Left Alt!
+    // Normal Spacebar while standing OR running ALWAYS executes a clean athletic Jump!
+    const wantsRoll = (forceRoll || this.mouseDown) && (forward !== 0 || strafe !== 0);
+    if (wantsRoll) {
       const len = Math.hypot(forward, strafe);
       const nf = forward / len;
       const ns = strafe / len;
@@ -3037,9 +3113,11 @@ export class Game {
       this.audio.playDodgeRoll();
       this.particles.spawnSmoke(this.player.x, 0.25, this.player.z, 0xcbd5e1, 0.65, 0.35);
     } else {
-      // Athletic Standing Jump!
+      // Athletic Standing OR Running Jump (3-phase parabolic leap in CharacterRig!)
       this.player.jumpTimer = this.player.jumpDuration;
+      this.player.reloadTimer = 0;
       this.audio.playDodgeRoll();
+      this.particles.spawnSmoke(this.player.x, 0.15, this.player.z, 0xdbeafe, 0.45, 0.24);
     }
   }
 
@@ -4060,7 +4138,8 @@ export class Game {
     if (this.keys.has('KeyD')) strafe -= 1;
 
     const sprinting = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
-    const moveSpd = insideRoom ? (sprinting ? 6.6 : 4.5) : sprinting ? 9.8 : 5.7;
+    const jumpBoost = this.player.jumpTimer > 0.08 ? 1.12 : 1.0;
+    const moveSpd = (insideRoom ? (sprinting ? 6.6 : 4.5) : sprinting ? 9.8 : 5.7) * jumpBoost;
 
     let speed = 0;
     if (forward !== 0 || strafe !== 0) {
@@ -4097,9 +4176,13 @@ export class Game {
     let pose: IdlePose = 'idle';
     let animProg = 0;
     if (this.player.jumpTimer > 0) {
+      const prevJump = this.player.jumpTimer;
       this.player.jumpTimer = Math.max(0, this.player.jumpTimer - dt);
       pose = 'jump';
       animProg = 1 - this.player.jumpTimer / Math.max(0.01, this.player.jumpDuration);
+      if (prevJump > 0 && this.player.jumpTimer === 0) {
+        this.particles.spawnSmoke(this.player.x, 0.14, this.player.z, 0xcbd5e1, 0.42, 0.22);
+      }
     } else if (this.player.reloadTimer > 0) {
       this.player.reloadTimer = Math.max(0, this.player.reloadTimer - dt);
       pose = 'reload';
@@ -4177,6 +4260,17 @@ export class Game {
     this.player.y = v.y;
     this.player.z = v.z;
     this.player.yaw = v.yaw;
+
+    // Visible seated rider leaning dynamically into turns on open motorcycles («Вайпер-900»)!
+    if (v.spec.isMoto) {
+      this.player.rootGroup.visible = true;
+      const sinY = Math.sin(v.yaw);
+      const cosY = Math.cos(v.yaw);
+      this.player.rootGroup.position.set(v.x - sinY * 0.14, v.y + 0.16, v.z - cosY * 0.14);
+      this.player.rootGroup.rotation.set(0, v.yaw, 0);
+      this.player.rig.root.rotation.z = v.rig.bodyGroup.rotation.z;
+      this.player.rig.animate(dt, 0, false, 0, 'bike_ride', steer);
+    }
 
     if (!this.isDraggingCamera && Math.abs(v.speed) > 1.5) {
       const targetCam = v.speed >= -0.5 ? v.yaw : v.yaw + Math.PI;
@@ -5327,6 +5421,9 @@ export class Game {
       armor: this.player.armor,
       maxArmor: this.player.maxArmor,
       protagonist: this.player.protagonist,
+      unlockedProtagonists: this.freeRoamMode
+        ? new Set<ProtagonistId>(['mateo', 'viki', 'danny'])
+        : this.unlockedProtagonists,
       specialMeter: this.player.specialMeter,
       specialActive: this.player.specialActiveTimer > 0,
       wantedLevel: this.wantedLevel,
@@ -6276,6 +6373,7 @@ export class Game {
         activeOutfit: this.player.activeOutfit,
         hasPetDog: !!this.petDog,
         activeProtagonist: this.player.protagonist,
+        unlockedProtagonists: Array.from(this.unlockedProtagonists),
         timeOfDay: this.world.timeOfDay,
         stats: {
           missionsCompleted: this.missions.completedMissions.size,
@@ -6303,7 +6401,19 @@ export class Game {
       this.ownedBusinesses = new Set(data.ownedBusinesses ?? []);
       this.ownedOutfits = new Set(data.ownedOutfits ?? ['default']);
       if (data.hasPetDog) this.spawnPetDog();
-      if (data.activeProtagonist) this.player.setProtagonist(data.activeProtagonist);
+      if (Array.isArray(data.unlockedProtagonists) && data.unlockedProtagonists.length > 0) {
+        this.unlockedProtagonists = new Set(data.unlockedProtagonists);
+      } else {
+        // Backwards-compatible unlock inference from completed story missions!
+        this.unlockedProtagonists = new Set<ProtagonistId>(['mateo']);
+        if (this.missions.completedMissions.has(3)) this.unlockedProtagonists.add('viki');
+        if (this.missions.completedMissions.has(6)) this.unlockedProtagonists.add('danny');
+      }
+      if (data.activeProtagonist && this.unlockedProtagonists.has(data.activeProtagonist)) {
+        this.player.setProtagonist(data.activeProtagonist);
+      } else {
+        this.player.setProtagonist('mateo');
+      }
       if (data.activeOutfit) this.player.applyOutfit(data.activeOutfit);
       if (data.timeOfDay !== undefined) this.world.setTimeOfDay(data.timeOfDay);
       this.player.unlockedWeapons = new Set(data.unlockedWeapons ?? ['fists', 'pistol']);

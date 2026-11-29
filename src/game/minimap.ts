@@ -136,8 +136,29 @@ export class MinimapRenderer {
     ctx.fillStyle = '#855836';
     ctx.fillRect(toX(288), toY(-6.5), 118 * scale, 13 * scale);
 
-    // Beach Marina Pier
+    // Beach Marina Pier & Bayside Marina Boardwalk
     ctx.fillRect(toX(344), toY(161.5), 44 * scale, 7 * scale);
+    ctx.fillStyle = '#0891b2';
+    ctx.fillRect(toX(LANDMARKS.baysideMarina.x - 24), toY(LANDMARKS.baysideMarina.z - 11), 92 * scale, 22 * scale);
+
+    // Canyon Speedway Oval Track (Northwest, x: -575, z: -365)
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = Math.max(2, 16 * scale);
+    ctx.beginPath();
+    ctx.arc(toX(LANDMARKS.canyonSpeedway.x), toY(LANDMARKS.canyonSpeedway.z), 57 * scale, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Vista Heights Panoramic Boulevard & Lookout (Northeast Hills)
+    ctx.fillStyle = '#384152';
+    ctx.fillRect(toX(105), toY(-352), 240 * scale, 14 * scale);
+    ctx.fillStyle = '#7e22ce';
+    ctx.beginPath();
+    ctx.arc(toX(LANDMARKS.vistaLookout.x), toY(LANDMARKS.vistaLookout.z), 16 * scale, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Neon-Chinatown subtle crimson plaza accent
+    ctx.fillStyle = 'rgba(244, 63, 94, 0.22)';
+    ctx.fillRect(toX(-245), toY(-245), 115 * scale, 115 * scale);
 
     // Lighthouse Island & Smuggler's Island
     ctx.fillStyle = '#c4a972';

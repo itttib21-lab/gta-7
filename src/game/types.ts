@@ -20,7 +20,20 @@ export interface WeaponSpec {
   explosive?: boolean;
 }
 
-export type VehicleType = 'sports' | 'sedan' | 'suv' | 'police' | 'swat' | 'van' | 'boss' | 'hovercar' | 'sub';
+export type VehicleType =
+  | 'sports'
+  | 'sedan'
+  | 'suv'
+  | 'police'
+  | 'swat'
+  | 'van'
+  | 'boss'
+  | 'hovercar'
+  | 'sub'
+  | 'muscle'
+  | 'supercar'
+  | 'moto'
+  | 'monster';
 
 export type WantedPhase = 'none' | 'pursuit' | 'searching';
 
@@ -66,6 +79,7 @@ export interface VehicleSpec {
   colors: number[];
   canFly?: boolean;
   isAquatic?: boolean;
+  isMoto?: boolean;
 }
 
 export type ProtagonistId = 'mateo' | 'viki' | 'danny';
@@ -242,6 +256,8 @@ export interface MissionDef {
   title: string;
   subtitle: string;
   protagonist: ProtagonistId;
+  unlocksProtagonist?: ProtagonistId;
+  arcLabel?: string;
   giver: CharacterId;
   giverName: string;
   startPos: { x: number; z: number };
@@ -452,6 +468,7 @@ export interface SaveData {
   activeOutfit?: OutfitStyleId;
   hasPetDog?: boolean;
   activeProtagonist?: ProtagonistId;
+  unlockedProtagonists?: ProtagonistId[];
   timeOfDay?: number;
   stats: {
     missionsCompleted: number;

@@ -42,7 +42,11 @@ export type IdlePose =
   | 'phone_call'
   | 'lean_cool'
   | 'aim_standoff'
-  | 'nod_agree';
+  | 'nod_agree'
+  | 'hack_tablet'
+  | 'celebrate'
+  | 'tactical_crouch'
+  | 'bike_ride';
 
 export interface PetDogRig {
   root: THREE.Group;
@@ -792,16 +796,56 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
     head.rotation.x *= 0.75;
     head.rotation.z *= 0.75;
 
+    // Helper that keeps firearms pointing dead-level horizontally forward (NEVER tilted up at the sky!)
+    const syncWeaponOrientation = (isAimingPose: boolean, recoilKick = 0) => {
+      if (currentWeapon === 'fists' || currentWeapon === 'grenade') {
+        weaponMount.rotation.set(0, 0, 0);
+        return;
+      }
+      // Counter-rotate BOTH torso pitch (body.rotation.x) AND shoulder pitch (rightArm.rotation.x)
+      // so the weapon barrel is ALWAYS dead-level horizontal (+Z) even while sprinting!
+      const parentPitchX = body.rotation.x + rightArm.rotation.x;
+      if (isAimingPose) {
+        weaponMount.rotation.x = -parentPitchX - recoilKick * 0.11;
+        weaponMount.rotation.y = 0;
+        weaponMount.rotation.z = 0;
+      } else {
+        // Tactical low-ready carry: barrel points slightly downward-forward (~+0.30 rad), NEVER upward!
+        weaponMount.rotation.x = -parentPitchX + 0.3;
+        weaponMount.rotation.y = 0.08;
+        weaponMount.rotation.z = 0;
+      }
+    };
+
     if (idlePose === 'roll') {
-      // Full 360-degree forward combat dive-roll!
+      // Full 360-degree forward combat dive-roll elevated around hip center (never clips underground!)
       const p = Math.max(0, Math.min(1, actionProgress));
+      const arc = Math.sin(p * Math.PI);
       body.rotation.x = p * Math.PI * 2;
-      body.position.y = -0.32 * Math.sin(p * Math.PI) + 0.14;
-      leftArm.rotation.x = -1.6;
-      rightArm.rotation.x = -1.6;
-      leftLeg.rotation.x = 1.25;
-      rightLeg.rotation.x = 1.25;
+      body.position.y = 0.88 * arc + 0.08;
+      leftArm.rotation.x = -1.35;
+      rightArm.rotation.x = -1.35;
+      leftLeg.rotation.x = 1.05;
+      rightLeg.rotation.x = 1.05;
       head.rotation.y = 0;
+      syncWeaponOrientation(false);
+      return;
+    }
+
+    if (idlePose === 'bike_ride') {
+      // Aggressive cyber-bike riding posture leaning over handlebars!
+      const lean = Math.sin(idlePhase * 0.5) * 0.02;
+      body.rotation.x = 0.34 + lean;
+      body.position.y = -0.18;
+      leftArm.rotation.x = -1.25;
+      rightArm.rotation.x = -1.25;
+      leftArm.rotation.z = -0.22;
+      rightArm.rotation.z = 0.22;
+      leftLeg.rotation.x = -0.92;
+      rightLeg.rotation.x = -0.92;
+      head.rotation.x = -0.22;
+      head.rotation.y = 0;
+      syncWeaponOrientation(false);
       return;
     }
 
@@ -873,17 +917,63 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
     }
 
     if (idlePose === 'jump') {
-      // Dynamic airborne jump with tucked knees & balanced arms!
+      // Silky GTA VI Athletic Running Jump (Takeoff crouch -> Gravity parabola -> Running stride / Standing tuck -> Soft landing)!
       const p = Math.max(0, Math.min(1, actionProgress));
-      const air = Math.sin(p * Math.PI);
-      body.rotation.x = 0.14 * air;
-      leftLeg.rotation.x = -0.58 * air;
-      rightLeg.rotation.x = 0.48 * air;
-      leftArm.rotation.x = -1.25 * air;
-      rightArm.rotation.x = aiming && currentWeapon !== 'fists' ? -Math.PI * 0.47 : -1.1 * air;
-      leftArm.rotation.z = -0.35 * air;
-      rightArm.rotation.z = 0.35 * air;
-      body.position.y = 1.05 * air;
+      const isRunningJump = speed > 1.25;
+      const holdingGun = currentWeapon !== 'fists' && currentWeapon !== 'grenade';
+
+      if (p < 0.13) {
+        // Quick athletic knee-bend push-off
+        const t = p / 0.13;
+        body.position.y = -0.14 * Math.sin(t * Math.PI * 0.5);
+        body.rotation.x = (isRunningJump ? 0.24 : 0.16) * t;
+        leftLeg.rotation.x = -0.38 * t;
+        rightLeg.rotation.x = (isRunningJump ? 0.34 : -0.24) * t;
+        leftArm.rotation.x = 0.45 * t;
+        rightArm.rotation.x = aiming && holdingGun ? -Math.PI * 0.47 : holdingGun ? -0.35 : 0.35 * t;
+      } else if (p < 0.85) {
+        // True gravity parabola arc (peak height 1.02m)
+        const u = (p - 0.13) / 0.72;
+        const air = 4 * u * (1 - u);
+        const stride = Math.sin(u * Math.PI * 0.94);
+        body.position.y = (isRunningJump ? 1.02 : 0.94) * air;
+        if (isRunningJump) {
+          // Dynamic forward hurdle stride leap!
+          body.rotation.x = 0.18 * air + 0.08;
+          leftLeg.rotation.x = -0.82 * stride;
+          rightLeg.rotation.x = 0.64 * stride;
+          leftArm.rotation.x = -0.92 * stride;
+          rightArm.rotation.x =
+            aiming && holdingGun ? -Math.PI * 0.47 : holdingGun ? -0.45 : 0.65 * stride;
+          leftArm.rotation.z = -0.16 * air;
+          rightArm.rotation.z = aiming && holdingGun ? 0 : 0.16 * air;
+        } else {
+          // Clean vertical jump tuck
+          body.rotation.x = 0.1 * air;
+          leftLeg.rotation.x = -0.52 * air;
+          rightLeg.rotation.x = -0.34 * air;
+          leftArm.rotation.x = -0.85 * air;
+          rightArm.rotation.x = aiming && holdingGun ? -Math.PI * 0.47 : holdingGun ? -0.38 : -0.78 * air;
+          leftArm.rotation.z = -0.24 * air;
+          rightArm.rotation.z = aiming && holdingGun ? 0 : 0.24 * air;
+        }
+      } else {
+        // Cushioned landing compression seamlessly blending back into run stride
+        const l = (p - 0.85) / 0.15;
+        const land = Math.sin(l * Math.PI);
+        body.position.y = -0.13 * land;
+        body.rotation.x = (isRunningJump ? 0.2 : 0.14) * land;
+        leftLeg.rotation.x = -0.32 * land;
+        rightLeg.rotation.x = (isRunningJump ? 0.24 : -0.2) * land;
+        leftArm.rotation.x = -0.25 * land;
+        rightArm.rotation.x = aiming && holdingGun ? -Math.PI * 0.47 : holdingGun ? -0.32 : -0.2 * land;
+      }
+
+      if (aiming && (currentWeapon === 'smg' || currentWeapon === 'rifle')) {
+        leftArm.rotation.x = -1.3;
+        leftArm.rotation.z = 0.4;
+      }
+      syncWeaponOrientation(aiming && holdingGun, recoilTimer > 0 ? Math.sin(Math.min(1, recoilTimer * 6) * Math.PI) : 0);
       return;
     }
 
@@ -897,12 +987,14 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
       leftLeg.rotation.x *= 0.8;
       rightLeg.rotation.x *= 0.8;
       head.rotation.y = Math.sin(idlePhase * 1.4) * 0.32;
+      syncWeaponOrientation(false);
       return;
     }
 
     if (speed > 0.25) {
       walkPhase += dt * Math.min(14, speed * 1.9);
       const swing = Math.sin(walkPhase) * Math.min(0.85, speed * 0.12);
+      const holdingGun = currentWeapon !== 'fists' && currentWeapon !== 'grenade';
       leftLeg.rotation.x = swing;
       rightLeg.rotation.x = -swing;
       if (idlePose === 'panic') {
@@ -912,12 +1004,21 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
         rightArm.rotation.z = 0.2;
       } else {
         leftArm.rotation.x = -swing * 0.85;
-        rightArm.rotation.x = aiming && currentWeapon !== 'fists' ? -Math.PI * 0.47 : swing * 0.85;
+        rightArm.rotation.x =
+          aiming && holdingGun
+            ? -Math.PI * 0.47
+            : holdingGun
+            ? -0.36 + swing * 0.26
+            : swing * 0.85;
         leftArm.rotation.z *= 0.8;
         rightArm.rotation.z *= 0.8;
+        if (aiming && (currentWeapon === 'smg' || currentWeapon === 'rifle')) {
+          leftArm.rotation.x = -1.32;
+          leftArm.rotation.z = 0.42;
+        }
       }
       // Subtle athletic forward sprint lean!
-      if (speed > 6.5) body.rotation.x = 0.12;
+      if (speed > 6.5) body.rotation.x = 0.14;
       body.position.y = Math.abs(Math.cos(walkPhase)) * 0.06;
       head.rotation.y *= 0.85;
     } else {
@@ -1031,11 +1132,53 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
         rightArm.rotation.x = -0.52 - nod * 0.12;
         leftArm.rotation.z = -0.14;
         rightArm.rotation.z = 0.14;
+      } else if (idlePose === 'hack_tablet') {
+        // Viki typing rapidly on holographic cyber-deck!
+        const tap = Math.sin(idlePhase * 3.8);
+        body.position.y = -0.02 + Math.sin(idlePhase * 0.9) * 0.01;
+        body.rotation.x = 0.08;
+        head.rotation.x = 0.24;
+        head.rotation.y = Math.sin(idlePhase * 0.7) * 0.08;
+        leftArm.rotation.x = -1.08 + tap * 0.05;
+        leftArm.rotation.z = 0.28;
+        rightArm.rotation.x = -1.02 - tap * 0.08;
+        rightArm.rotation.z = -0.26;
+      } else if (idlePose === 'celebrate') {
+        // Victory double-fist pump + energetic bounce!
+        const pump = Math.sin(idlePhase * 2.4);
+        body.position.y = Math.max(0, pump) * 0.14;
+        leftArm.rotation.x = -2.4 + pump * 0.35;
+        rightArm.rotation.x = -2.4 - pump * 0.35;
+        leftArm.rotation.z = -0.35;
+        rightArm.rotation.z = 0.35;
+        head.rotation.x = -0.15;
+      } else if (idlePose === 'tactical_crouch') {
+        // Danny / SWAT low combat-ready stance with weapon leveled dead forward!
+        const breath = Math.sin(idlePhase * 1.1);
+        body.position.y = -0.22 + breath * 0.012;
+        body.rotation.x = 0.16;
+        body.rotation.y = -0.22;
+        leftLeg.rotation.x = -0.55;
+        rightLeg.rotation.x = 0.45;
+        rightArm.rotation.x = -Math.PI * 0.47;
+        leftArm.rotation.x = -1.3;
+        leftArm.rotation.z = 0.42;
+        head.rotation.y = 0.18;
       } else {
+        const holdingGun = currentWeapon !== 'fists' && currentWeapon !== 'grenade';
         leftArm.rotation.x *= 0.8;
         leftArm.rotation.z *= 0.8;
         rightArm.rotation.z *= 0.8;
-        rightArm.rotation.x = aiming && currentWeapon !== 'fists' ? -Math.PI * 0.47 : rightArm.rotation.x * 0.8;
+        rightArm.rotation.x =
+          aiming && holdingGun
+            ? -Math.PI * 0.47
+            : holdingGun
+            ? -0.32 + Math.sin(idlePhase * 0.4) * 0.02
+            : rightArm.rotation.x * 0.8;
+        if (aiming && (currentWeapon === 'smg' || currentWeapon === 'rifle')) {
+          leftArm.rotation.x = -1.32;
+          leftArm.rotation.z = 0.42;
+        }
         body.position.y *= 0.8;
         head.rotation.y = Math.sin(idlePhase * 0.35) * 0.12;
         head.rotation.x *= 0.8;
@@ -1055,11 +1198,19 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
     }
 
     // Crisp weapon recoil kick!
+    let recoilKick = 0;
     if (recoilTimer > 0 && currentWeapon !== 'fists') {
-      const kick = Math.sin(Math.min(1, recoilTimer * 6) * Math.PI);
-      rightArm.rotation.x -= 0.34 * kick;
-      body.rotation.x -= 0.08 * kick;
+      recoilKick = Math.sin(Math.min(1, recoilTimer * 6) * Math.PI);
+      rightArm.rotation.x -= 0.18 * recoilKick;
+      body.rotation.x -= 0.05 * recoilKick;
     }
+
+    // Always synchronize weaponMount pitch so gun barrel is DEAD LEVEL forward when aiming and tactical low-ready otherwise (NEVER pointing up at the sky!)
+    const isAimingNow =
+      (aiming || idlePose === 'aim_standoff' || idlePose === 'tactical_crouch') &&
+      currentWeapon !== 'fists' &&
+      currentWeapon !== 'grenade';
+    syncWeaponOrientation(isAimingNow, recoilKick);
 
     // 3-Hit Melee Combo (Right Cross -> Left Hook -> Spinning Roundhouse Kick!)
     if (punchTimer > 0 && currentWeapon === 'fists') {
@@ -1149,8 +1300,8 @@ export function createVehicleMesh(type: VehicleType, colorHex?: number, isTaxi =
 
   const paintMat = new THREE.MeshStandardMaterial({
     color,
-    roughness: type === 'sports' || type === 'boss' ? 0.22 : 0.35,
-    metalness: type === 'sports' || type === 'boss' ? 0.65 : 0.45,
+    roughness: type === 'sports' || type === 'supercar' || type === 'boss' || type === 'moto' ? 0.2 : 0.35,
+    metalness: type === 'sports' || type === 'supercar' || type === 'boss' || type === 'moto' ? 0.68 : 0.45,
   });
   const paintMaterials = [paintMat];
 
@@ -1176,88 +1327,188 @@ export function createVehicleMesh(type: VehicleType, colorHex?: number, isTaxi =
   const w = spec.width;
   const l = spec.length;
   const h = spec.height;
+  const liftY = type === 'monster' ? 0.36 : 0;
 
   // Lower chassis
-  const lowerH = type === 'sports' ? 0.56 : type === 'van' || type === 'swat' ? 0.95 : 0.68;
-  const chassis = new THREE.Mesh(new THREE.BoxGeometry(w, lowerH, l), paintMat);
-  chassis.position.y = 0.38 + lowerH * 0.5;
-  chassis.castShadow = true;
-  chassis.receiveShadow = true;
-  bodyGroup.add(chassis);
-
-  // Bumpers
-  const frontBumper = new THREE.Mesh(new THREE.BoxGeometry(w + 0.06, 0.26, 0.26), trimMat);
-  frontBumper.position.set(0, 0.44, l * 0.5 + 0.04);
-  const rearBumper = new THREE.Mesh(new THREE.BoxGeometry(w + 0.06, 0.26, 0.26), trimMat);
-  rearBumper.position.set(0, 0.44, -l * 0.5 - 0.04);
-  bodyGroup.add(frontBumper, rearBumper);
-
-  // Cabin
+  const lowerH =
+    type === 'supercar'
+      ? 0.48
+      : type === 'sports'
+      ? 0.56
+      : type === 'van' || type === 'swat'
+      ? 0.95
+      : type === 'monster'
+      ? 0.74
+      : 0.68;
   const cabinW = w * 0.86;
-  const cabinH = type === 'sports' ? 0.48 : type === 'van' || type === 'swat' ? 1.15 : type === 'suv' ? 0.76 : 0.58;
-  const cabinL = type === 'van' || type === 'swat' ? l * 0.78 : type === 'suv' ? l * 0.62 : l * 0.48;
-  const cabinZ = type === 'van' || type === 'swat' ? -0.22 : type === 'sports' ? -0.25 : -0.15;
+  const cabinH =
+    type === 'supercar'
+      ? 0.4
+      : type === 'sports' || type === 'muscle'
+      ? 0.48
+      : type === 'van' || type === 'swat'
+      ? 1.15
+      : type === 'suv' || type === 'monster'
+      ? 0.74
+      : 0.58;
+  const cabinL =
+    type === 'van' || type === 'swat'
+      ? l * 0.78
+      : type === 'suv'
+      ? l * 0.62
+      : type === 'monster'
+      ? l * 0.44
+      : type === 'supercar'
+      ? l * 0.46
+      : l * 0.48;
+  const cabinZ =
+    type === 'van' || type === 'swat'
+      ? -0.22
+      : type === 'monster'
+      ? 0.25
+      : type === 'sports' || type === 'supercar'
+      ? -0.22
+      : -0.15;
+
+  const chromeMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.2, metalness: 0.9 });
+  const chassisY = 0.38 + liftY + lowerH * 0.5;
+  const hlY = 0.38 + liftY + lowerH * 0.58;
 
   const cabinPaint =
     type === 'police'
       ? new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3, metalness: 0.3 })
       : paintMat;
-  if (type !== 'police') {
-    // Same paint material
+  let cabin = new THREE.Mesh(new THREE.BoxGeometry(cabinW, cabinH, cabinL), cabinPaint);
+
+  if (type === 'moto') {
+    // === CYBER SUPERBIKE «ВАЙПЕР-900» ===
+    const frameBody = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.42, l * 0.64), paintMat);
+    frameBody.position.set(0, 0.66, 0.04);
+    frameBody.castShadow = true;
+
+    const frontFairing = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.46, 0.66), paintMat);
+    frontFairing.position.set(0, 0.86, l * 0.28);
+    frontFairing.rotation.x = 0.28;
+
+    const windscreen = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.34, 0.08), glassMat);
+    windscreen.position.set(0, 1.12, l * 0.33);
+    windscreen.rotation.x = -0.58;
+
+    const tank = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.28, 0.64), paintMat);
+    tank.position.set(0, 0.96, 0.14);
+
+    const saddle = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.14, 0.72), trimMat);
+    saddle.position.set(0, 0.88, -0.34);
+
+    const tailCowl = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.22, 0.58), paintMat);
+    tailCowl.position.set(0, 0.94, -0.78);
+    tailCowl.rotation.x = -0.22;
+
+    const engineBlock = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.36, 0.52), chromeMat);
+    engineBlock.position.set(0, 0.54, 0.05);
+
+    const forkL = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.78, 8), chromeMat);
+    forkL.position.set(-0.16, 0.68, l * 0.35);
+    forkL.rotation.x = -0.34;
+    const forkR = forkL.clone();
+    forkR.position.x = 0.16;
+
+    const handlebar = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.78, 8), trimMat);
+    handlebar.rotation.z = Math.PI / 2;
+    handlebar.position.set(0, 1.06, l * 0.24);
+
+    const motoHeadlight = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.15, 0.1), headlightMat);
+    motoHeadlight.position.set(0, 0.9, l * 0.44);
+    const motoTail = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.1, 0.08), brakeLightMat);
+    motoTail.position.set(0, 0.96, -l * 0.48);
+
+    const pipeGeo = new THREE.CylinderGeometry(0.045, 0.055, 0.75, 8);
+    pipeGeo.rotateX(Math.PI / 2);
+    const mPipeL = new THREE.Mesh(pipeGeo, chromeMat);
+    mPipeL.position.set(-0.24, 0.44, -0.52);
+    const mPipeR = mPipeL.clone();
+    mPipeR.position.x = 0.24;
+
+    bodyGroup.add(
+      frameBody,
+      frontFairing,
+      windscreen,
+      tank,
+      saddle,
+      tailCowl,
+      engineBlock,
+      forkL,
+      forkR,
+      handlebar,
+      motoHeadlight,
+      motoTail,
+      mPipeL,
+      mPipeR
+    );
+  } else {
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(w, lowerH, l), paintMat);
+    chassis.position.y = 0.38 + liftY + lowerH * 0.5;
+    chassis.castShadow = true;
+    chassis.receiveShadow = true;
+    bodyGroup.add(chassis);
+
+    // Bumpers
+    const frontBumper = new THREE.Mesh(new THREE.BoxGeometry(w + 0.06, 0.26, 0.26), trimMat);
+    frontBumper.position.set(0, 0.44 + liftY, l * 0.5 + 0.04);
+    const rearBumper = new THREE.Mesh(new THREE.BoxGeometry(w + 0.06, 0.26, 0.26), trimMat);
+    rearBumper.position.set(0, 0.44 + liftY, -l * 0.5 - 0.04);
+    bodyGroup.add(frontBumper, rearBumper);
+
+    cabin.position.set(0, 0.38 + liftY + lowerH + cabinH * 0.48, cabinZ);
+    cabin.castShadow = true;
+    bodyGroup.add(cabin);
+
+    // Windows wrap
+    const windowBand = new THREE.Mesh(new THREE.BoxGeometry(cabinW + 0.04, cabinH * 0.68, cabinL * 0.86), glassMat);
+    windowBand.position.set(0, cabin.position.y + 0.02, cabinZ);
+    const windshield = new THREE.Mesh(new THREE.BoxGeometry(cabinW * 0.88, cabinH * 0.72, cabinL + 0.04), glassMat);
+    windshield.position.set(0, cabin.position.y + 0.02, cabinZ);
+    bodyGroup.add(windowBand, windshield);
+
+    // Headlights, Front Grille, License Plate, Dual Exhausts, Side Mirrors & Taillights
+    const hlL = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.18, 0.1), headlightMat);
+    hlL.position.set(-w * 0.32, hlY, l * 0.5 + 0.01);
+    const hlR = hlL.clone();
+    hlR.position.x = w * 0.32;
+
+    const tlL = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.17, 0.1), brakeLightMat);
+    tlL.position.set(-w * 0.32, hlY, -l * 0.5 - 0.01);
+    const tlR = tlL.clone();
+    tlR.position.x = w * 0.32;
+
+    const grille = new THREE.Mesh(new THREE.BoxGeometry(w * 0.44, 0.24, 0.08), trimMat);
+    grille.position.set(0, hlY - 0.06, l * 0.5 + 0.02);
+    const grilleTrim = new THREE.Mesh(new THREE.BoxGeometry(w * 0.48, 0.05, 0.09), chromeMat);
+    grilleTrim.position.set(0, hlY + 0.07, l * 0.5 + 0.025);
+
+    const plate = new THREE.Mesh(
+      new THREE.BoxGeometry(0.48, 0.16, 0.06),
+      new THREE.MeshStandardMaterial({ color: 0xfef08a, roughness: 0.4 })
+    );
+    plate.position.set(0, 0.56 + liftY, -l * 0.5 - 0.03);
+
+    const exhGeo = new THREE.CylinderGeometry(0.065, 0.065, 0.22, 8);
+    exhGeo.rotateX(Math.PI / 2);
+    const exhL = new THREE.Mesh(exhGeo, chromeMat);
+    exhL.position.set(-w * 0.28, 0.36 + liftY, -l * 0.5 - 0.06);
+    const exhR = exhL.clone();
+    exhR.position.x = w * 0.28;
+
+    // Sculpted side wing mirrors (not on sub)
+    if (type !== 'sub') {
+      const mirrorL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.13, 0.16), paintMat);
+      mirrorL.position.set(-w * 0.52, 0.38 + liftY + lowerH + 0.08, cabinZ + cabinL * 0.32);
+      const mirrorR = mirrorL.clone();
+      mirrorR.position.x = w * 0.52;
+      bodyGroup.add(mirrorL, mirrorR);
+    }
+    bodyGroup.add(hlL, hlR, tlL, tlR, grille, grilleTrim, plate, exhL, exhR);
   }
-
-  const cabin = new THREE.Mesh(new THREE.BoxGeometry(cabinW, cabinH, cabinL), cabinPaint);
-  cabin.position.set(0, 0.38 + lowerH + cabinH * 0.48, cabinZ);
-  cabin.castShadow = true;
-  bodyGroup.add(cabin);
-
-  // Windows wrap
-  const windowBand = new THREE.Mesh(new THREE.BoxGeometry(cabinW + 0.04, cabinH * 0.68, cabinL * 0.86), glassMat);
-  windowBand.position.set(0, cabin.position.y + 0.02, cabinZ);
-  const windshield = new THREE.Mesh(new THREE.BoxGeometry(cabinW * 0.88, cabinH * 0.72, cabinL + 0.04), glassMat);
-  windshield.position.set(0, cabin.position.y + 0.02, cabinZ);
-  bodyGroup.add(windowBand, windshield);
-
-  // Headlights, Front Grille, License Plate, Dual Exhausts, Side Mirrors & Taillights
-  const hlY = 0.38 + lowerH * 0.58;
-  const hlL = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.18, 0.1), headlightMat);
-  hlL.position.set(-w * 0.32, hlY, l * 0.5 + 0.01);
-  const hlR = hlL.clone();
-  hlR.position.x = w * 0.32;
-
-  const tlL = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.17, 0.1), brakeLightMat);
-  tlL.position.set(-w * 0.32, hlY, -l * 0.5 - 0.01);
-  const tlR = tlL.clone();
-  tlR.position.x = w * 0.32;
-
-  const chromeMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.2, metalness: 0.9 });
-  const grille = new THREE.Mesh(new THREE.BoxGeometry(w * 0.44, 0.24, 0.08), trimMat);
-  grille.position.set(0, hlY - 0.06, l * 0.5 + 0.02);
-  const grilleTrim = new THREE.Mesh(new THREE.BoxGeometry(w * 0.48, 0.05, 0.09), chromeMat);
-  grilleTrim.position.set(0, hlY + 0.07, l * 0.5 + 0.025);
-
-  const plate = new THREE.Mesh(
-    new THREE.BoxGeometry(0.48, 0.16, 0.06),
-    new THREE.MeshStandardMaterial({ color: 0xfef08a, roughness: 0.4 })
-  );
-  plate.position.set(0, 0.56, -l * 0.5 - 0.03);
-
-  const exhGeo = new THREE.CylinderGeometry(0.065, 0.065, 0.22, 8);
-  exhGeo.rotateX(Math.PI / 2);
-  const exhL = new THREE.Mesh(exhGeo, chromeMat);
-  exhL.position.set(-w * 0.28, 0.36, -l * 0.5 - 0.06);
-  const exhR = exhL.clone();
-  exhR.position.x = w * 0.28;
-
-  // Sculpted side wing mirrors (not on sub)
-  if (type !== 'sub') {
-    const mirrorL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.13, 0.16), paintMat);
-    mirrorL.position.set(-w * 0.52, 0.38 + lowerH + 0.08, cabinZ + cabinL * 0.32);
-    const mirrorR = mirrorL.clone();
-    mirrorR.position.x = w * 0.52;
-    bodyGroup.add(mirrorL, mirrorR);
-  }
-  bodyGroup.add(hlL, hlR, tlL, tlR, grille, grilleTrim, plate, exhL, exhR);
 
   // Type-specific iconic details
   let redLightMesh: THREE.Mesh | undefined;
@@ -1289,12 +1540,12 @@ export function createVehicleMesh(type: VehicleType, colorHex?: number, isTaxi =
       new THREE.BoxGeometry(w + 0.03, lowerH * 0.82, l * 0.46),
       new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 })
     );
-    sideWhite.position.set(0, chassis.position.y, -0.05);
+    sideWhite.position.set(0, chassisY, -0.05);
     const blueStripe = new THREE.Mesh(
       new THREE.BoxGeometry(w + 0.05, 0.14, l * 0.88),
       new THREE.MeshStandardMaterial({ color: 0x2563eb, emissive: 0x1d4ed8, emissiveIntensity: 0.5 })
     );
-    blueStripe.position.set(0, chassis.position.y - 0.04, 0);
+    blueStripe.position.set(0, chassisY - 0.04, 0);
 
     // Heavy front steel push-bar (PIT maneuver bullbar)
     const bullCenter = new THREE.Mesh(new THREE.BoxGeometry(w * 0.62, 0.1, 0.12), trimMat);
@@ -1424,6 +1675,73 @@ export function createVehicleMesh(type: VehicleType, colorHex?: number, isTaxi =
     bow.rotation.y = Math.PI / 4;
     bow.position.set(0, 0.72, l * 0.5 + 0.65);
     bodyGroup.add(dome, fin, bow);
+  } else if (type === 'muscle') {
+    // Classic Retro V8 Muscle («Валькирия V8»): Chrome supercharger blower + twin stripes + rear louvers + ducktail!
+    const stripeMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, roughness: 0.25, metalness: 0.4 });
+    const stL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.03, l * 0.94), stripeMat);
+    stL.position.set(-0.26, 0.38 + lowerH + 0.015, 0);
+    const stR = stL.clone();
+    stR.position.x = 0.26;
+    const blowerBase = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.24, 0.62), chromeMat);
+    blowerBase.position.set(0, 0.38 + lowerH + 0.14, l * 0.27);
+    const blowerIntake = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.14, 0.24), trimMat);
+    blowerIntake.position.set(0, 0.38 + lowerH + 0.28, l * 0.34);
+    const ducktail = new THREE.Mesh(new THREE.BoxGeometry(w * 0.96, 0.16, 0.26), paintMat);
+    ducktail.position.set(0, 0.38 + lowerH + 0.1, -l * 0.45);
+    ducktail.rotation.x = 0.35;
+    bodyGroup.add(stL, stR, blowerBase, blowerIntake, ducktail);
+  } else if (type === 'supercar') {
+    // Ultra-Low Hypercar («Солярис Apex»): Aero side intakes, glowing mid-V12 bay, full-width tail blade & neon underglow!
+    const carbonMat = new THREE.MeshStandardMaterial({ color: 0x090d16, roughness: 0.32, metalness: 0.72 });
+    const splitter = new THREE.Mesh(new THREE.BoxGeometry(w + 0.14, 0.07, 0.55), carbonMat);
+    splitter.position.set(0, 0.36, l * 0.45);
+    const scoopL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.32, 1.05), carbonMat);
+    scoopL.position.set(-w * 0.51, 0.62, -0.1);
+    const scoopR = scoopL.clone();
+    scoopR.position.x = w * 0.51;
+    const v12Glow = new THREE.Mesh(
+      new THREE.BoxGeometry(0.75, 0.08, 0.92),
+      new THREE.MeshBasicMaterial({ color: 0x05d9e8 })
+    );
+    v12Glow.position.set(0, 0.38 + lowerH + 0.04, -l * 0.26);
+    const tailBlade = new THREE.Mesh(new THREE.BoxGeometry(w * 0.94, 0.08, 0.1), brakeLightMat);
+    tailBlade.position.set(0, hlY + 0.06, -l * 0.51);
+    const gtWing = new THREE.Mesh(new THREE.BoxGeometry(w * 1.08, 0.07, 0.44), carbonMat);
+    gtWing.position.set(0, 0.38 + lowerH + 0.36, -l * 0.45);
+    const sL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.34, 0.2), carbonMat);
+    sL.position.set(-w * 0.38, 0.38 + lowerH + 0.18, -l * 0.44);
+    const sR = sL.clone();
+    sR.position.x = w * 0.38;
+    bodyGroup.add(splitter, scoopL, scoopR, v12Glow, tailBlade, gtWing, sL, sR);
+
+    const glowMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.58 });
+    underglow = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.24, l * 0.98), glowMat);
+    underglow.rotation.x = -Math.PI / 2;
+    underglow.position.y = 0.08;
+    root.add(underglow);
+  } else if (type === 'monster') {
+    // Lifted 6x6 Off-Road Armored Truck («Голиаф 6x6»): Bullbar, rooftop LED bar, bed rollbar & spare wheel!
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.42, metalness: 0.78 });
+    const bull = new THREE.Mesh(new THREE.BoxGeometry(w * 0.9, 0.46, 0.24), steelMat);
+    bull.position.set(0, 0.48 + liftY + 0.22, l * 0.5 + 0.22);
+    const ledBarBase = new THREE.Mesh(new THREE.BoxGeometry(w * 0.72, 0.12, 0.16), steelMat);
+    ledBarBase.position.set(0, cabin.position.y + cabinH * 0.5 + 0.12, cabinZ + cabinL * 0.42);
+    const ledBarGlow = new THREE.Mesh(new THREE.BoxGeometry(w * 0.66, 0.09, 0.18), headlightMat);
+    ledBarGlow.position.set(0, cabin.position.y + cabinH * 0.5 + 0.12, cabinZ + cabinL * 0.44);
+    const rollL = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.95, 8), chromeMat);
+    rollL.position.set(-w * 0.4, 0.38 + liftY + lowerH + 0.42, -l * 0.18);
+    const rollR = rollL.clone();
+    rollR.position.x = w * 0.4;
+    const rollTop = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, w * 0.82, 8), chromeMat);
+    rollTop.rotation.z = Math.PI / 2;
+    rollTop.position.set(0, 0.38 + liftY + lowerH + 0.88, -l * 0.18);
+    bodyGroup.add(bull, ledBarBase, ledBarGlow, rollL, rollR, rollTop);
+  } else if (type === 'moto') {
+    const glowMat = new THREE.MeshBasicMaterial({ color: 0xf43f5e, transparent: true, opacity: 0.5 });
+    underglow = new THREE.Mesh(new THREE.PlaneGeometry(0.9, l * 0.85), glowMat);
+    underglow.rotation.x = -Math.PI / 2;
+    underglow.position.y = 0.06;
+    root.add(underglow);
   }
 
   if (isTaxi) {
@@ -1440,18 +1758,40 @@ export function createVehicleMesh(type: VehicleType, colorHex?: number, isTaxi =
     bodyGroup.add(taxiSign, checkerBar);
   }
 
-  // Wheels (4 articulated — hidden on submarine/boat!)
+  // Wheels (2 for moto, 6 oversized for monster 6x6, 4 for standard cars, 0 for sub!)
   const tireMat = new THREE.MeshStandardMaterial({ color: 0x111317, roughness: 0.85 });
   const rimMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.25, metalness: 0.85 });
-  const wheelRadius = type === 'suv' || type === 'van' ? 0.44 : 0.38;
-  const wheelGeo = new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.3, 14);
+  const wheelRadius =
+    type === 'monster'
+      ? 0.64
+      : type === 'suv' || type === 'van' || type === 'swat'
+      ? 0.44
+      : type === 'moto'
+      ? 0.36
+      : 0.38;
+  const tireW = type === 'monster' ? 0.48 : type === 'moto' ? 0.18 : 0.3;
+  const wheelGeo = new THREE.CylinderGeometry(wheelRadius, wheelRadius, tireW, 14);
   wheelGeo.rotateZ(Math.PI / 2);
-  const rimGeo = new THREE.CylinderGeometry(wheelRadius * 0.58, wheelRadius * 0.58, 0.32, 10);
+  const rimGeo = new THREE.CylinderGeometry(wheelRadius * 0.58, wheelRadius * 0.58, tireW + 0.02, 10);
   rimGeo.rotateZ(Math.PI / 2);
 
   const wheelPositions: [number, number, boolean][] =
     type === 'sub'
       ? []
+      : type === 'moto'
+      ? [
+          [0, l * 0.36, true],
+          [0, -l * 0.36, false],
+        ]
+      : type === 'monster'
+      ? [
+          [-w * 0.52, l * 0.34, true],
+          [w * 0.52, l * 0.34, true],
+          [-w * 0.52, -l * 0.08, false],
+          [w * 0.52, -l * 0.08, false],
+          [-w * 0.52, -l * 0.36, false],
+          [w * 0.52, -l * 0.36, false],
+        ]
       : [
           [-w * 0.49, l * 0.32, true],
           [w * 0.49, l * 0.32, true],
@@ -1489,11 +1829,11 @@ export function createVehicleMesh(type: VehicleType, colorHex?: number, isTaxi =
 
   // Hinged 3D Driver-Side Door (swings open smoothly during carjacking / entry / exit!)
   let driverDoorPivot: THREE.Group | undefined;
-  if (type !== 'sub') {
+  if (type !== 'sub' && type !== 'moto') {
     const doorLen = Math.min(1.25, cabinL * 0.55);
     const doorPanelH = lowerH * 0.85;
     driverDoorPivot = new THREE.Group();
-    driverDoorPivot.position.set(w * 0.5 + 0.02, 0.38 + lowerH * 0.5, cabinZ + doorLen * 0.55);
+    driverDoorPivot.position.set(w * 0.5 + 0.02, 0.38 + liftY + lowerH * 0.5, cabinZ + doorLen * 0.55);
 
     const doorPanel = new THREE.Mesh(new THREE.BoxGeometry(0.08, doorPanelH, doorLen), paintMat);
     doorPanel.position.set(0, 0, -doorLen * 0.5);

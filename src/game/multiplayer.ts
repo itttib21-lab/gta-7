@@ -126,7 +126,7 @@ export function getPassengerSeatWorldPos(
   // Position clearly outside the solid car cabin at the open side window sill so passenger is ALWAYS visible!
   const sideOffset = sideSign * (leaningOut ? halfW + 0.22 : cabinHalfW + 0.14);
   const yOffset =
-    vehType === 'sports'
+    vehType === 'sports' || vehType === 'supercar'
       ? leaningOut
         ? 0.28
         : 0.2
@@ -134,10 +134,10 @@ export function getPassengerSeatWorldPos(
       ? leaningOut
         ? 0.56
         : 0.46
-      : vehType === 'van' || vehType === 'swat'
+      : vehType === 'van' || vehType === 'swat' || vehType === 'monster'
       ? leaningOut
-        ? 0.78
-        : 0.68
+        ? 0.82
+        : 0.72
       : leaningOut
       ? 0.38
       : 0.28;
@@ -150,7 +150,21 @@ export function getPassengerSeatWorldPos(
   return { x: worldX, y: vehY + yOffset, z: worldZ };
 }
 
-const VEH_TYPE_ORDER: VehicleType[] = ['sedan', 'sports', 'suv', 'police', 'swat', 'van', 'boss', 'hovercar', 'sub'];
+const VEH_TYPE_ORDER: VehicleType[] = [
+  'sedan',
+  'sports',
+  'suv',
+  'police',
+  'swat',
+  'van',
+  'boss',
+  'hovercar',
+  'sub',
+  'muscle',
+  'supercar',
+  'moto',
+  'monster',
+];
 const WEAPON_ORDER: WeaponId[] = ['fists', 'pistol', 'smg', 'rifle', 'grenade'];
 
 function encodeVehType(t: VehicleType): number {

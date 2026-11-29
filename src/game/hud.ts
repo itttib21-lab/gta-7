@@ -978,6 +978,10 @@ export class HudManager {
         { type: 'van', name: 'Бронефургон «Гром»', desc: 'Максимальная прочность 460 HP для штурмов', price: 1800 },
         { type: 'sub', name: '🌊 Катер-субмарина «Нептун-7»', desc: 'Швартуется у Пирса Сол-Бич — ходи по океану к островам!', price: 2000 },
         { type: 'hovercar', name: '🏁 Классик-купе «Вера GT»', desc: 'Сбалансированный гран-турер с полосами, отличным держаком и тягой', price: 1900 },
+        { type: 'muscle', name: '🔥 Маслкар «Валькирия V8»', desc: 'Хромированный нагнетатель, рёв V8 и дикий дрифт-характер', price: 1650 },
+        { type: 'moto', name: '🏍️ Кибербайк «Вайпер-900»', desc: 'Сверхманевренный спортбайк с глубоким наклоном в поворотах', price: 1250 },
+        { type: 'supercar', name: '⚡ Гиперкар «Солярис Apex»', desc: 'Рекордная максималка, активное антикрыло и неоновый V12', price: 3200 },
+        { type: 'monster', name: '🛻 Монстр-трак «Голиаф 6x6»', desc: 'Шестиколёсный броневездеход — сносит баррикады на пути!', price: 2900 },
       ];
       content = `
         <div class="phone-list">
@@ -1147,6 +1151,7 @@ export class HudManager {
     armor: number;
     maxArmor: number;
     protagonist: ProtagonistId;
+    unlockedProtagonists?: Set<ProtagonistId>;
     specialMeter: number;
     specialActive: boolean;
     wantedLevel: number;
@@ -1302,12 +1307,26 @@ export class HudManager {
     this.specialFillEl.style.width = `${Math.max(0, Math.min(100, data.specialMeter))}%`;
 
     const hero = PROTAGONISTS[data.protagonist];
-    if (data.protagonist !== this.domCache.heroKey) {
-      this.domCache.heroKey = data.protagonist;
+    const unlockedSet = data.unlockedProtagonists ?? new Set<ProtagonistId>(['mateo', 'viki', 'danny']);
+    const heroStateKey = `${data.protagonist}|${Array.from(unlockedSet).sort().join(',')}`;
+    if (heroStateKey !== this.domCache.heroKey) {
+      this.domCache.heroKey = heroStateKey;
       this.specialLabelEl.textContent = `[V] ${hero.abilityName}`;
       this.specialLabelEl.style.color = hero.accent;
       this.heroSwitchEl.querySelectorAll('.hero-chip').forEach((chip) => {
-        chip.classList.toggle('active', (chip as HTMLElement).dataset.hero === data.protagonist);
+        const el = chip as HTMLElement;
+        const pid = el.dataset.hero as ProtagonistId;
+        const pSpec = PROTAGONISTS[pid];
+        const isUnlocked = unlockedSet.has(pid);
+        el.classList.toggle('active', pid === data.protagonist);
+        el.classList.toggle('locked', !isUnlocked);
+        el.style.opacity = isUnlocked ? '1' : '0.42';
+        el.textContent = isUnlocked ? pSpec.shortName : `🔒 ${pSpec.shortName}`;
+        el.title = isUnlocked
+          ? `${pSpec.name} — ${pSpec.role}`
+          : pid === 'viki'
+          ? 'Откроется после миссии M3 «Сервер на причале»'
+          : 'Откроется после миссии M6 «Архив Сталь-Сити»';
       });
     }
 
@@ -1547,15 +1566,19 @@ export class HudManager {
           m.act !== lastAct
             ? ((lastAct = m.act), `<div class="phone-act-divider">${m.act}</div>`)
             : '';
+        const heroMeta = PROTAGONISTS[m.protagonist];
+        const arcPill = m.arcLabel
+          ? `<span style="font-size:10px;padding:2px 6px;border-radius:999px;background:${heroMeta.accent}22;color:${heroMeta.accent};border:1px solid ${heroMeta.accent}55;font-weight:700">${m.arcLabel}</span>`
+          : '';
         return `
           ${actHeader}
-          <div class="phone-mission-card ${done ? 'done' : ''} ${active ? 'active' : ''}">
+          <div class="phone-mission-card ${done ? 'done' : ''} ${active ? 'active' : ''}" style="border-left:3px solid ${heroMeta.accent}">
             <div class="pm-head">
               <span class="pm-code">${m.code}</span>
               <span class="pm-title">${m.title}</span>
               <span class="pm-reward">$${m.rewardCash.toLocaleString('en-US')}</span>
             </div>
-            <div class="pm-sub">${m.subtitle} • ${m.giverName}</div>
+            <div class="pm-sub" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">${arcPill}<span>${m.subtitle} • ${m.giverName}</span></div>
             <div class="pm-desc">${m.description}</div>
             <div class="pm-actions">
               ${
