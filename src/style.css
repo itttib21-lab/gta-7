@@ -3234,5 +3234,141 @@ body {
   color: #a7f3d0;
 }
 
+/* === FASTFOOD / GYM / PHYSIQUE (FAT & MUSCLE) === */
+.physique-hud-row {
+  margin-top: 4px;
+  max-width: 240px;
+}
+
+.phys-mini-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.phys-mini {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.8);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  color: #e2e8f0;
+  white-space: nowrap;
+}
+
+.phys-mini.buff {
+  background: rgba(16, 185, 129, 0.22);
+  border-color: rgba(52, 211, 153, 0.65);
+  color: #a7f3d0;
+}
+
+.phys-mini.warn {
+  background: rgba(245, 158, 11, 0.22);
+  border-color: rgba(251, 191, 36, 0.6);
+  color: #fde68a;
+}
+
+.phys-mini.debuff {
+  background: rgba(239, 68, 68, 0.25);
+  border-color: rgba(248, 113, 113, 0.7);
+  color: #fecaca;
+}
+
+.physique-card {
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(249, 115, 22, 0.42);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+}
+
+.physique-card.gym {
+  border-color: rgba(16, 185, 129, 0.5);
+}
+
+.phys-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 10px;
+}
+
+.phys-title {
+  font-size: 13px;
+  color: #f8fafc;
+}
+
+.phys-hint {
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.phys-bars {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.phys-bar-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #cbd5e1;
+  margin-bottom: 4px;
+}
+
+.phys-track {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.9);
+  overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+.phys-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+
+.phys-fill.fat {
+  background: linear-gradient(90deg, #f59e0b, #ef4444);
+}
+
+.phys-fill.muscle {
+  background: linear-gradient(90deg, #10b981, #22d3ee);
+}
+
+.phys-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 9px;
+}
+
+.phys-tag {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  color: #cbd5e1;
+}
+
+.phys-tag.buff {
+  background: rgba(16, 185, 129, 0.2);
+  border-color: rgba(52, 211, 153, 0.65);
+  color: #6ee7b7;
+}
+
+.phys-tag.debuff {
+  background: rgba(239, 68, 68, 0.22);
+  border-color: rgba(248, 113, 113, 0.7);
+  color: #fca5a5;
+}
+
+
 
 

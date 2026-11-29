@@ -163,7 +163,9 @@ export type InteractiveBuildingType =
   | 'office'
   | 'bar'
   | 'police'
-  | 'warehouse';
+  | 'warehouse'
+  | 'fastfood'
+  | 'gym';
 
 export interface InteractiveBuildingDef {
   id: string;
@@ -587,6 +589,8 @@ export interface SaveData {
   hasPetDog?: boolean;
   hasStoryBook?: boolean;
   foundSecretAerocar?: boolean;
+  fat?: number;
+  muscle?: number;
   difficulty?: DifficultyLevel;
   campaignMinDifficulty?: DifficultyLevel;
   unlockedAchievements?: AchievementId[];

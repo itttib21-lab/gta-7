@@ -127,6 +127,12 @@ export class InteriorManager {
       case 'warehouse':
         this.buildWarehouse(building.seed ?? 0);
         break;
+      case 'fastfood':
+        this.buildFastFood();
+        break;
+      case 'gym':
+        this.buildGym();
+        break;
     }
 
     this.group.visible = true;
@@ -1539,6 +1545,207 @@ export class InteriorManager {
       colorHex: 0xf97316,
       kind: 'instant',
       instantAction: 'warehouse_stash',
+    });
+  }
+
+  private buildFastFood(): void {
+    const ox = INTERIOR_ORIGIN.x;
+    const oz = INTERIOR_ORIGIN.z;
+    this.buildRoomShell(20, 16, 4.6, 0xfff7ed, 0xfef3c7, 0xdc2626, 0xf97316, 1.85);
+
+    // Long Fast-Food Order Counter along North Wall + Glowing Menu Lightbox!
+    this.addPropBox(0, -4.4, 12.2, 1.08, 1.35, 0xdc2626);
+    this.addPropBox(0, -4.4, 12.4, 0.1, 1.5, 0xfbbf24, { y: 1.08, collide: false });
+    this.addPropBox(0, -7.2, 9.4, 1.6, 0.18, 0x1e293b, { y: 2.35, collide: false });
+    this.addPropBox(-2.8, -7.08, 2.5, 1.25, 0.08, 0xfef08a, { y: 2.52, emissive: 0xf97316, emissiveIntensity: 0.9, collide: false });
+    this.addPropBox(0, -7.08, 2.5, 1.25, 0.08, 0xfef08a, { y: 2.52, emissive: 0xef4444, emissiveIntensity: 0.9, collide: false });
+    this.addPropBox(2.8, -7.08, 2.5, 1.25, 0.08, 0xfef08a, { y: 2.52, emissive: 0xfacc15, emissiveIntensity: 0.9, collide: false });
+
+    // 3D Burgers & Red Fries Trays sitting on the counter!
+    for (const bx of [-3.2, -0.4, 2.8]) {
+      this.addPropBox(bx, -4.2, 0.72, 0.05, 0.52, 0x991b1b, { y: 1.18, collide: false });
+      const bunBot = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.14, 0.14, 0.06, 12),
+        new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.7 })
+      );
+      bunBot.position.set(ox + bx - 0.12, 1.24, oz - 4.2);
+      const patty = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.145, 0.145, 0.05, 12),
+        new THREE.MeshStandardMaterial({ color: 0x7c2d12, roughness: 0.85 })
+      );
+      patty.position.set(ox + bx - 0.12, 1.29, oz - 4.2);
+      const bunTop = new THREE.Mesh(
+        new THREE.SphereGeometry(0.145, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
+        new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.65 })
+      );
+      bunTop.position.set(ox + bx - 0.12, 1.32, oz - 4.2);
+      const sodaCup = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.065, 0.05, 0.22, 10),
+        new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.35 })
+      );
+      sodaCup.position.set(ox + bx + 0.18, 1.32, oz - 4.2);
+      this.group.add(bunBot, patty, bunTop, sodaCup);
+    }
+
+    // 4 Classic Diner Booths (Tables + Red Vinyl Benches) on West & East Sides
+    for (const sx of [-6.4, 6.4]) {
+      for (const sz of [-0.5, 3.6]) {
+        this.addPropBox(sx, sz, 2.1, 0.85, 1.25, 0xfef3c7);
+        this.addPropBox(sx, sz - 1.15, 2.2, 0.95, 0.65, 0xb91c1c);
+        this.addPropBox(sx, sz + 1.15, 2.2, 0.95, 0.65, 0xb91c1c);
+      }
+    }
+
+    // Friendly Fast-Food Cashier & Hungry Customer
+    this.addInteriorNpc(0, -5.8, 0, 'vendor', 'wave', 4, true);
+    this.addInteriorNpc(-3.2, -5.8, 0.1, 'vendor', 'talk', 8, true);
+    this.addInteriorNpc(-4.5, 1.6, 1.2, 'tourist', 'idle', 5, false);
+
+    this.addStation({
+      id: 'fastfood_menu',
+      x: ox,
+      z: oz - 2.6,
+      radius: 2.6,
+      prompt: 'Нажми [E] — 🍔 Меню фастфуда (Бургеры, Крылья XXL, Салат)',
+      colorHex: 0xf97316,
+      kind: 'modal',
+    });
+    this.addStation({
+      id: 'fastfood_quick',
+      x: ox + 3.2,
+      z: oz - 2.6,
+      radius: 2.1,
+      prompt: 'Нажми [E] — 🍗 Быстрый заказ: Мега-Бургер Комбо ($35 • +85 HP, +16% живота)',
+      colorHex: 0xfacc15,
+      kind: 'instant',
+      instantAction: 'fastfood_eat',
+      instantPayload: 'burger_combo',
+    });
+  }
+
+  private buildGym(): void {
+    const ox = INTERIOR_ORIGIN.x;
+    const oz = INTERIOR_ORIGIN.z;
+    this.buildRoomShell(22, 18, 5.2, 0x1e293b, 0x0f172a, 0x0b0f19, 0x10b981, 1.7);
+
+    // Wall Mirrors along North Wall + Neon Gym Banner
+    this.addPropBox(0, -8.55, 15.0, 2.4, 0.12, 0x38bdf8, { y: 1.05, emissive: 0x0369a1, emissiveIntensity: 0.28, collide: false });
+    this.addPropBox(0, -8.5, 8.0, 0.65, 0.18, 0x10b981, { y: 3.7, emissive: 0x10b981, emissiveIntensity: 1.15, collide: false });
+
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.85, roughness: 0.25 });
+    const plateMat = new THREE.MeshStandardMaterial({ color: 0x09090b, roughness: 0.45, metalness: 0.4 });
+    const leatherMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.55 });
+    const bagMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.48 });
+
+    // 1. Two 3D Bench-Press Stations with Barbells & Weight Plates (West-North)
+    for (const bx of [-6.8, -3.2]) {
+      this.addPropBox(bx, -4.6, 1.1, 0.52, 2.2, 0x991b1b);
+      this.addPropBox(bx - 0.6, -5.3, 0.16, 1.45, 0.16, 0x334155, { collide: false });
+      this.addPropBox(bx + 0.6, -5.3, 0.16, 1.45, 0.16, 0x334155, { collide: false });
+      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 2.4, 10), steelMat);
+      bar.rotation.z = Math.PI / 2;
+      bar.position.set(ox + bx, 1.38, oz - 5.3);
+      this.group.add(bar);
+      for (const side of [-1, 1]) {
+        for (const off of [0.85, 1.0]) {
+          const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.07, 14), plateMat);
+          plate.rotation.z = Math.PI / 2;
+          plate.position.set(ox + bx + side * off, 1.38, oz - 5.3);
+          this.group.add(plate);
+        }
+      }
+    }
+
+    // 2. Dumbbell Rack along East Wall
+    this.addPropBox(8.6, -2.5, 1.2, 0.95, 5.4, 0x334155);
+    for (let i = 0; i < 6; i++) {
+      const dz = -4.6 + i * 0.85;
+      const dbBar = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.46, 8), steelMat);
+      dbBar.rotation.z = Math.PI / 2;
+      dbBar.position.set(ox + 8.5, 1.06, oz + dz);
+      const dbL = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.09, 10), plateMat);
+      dbL.rotation.z = Math.PI / 2;
+      dbL.position.set(ox + 8.32, 1.06, oz + dz);
+      const dbR = dbL.clone();
+      dbR.position.x = ox + 8.68;
+      this.group.add(dbBar, dbL, dbR);
+    }
+
+    // 3. Two 3D Cardio Treadmills (East-North)
+    for (const tx of [2.6, 5.4]) {
+      this.addPropBox(tx, -5.0, 1.25, 0.22, 2.5, 0x0f172a);
+      this.addPropBox(tx, -6.1, 1.25, 1.35, 0.35, 0x334155);
+      this.addPropBox(tx, -5.92, 0.85, 0.38, 0.1, 0x10b981, { y: 1.28, emissive: 0x10b981, emissiveIntensity: 0.85, collide: false });
+    }
+
+    // 4. Two Hanging Red Punching Bags (West-South)
+    for (const pz of [0.8, 3.6]) {
+      const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 2.2, 8), steelMat);
+      chain.position.set(ox - 7.8, 4.1, oz + pz);
+      const bag = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 1.65, 14), bagMat);
+      bag.position.set(ox - 7.8, 2.2, oz + pz);
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.33, 0.14, 14), leatherMat);
+      cap.position.set(ox - 7.8, 3.02, oz + pz);
+      this.group.add(chain, bag, cap);
+    }
+
+    // Gym Coach & Lifter NPC
+    this.addInteriorNpc(0, -6.2, 0, 'dima', 'wave', 12, true);
+    this.addInteriorNpc(-3.2, -3.2, Math.PI, 'bodyguard', 'gym_workout', 6, false);
+
+    // 5 Interactive Gym Stations right on the equipment + Coach full menu!
+    this.addStation({
+      id: 'gym_menu',
+      x: ox,
+      z: oz - 3.6,
+      radius: 2.3,
+      prompt: 'Нажми [E] — 📋 Меню качалки «Титан-Джим» (Статы тела, Бафы и Тренажёры)',
+      colorHex: 0x10b981,
+      kind: 'modal',
+    });
+    this.addStation({
+      id: 'gym_bench',
+      x: ox - 5.0,
+      z: oz - 3.0,
+      radius: 2.4,
+      prompt: 'Нажми [E] — 🏋️ Жим штанги ($25 • +16% мышц, -8% живота)',
+      colorHex: 0x22c55e,
+      kind: 'instant',
+      instantAction: 'gym_train',
+      instantPayload: 'bench',
+    });
+    this.addStation({
+      id: 'gym_treadmill',
+      x: ox + 4.0,
+      z: oz - 3.0,
+      radius: 2.4,
+      prompt: 'Нажми [E] — 🏃 Беговая дорожка ($20 • -18% живота, +3% мышц)',
+      colorHex: 0x38bdf8,
+      kind: 'instant',
+      instantAction: 'gym_train',
+      instantPayload: 'treadmill',
+    });
+    this.addStation({
+      id: 'gym_dumbbells',
+      x: ox + 6.6,
+      z: oz - 1.5,
+      radius: 2.3,
+      prompt: 'Нажми [E] — 💪 Гантели на бицепс ($20 • +12% мышц, -6% живота)',
+      colorHex: 0xa3e635,
+      kind: 'instant',
+      instantAction: 'gym_train',
+      instantPayload: 'dumbbells',
+    });
+    this.addStation({
+      id: 'gym_boxing',
+      x: ox - 6.0,
+      z: oz + 2.2,
+      radius: 2.4,
+      prompt: 'Нажми [E] — 🥊 Боксёрская груша ($30 • +14% мышц, -10% живота)',
+      colorHex: 0xef4444,
+      kind: 'instant',
+      instantAction: 'gym_train',
+      instantPayload: 'boxing',
     });
   }
 }

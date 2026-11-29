@@ -5089,6 +5089,55 @@ export class CityWorld {
 
       this.scene.add(ring, beacon);
       this.portalRings.push({ ring, beacon });
+
+      // Eye-catching 3D street rooftop signs for Fast-Food (giant 3D Burger!) & Gym (giant 3D Barbell!)
+      if (b.type === 'fastfood') {
+        const signG = new THREE.Group();
+        signG.position.set(b.x, 3.85, b.z);
+        const bunB = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.92, 0.88, 0.32, 16),
+          new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.65 })
+        );
+        bunB.position.y = -0.32;
+        const patty = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.96, 0.96, 0.24, 16),
+          new THREE.MeshStandardMaterial({ color: 0x7c2d12, roughness: 0.8 })
+        );
+        const lettuce = new THREE.Mesh(
+          new THREE.CylinderGeometry(1.02, 1.02, 0.1, 14),
+          new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x15803d, emissiveIntensity: 0.35 })
+        );
+        lettuce.position.y = 0.16;
+        const bunT = new THREE.Mesh(
+          new THREE.SphereGeometry(0.94, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.52),
+          new THREE.MeshStandardMaterial({ color: 0xea580c, emissive: 0x9a3412, emissiveIntensity: 0.35 })
+        );
+        bunT.position.y = 0.2;
+        signG.add(bunB, patty, lettuce, bunT);
+        this.scene.add(signG);
+      } else if (b.type === 'gym') {
+        const signG = new THREE.Group();
+        signG.position.set(b.x, 3.9, b.z);
+        const bar = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.08, 0.08, 2.7, 10),
+          new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.85, roughness: 0.2 })
+        );
+        bar.rotation.z = Math.PI / 2;
+        const plateMat = new THREE.MeshStandardMaterial({
+          color: 0x10b981,
+          emissive: 0x059669,
+          emissiveIntensity: 0.55,
+          roughness: 0.35,
+        });
+        for (const sx of [-1.05, -0.82, 0.82, 1.05]) {
+          const p = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.16, 14), plateMat);
+          p.rotation.z = Math.PI / 2;
+          p.position.x = sx;
+          signG.add(p);
+        }
+        signG.add(bar);
+        this.scene.add(signG);
+      }
     }
 
     // === 22 PHYSICAL 3D STREET INTERACTABLES (ATMs, Vending Machines, Benches, Red Payphones & Fuel Pads!) ===

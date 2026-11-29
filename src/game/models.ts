@@ -139,7 +139,8 @@ export type IdlePose =
   | 'draw_weapon'
   | 'brace_cover'
   | 'toast_drink'
-  | 'bench_sit';
+  | 'bench_sit'
+  | 'gym_workout';
 
 export interface PetDogRig {
   root: THREE.Group;
@@ -160,6 +161,7 @@ export interface CharacterRig {
   weaponMeshes: Partial<Record<WeaponId, THREE.Group>>;
   setWeapon: (w: WeaponId) => void;
   setMask: (wearing: boolean) => void;
+  setPhysique: (fat: number, muscle: number) => void;
   applyOutfit: (jacketHex: number, shirtHex: number, pantsHex: number) => void;
   resetOutfit: () => void;
   animate: (
@@ -636,7 +638,35 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
   const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.065, 0.04), goldMat);
   buckle.position.set(0, 0.87, waistW * 0.72);
 
-  body.add(pelvis, chestCore, shoulderBridge, innerShirt, lapelL, lapelR, collar, neck, belt, buckle);
+  // === DYNAMIC 3D BELLY (GROWS WHEN OVEREATING FASTFOOD!) ===
+  const bellyGroup = new THREE.Group();
+  bellyGroup.position.set(0, 0.99, 0.07);
+  const bellyMain = new THREE.Mesh(new THREE.SphereGeometry(0.24, 18, 14), accentMat);
+  bellyMain.scale.set(1.12, 0.96, 1.05);
+  const bellyJacketWrap = new THREE.Mesh(
+    new THREE.SphereGeometry(0.245, 18, 14, Math.PI * 0.16, Math.PI * 1.68),
+    torsoMat
+  );
+  bellyJacketWrap.rotation.y = Math.PI;
+  bellyJacketWrap.scale.set(1.14, 0.98, 1.02);
+  bellyGroup.add(bellyMain, bellyJacketWrap);
+  bellyGroup.visible = false;
+
+  // === DYNAMIC 3D MUSCLE BULK (CHEST PECS & DELTOIDS — GROWS IN THE GYM!) ===
+  const muscleGroup = new THREE.Group();
+  const pecL = new THREE.Mesh(new THREE.SphereGeometry(0.145, 14, 12), torsoMat);
+  pecL.scale.set(1.1, 0.85, 0.82);
+  pecL.position.set(-0.125, 1.24, 0.12);
+  const pecR = pecL.clone();
+  pecR.position.x = 0.125;
+  const deltL = new THREE.Mesh(new THREE.SphereGeometry(0.118, 14, 12), torsoMat);
+  deltL.position.set(-0.34, 1.38, 0.01);
+  const deltR = deltL.clone();
+  deltR.position.x = 0.34;
+  muscleGroup.add(pecL, pecR, deltL, deltR);
+  muscleGroup.visible = false;
+
+  body.add(pelvis, chestCore, shoulderBridge, innerShirt, lapelL, lapelR, collar, neck, belt, buckle, bellyGroup, muscleGroup);
 
   if (hasHolster) {
     const holster = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.18, 0.12), leatherMat);
@@ -1167,6 +1197,24 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
       return;
     }
 
+    if (idlePose === 'gym_workout') {
+      // Energetic gym curl / overhead press pump animation!
+      const rep = (Math.sin(idlePhase * 2.4) + 1) * 0.5;
+      body.rotation.x = -0.06 + rep * 0.08;
+      body.position.y = -0.03 + rep * 0.04;
+      leftArm.rotation.x = -0.75 - rep * 0.95;
+      rightArm.rotation.x = -0.75 - rep * 0.95;
+      leftArm.rotation.z = -0.22 - rep * 0.14;
+      rightArm.rotation.z = 0.22 + rep * 0.14;
+      leftElbow.rotation.x = -0.45 - rep * 1.15;
+      rightElbow.rotation.x = -0.45 - rep * 1.15;
+      leftLeg.rotation.z = -0.1;
+      rightLeg.rotation.z = 0.1;
+      head.rotation.x = -0.08 * rep;
+      syncWeaponOrientation(false);
+      return;
+    }
+
     if (idlePose === 'tumble') {
       // Yanked-out car driver / high-speed bailout backward tumble on asphalt!
       const p = Math.max(0, Math.min(1, actionProgress));
@@ -1658,6 +1706,44 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
     maskGroup.visible = wearing;
   };
 
+  const baseArmOffsetX = isFemale ? 0.3 : 0.335;
+  const setPhysique = (fat: number, muscle: number) => {
+    const f = Math.max(0, Math.min(100, fat)) / 100;
+    const m = Math.max(0, Math.min(100, muscle)) / 100;
+
+    // 1. Growing 3D Belly (becomes noticeably round above 20% fat, huge at 80-100%!)
+    if (f > 0.18) {
+      const bf = (f - 0.18) / 0.82;
+      bellyGroup.visible = true;
+      bellyGroup.scale.set(0.65 + bf * 0.88, 0.62 + bf * 0.72, 0.58 + bf * 1.15);
+      bellyGroup.position.set(0, 0.99 - bf * 0.045, 0.05 + bf * 0.13);
+    } else {
+      bellyGroup.visible = false;
+    }
+
+    // 2. Sculpted 3D Pecs & Broad Shoulders (grows above 22% muscle!)
+    if (m > 0.22) {
+      const bm = (m - 0.22) / 0.78;
+      muscleGroup.visible = true;
+      muscleGroup.scale.set(0.75 + bm * 0.45, 0.78 + bm * 0.34, 0.72 + bm * 0.48);
+      muscleGroup.position.set(0, -0.02 * (1 - bm), 0.015 * bm);
+    } else {
+      muscleGroup.visible = false;
+    }
+
+    // 3. Arm & Leg girth + shoulder width scaling!
+    const armThick = 1.0 + m * 0.34 + f * 0.16;
+    leftArm.scale.set(armThick, 1.0, armThick);
+    rightArm.scale.set(armThick, 1.0, armThick);
+    const armX = baseArmOffsetX + m * 0.048 + f * 0.032;
+    leftArm.position.x = -armX;
+    rightArm.position.x = armX;
+
+    const legThick = 1.0 + m * 0.22 + f * 0.26;
+    leftLeg.scale.set(legThick, 1.0, legThick);
+    rightLeg.scale.set(legThick, 1.0, legThick);
+  };
+
   // Optimize articulated character draw calls (~55 meshes -> ~13 meshes) while keeping ALL joints & outfit materials live!
   if (appearance === 'civilian') {
     root.traverse((o) => {
@@ -1665,7 +1751,7 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
     });
   }
   const charDynMats = new Set<THREE.Material>([torsoMat, accentMat, pantsMat]);
-  const bodySkip = new Set<THREE.Object3D>([head, leftArm, rightArm, leftLeg, rightLeg]);
+  const bodySkip = new Set<THREE.Object3D>([head, leftArm, rightArm, leftLeg, rightLeg, bellyGroup, muscleGroup]);
   mergeGroupMeshesByMaterial(body, bodySkip, charDynMats);
   mergeGroupMeshesByMaterial(head, new Set<THREE.Object3D>([maskGroup]), charDynMats);
   mergeGroupMeshesByMaterial(leftArm, new Set<THREE.Object3D>([leftElbow]), charDynMats);
@@ -1693,6 +1779,7 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
     weaponMeshes,
     setWeapon,
     setMask,
+    setPhysique,
     applyOutfit,
     resetOutfit,
     animate,

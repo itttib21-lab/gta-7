@@ -363,6 +363,8 @@ export class Game {
   private foundSecretAerocar = false;
   private achievementsPausedPlay = false;
   private waterWarnCooldown = 0;
+  private gymWorkoutTimer = 0;
+  private sprintFatBurnAcc = 0;
 
   // Dialogue queue
   private dialogueQueue: DialogueLine[] = [];
@@ -1251,6 +1253,20 @@ export class Game {
         voice: 'viki',
         lines: ['С возвращением на базу! Здесь можно выспаться, сменить героя и подготовиться к делу.'],
       },
+      fastfood: {
+        voice: 'cafe_barista',
+        lines: [
+          'Добро пожаловать в Вера-Бургер! Двойной мега-бургер с пылу с жару, только не переедайте, а то придётся бежать в качалку!',
+          'Свободная касса! Хрустящие крылья и ведро фри уже готовы — подходите к стойке заказа!',
+        ],
+      },
+      gym: {
+        voice: 'dima',
+        lines: [
+          'Здорово, боец! Добро пожаловать в Титан-Джим! Жми штангу, бей грушу и сжигай всё лишнее на беговой дорожке!',
+          'Отличный настрой! Давай качать массу — крепкие мышцы дают удар мощнее, больше здоровья и скорость на улицах!',
+        ],
+      },
     };
     const pack = greetings[b.type];
     if (!pack) return;
@@ -1359,6 +1375,7 @@ export class Game {
     const hasCarForTuning =
       !!this.player.vehicle ||
       (this.interiors.isInside() && this.interiors.returnVehicleId !== null);
+    const phys = this.player.getPhysiqueModifiers();
     return {
       cash: this.cash,
       unlockedWeapons: this.player.unlockedWeapons,
@@ -1369,6 +1386,11 @@ export class Game {
       hasStoryBook: this.hasStoryBook,
       inVehicle: hasCarForTuning,
       wantedLevel: this.wantedLevel,
+      fat: this.player.fat,
+      muscle: this.player.muscle,
+      physiqueLabel: phys.statusLabel,
+      physiqueBuffs: phys.buffs,
+      physiqueDebuffs: phys.debuffs,
     };
   }
 
@@ -1517,6 +1539,75 @@ export class Game {
       this.saveProgress();
       this.hud.refreshInteriorState(this.getInteriorStateSnapshot());
       return item.msg;
+    }
+
+    if (action === 'fastfood_eat' && payload) {
+      const ffMenu: Record<
+        string,
+        { cost: number; hp: number; spec: number; fat: number; muscle: number; label: string }
+      > = {
+        salad: { cost: 25, hp: 30, spec: 10, fat: -3, muscle: 1, label: '🥗 Фитнес-салат' },
+        wrap: { cost: 30, hp: 55, spec: 10, fat: 7, muscle: 0, label: '🌯 Стрит-ролл' },
+        burger_combo: { cost: 35, hp: 85, spec: 15, fat: 16, muscle: 0, label: '🍔 Мега-Бургер Комбо' },
+        xxl_bucket: { cost: 50, hp: 180, spec: 20, fat: 26, muscle: 0, label: '🍗 Ведро XXL + Фри' },
+        shake_donuts: { cost: 25, hp: 40, spec: 35, fat: 14, muscle: 0, label: '🥤 Шейк + Пончики' },
+      };
+      const item = ffMenu[payload];
+      if (!item) return;
+      if (this.cash < item.cost) return `Недостаточно средств (нужно $${item.cost})`;
+      this.cash -= item.cost;
+      const prevFat = this.player.fat;
+      this.player.setPhysique(this.player.fat + item.fat, this.player.muscle + item.muscle);
+      this.player.hp = Math.min(this.player.maxHp, this.player.hp + item.hp);
+      this.player.specialMeter = Math.min(100, this.player.specialMeter + item.spec);
+      this.audio.playPickup();
+      this.particles.spawnBurst(this.player.x, 1.15, this.player.z, 0xf97316, 10, 2.8, 0.45, 5, 0.25);
+      this.saveProgress();
+      this.hud.refreshInteriorState(this.getInteriorStateSnapshot());
+
+      const newFat = Math.round(this.player.fat);
+      const phys = this.player.getPhysiqueModifiers();
+      let msg = `${item.label} съеден! +${Math.min(item.hp, this.player.maxHp)} HP • Живот: ${newFat}%`;
+      if (item.fat > 0 && newFat >= 75) {
+        msg = `🍔 ОБЖОРСТВО! Живот ${newFat}% — тяжёлые дебафы (${phys.debuffs.join(', ')})! Бегом в качалку!`;
+        this.hud.showToast(msg, '#ef4444');
+      } else if (item.fat > 0 && newFat >= 40 && prevFat < 40) {
+        msg = `🍔 Растёт 3D-живот (${newFat}%)! Появились дебафы скорости и прыжка — сходи в качалку!`;
+        this.hud.showToast(msg, '#f59e0b');
+      } else {
+        this.hud.showToast(msg, item.fat <= 0 ? '#10b981' : '#f97316');
+      }
+      return msg;
+    }
+
+    if (action === 'gym_train' && payload) {
+      const gymMenu: Record<
+        string,
+        { cost: number; muscle: number; fat: number; spec: number; label: string }
+      > = {
+        treadmill: { cost: 20, muscle: 3, fat: -18, spec: 15, label: '🏃 Беговая дорожка' },
+        bench: { cost: 25, muscle: 16, fat: -8, spec: 10, label: '🏋️ Жим штанги' },
+        dumbbells: { cost: 20, muscle: 12, fat: -6, spec: 10, label: '💪 Гантели на бицепс' },
+        boxing: { cost: 30, muscle: 14, fat: -10, spec: 25, label: '🥊 Боксёрская груша' },
+      };
+      const ex = gymMenu[payload];
+      if (!ex) return;
+      if (this.cash < ex.cost) return `Недостаточно средств (нужно $${ex.cost})`;
+      this.cash -= ex.cost;
+      this.player.setPhysique(this.player.fat + ex.fat, this.player.muscle + ex.muscle);
+      this.player.specialMeter = Math.min(100, this.player.specialMeter + ex.spec);
+      this.gymWorkoutTimer = 1.9;
+      this.audio.playPickup();
+      this.audio.playWeaponSound('fists');
+      this.particles.spawnBurst(this.player.x, 1.35, this.player.z, 0x10b981, 14, 3.8, 0.55, 6, 0.25);
+      this.saveProgress();
+      this.hud.refreshInteriorState(this.getInteriorStateSnapshot());
+
+      const phys = this.player.getPhysiqueModifiers();
+      const buffNote = phys.buffs.length > 0 ? ` • Бафы: ${phys.buffs.slice(0, 2).join(', ')}` : '';
+      const msg = `${ex.label}! 💪 Мышцы: ${Math.round(this.player.muscle)}% • 🍔 Живот: ${Math.round(this.player.fat)}%${buffNote}`;
+      this.hud.showToast(msg, '#10b981');
+      return msg;
     }
 
     if (action === 'rob_store' && payload) {
@@ -2042,6 +2133,7 @@ export class Game {
     this.wantedLevel = 0;
     this.resetWantedEvidence();
     this.player.setDifficultyMaxHp(this.getDifficultyConfig().playerMaxHp, false);
+    this.player.setPhysique(12, 18);
     this.player.setProtagonist('mateo');
     this.player.applyOutfit('default');
     this.player.unlockedWeapons = new Set(['fists', 'pistol']);
@@ -4553,7 +4645,9 @@ export class Game {
       this.audio.playDodgeRoll();
       this.particles.spawnSmoke(this.player.x, 0.25, this.player.z, 0xcbd5e1, 0.65, 0.35);
     } else {
-      // Athletic Standing OR Running Jump (3-phase parabolic leap in CharacterRig!)
+      // Athletic Standing OR Running Jump (scaled by Physique: fat reduces height, muscle boosts it!)
+      const phys = this.player.getPhysiqueModifiers();
+      this.player.jumpDuration = 0.62 * phys.jumpMul;
       this.player.jumpTimer = this.player.jumpDuration;
       this.player.reloadTimer = 0;
       this.audio.playDodgeRoll();
@@ -4716,6 +4810,8 @@ export class Game {
 
     if (this.player.weapon === 'fists') {
       // 3-Hit Combo: Left Jab (0) -> Right Cross (1) -> Spinning High Kick Finisher (2)!
+      // Muscle buff boosts melee punch damage up to +115%!
+      const phys = this.player.getPhysiqueModifiers();
       this.player.punchTimer = 1.0;
       const isFinisher = this.player.comboStep === 2;
       this.player.comboStep = (this.player.comboStep + 1) % 3;
@@ -4724,7 +4820,8 @@ export class Game {
       for (const a of this.actors) {
         if (!a.alive) continue;
         if (Math.hypot(a.x - this.player.x, a.z - this.player.z) < (isFinisher ? 3.7 : 3.2)) {
-          this.hitActor(a, isFinisher ? Math.round(spec.damage * 1.45) : spec.damage);
+          const baseDmg = isFinisher ? spec.damage * 1.45 : spec.damage;
+          this.hitActor(a, Math.round(baseDmg * phys.meleeDamageMul));
           if (isFinisher) {
             const kx = Math.sin(this.player.yaw);
             const kz = Math.cos(this.player.yaw);
@@ -4767,9 +4864,10 @@ export class Game {
 
     const camDir = new THREE.Vector3();
     this.camera.getWorldDirection(camDir);
-    camDir.x += (Math.random() - 0.5) * spec.spread;
-    camDir.y += (Math.random() - 0.5) * spec.spread * 0.7;
-    camDir.z += (Math.random() - 0.5) * spec.spread;
+    const effSpread = spec.spread * this.player.getPhysiqueModifiers().recoilMul;
+    camDir.x += (Math.random() - 0.5) * effSpread;
+    camDir.y += (Math.random() - 0.5) * effSpread * 0.7;
+    camDir.z += (Math.random() - 0.5) * effSpread;
     camDir.normalize();
 
     const wallDist = this.world.raycastColliders(muzzle, camDir, spec.range);
@@ -5830,7 +5928,8 @@ export class Game {
     if (this.player.specialActiveTimer > 0) {
       this.player.specialActiveTimer = Math.max(0, this.player.specialActiveTimer - realDt);
     } else {
-      this.player.specialMeter = Math.min(100, this.player.specialMeter + realDt * 4.5);
+      const specRate = 4.5 * this.player.getPhysiqueModifiers().specialChargeMul;
+      this.player.specialMeter = Math.min(100, this.player.specialMeter + realDt * specRate);
     }
 
     if (this.ownedBusinesses.size > 0) {
@@ -6175,8 +6274,9 @@ export class Game {
       this.keys.has('ShiftRight') ||
       this.touchNitro ||
       Math.hypot(this.touchMoveX, this.touchMoveY) > 0.86;
-    const jumpBoost = this.player.jumpTimer > 0.08 ? 1.12 : 1.0;
-    const moveSpd = (insideRoom ? (sprinting ? 6.6 : 4.5) : sprinting ? 9.8 : 5.7) * jumpBoost;
+    const phys = this.player.getPhysiqueModifiers();
+    const jumpBoost = this.player.jumpTimer > 0.08 ? 1.12 * phys.jumpMul : 1.0;
+    const moveSpd = (insideRoom ? (sprinting ? 6.6 : 4.5) : sprinting ? 9.8 : 5.7) * jumpBoost * phys.speedMul;
 
     let speed = 0;
     if (forward !== 0 || strafe !== 0) {
@@ -6236,9 +6336,27 @@ export class Game {
       this.tryPlayerFire();
     }
 
-    // Determine active animation pose (Jump / Reload / 1★ Hands-Up Surrender / Idle-Locomotion)
+    // Active sprinting gradually burns excess belly fat! High fat also shows heavy panting!
+    if (sprinting && speed > 3.5 && this.player.fat > 5) {
+      this.sprintFatBurnAcc += dt * 0.48;
+      if (this.sprintFatBurnAcc >= 1.0) {
+        const burned = Math.floor(this.sprintFatBurnAcc);
+        this.sprintFatBurnAcc -= burned;
+        this.player.setPhysique(this.player.fat - burned, this.player.muscle);
+      }
+      if (this.player.fat >= 70 && Math.random() < dt * 2.2) {
+        this.particles.spawnSmoke(this.player.x, 1.48, this.player.z, 0xe2e8f0, 0.25, 0.35);
+      }
+    }
+
+    // Determine active animation pose (Jump / Reload / Gym Workout / 1★ Hands-Up Surrender / Idle-Locomotion)
     let pose: IdlePose = 'idle';
     let animProg = 0;
+    if (this.gymWorkoutTimer > 0) {
+      this.gymWorkoutTimer = Math.max(0, this.gymWorkoutTimer - dt);
+      if (speed > 0.8) this.gymWorkoutTimer = 0;
+      else pose = 'gym_workout';
+    }
     if (this.player.jumpTimer > 0) {
       const prevJump = this.player.jumpTimer;
       this.player.jumpTimer = Math.max(0, this.player.jumpTimer - dt);
@@ -8030,6 +8148,11 @@ export class Game {
       wantedLevel: this.wantedLevel,
       wantedCooling: this.wantedCooling,
       wantedInfo,
+      physique: {
+        fat: this.player.fat,
+        muscle: this.player.muscle,
+        ...this.player.getPhysiqueModifiers(),
+      },
       clock: this.world.getFormattedClock(),
       timePhaseLabel: this.world.getTimePhaseLabel(),
       districtName: activeBld ? `${activeBld.icon} ${activeBld.name}` : district.name,
@@ -9316,6 +9439,8 @@ export class Game {
         hasPetDog: !!this.petDog,
         hasStoryBook: this.hasStoryBook,
         foundSecretAerocar: this.foundSecretAerocar,
+        fat: Math.round(this.player.fat),
+        muscle: Math.round(this.player.muscle),
         difficulty: this.settings.difficulty,
         campaignMinDifficulty: this.campaignMinDifficulty,
         unlockedAchievements: Array.from(this.unlockedAchievements),
@@ -9385,6 +9510,7 @@ export class Game {
         this.player.setProtagonist('mateo');
       }
       if (data.activeOutfit) this.player.applyOutfit(data.activeOutfit);
+      this.player.setPhysique(data.fat ?? 12, data.muscle ?? 18);
       if (data.timeOfDay !== undefined) this.world.setTimeOfDay(data.timeOfDay);
       this.player.unlockedWeapons = new Set(data.unlockedWeapons ?? ['fists', 'pistol']);
       this.player.ammo = {

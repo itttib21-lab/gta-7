@@ -1271,11 +1271,96 @@ export class PlayerController {
   public maxArmor = 100;
   public alive = true;
 
+  private baseMaxHp = 100;
+  public fat = 12; // 0..100 (grows from fastfood -> visible 3D belly + debuffs!)
+  public muscle = 18; // 0..100 (grows from gym -> broad 3D chest/arms + strong buffs!)
+
+  public getPhysiqueModifiers(): {
+    speedMul: number;
+    jumpMul: number;
+    meleeDamageMul: number;
+    maxHpBonus: number;
+    incomingDamageMul: number;
+    specialChargeMul: number;
+    recoilMul: number;
+    statusLabel: string;
+    buffs: string[];
+    debuffs: string[];
+  } {
+    const f = Math.max(0, Math.min(100, this.fat)) / 100;
+    const m = Math.max(0, Math.min(100, this.muscle)) / 100;
+
+    // Debuffs kick in steadily above 25% fat; Buffs kick in steadily above 20% muscle!
+    const fatExcess = Math.max(0, (f - 0.25) / 0.75);
+    const musGain = Math.max(0, (m - 0.2) / 0.8);
+
+    const speedMul = Math.max(0.64, Math.min(1.22, 1.0 + musGain * 0.2 - fatExcess * 0.36));
+    const jumpMul = Math.max(0.66, Math.min(1.18, 1.0 + musGain * 0.16 - fatExcess * 0.34));
+    const meleeDamageMul = Math.max(0.84, 1.0 + musGain * 1.15 - fatExcess * 0.16);
+    const maxHpBonus = Math.round(musGain * 50);
+    const incomingDamageMul = Math.max(0.82, 1.0 - musGain * 0.18 + fatExcess * 0.08);
+    const specialChargeMul = Math.max(0.68, 1.0 + musGain * 0.25 - fatExcess * 0.32);
+    const recoilMul = Math.max(0.76, 1.0 - musGain * 0.24 + fatExcess * 0.18);
+
+    const buffs: string[] = [];
+    const debuffs: string[] = [];
+    if (musGain >= 0.1) {
+      buffs.push(`🥊 Удар +${Math.round(musGain * 115)}%`);
+      if (maxHpBonus >= 5) buffs.push(`❤️ Макс HP +${maxHpBonus}`);
+      if (musGain >= 0.25) buffs.push(`🛡️ Броня тела -${Math.round(musGain * 18)}% урона`);
+      if (speedMul > 1.03) buffs.push(`⚡ Бег +${Math.round((speedMul - 1) * 100)}%`);
+    }
+    if (fatExcess >= 0.12) {
+      if (speedMul < 0.97) debuffs.push(`🐢 Бег ${Math.round((speedMul - 1) * 100)}%`);
+      debuffs.push(`🧱 Прыжок -${Math.round(fatExcess * 34)}%`);
+      if (fatExcess >= 0.35) debuffs.push(`😮‍💨 Одышка (-${Math.round(fatExcess * 32)}% спец)`);
+    }
+
+    let statusLabel = '⚖️ НОРМА';
+    if (this.fat >= 75) statusLabel = '🍔 ПЕРЕЕЛ (ДЕБАФЫ)';
+    else if (this.fat >= 42 && this.muscle < 55) statusLabel = '🍔 ПОЛНЫЙ ЖИВОТ';
+    else if (this.muscle >= 80 && this.fat < 45) statusLabel = '💪 КАЧОК-ТИТАН';
+    else if (this.muscle >= 45 && this.fat < 55) statusLabel = '🏋️ АТЛЕТ';
+    else if (this.muscle >= 60 && this.fat >= 55) statusLabel = '🐻 СИЛАЧ-ТЯЖ';
+
+    return {
+      speedMul,
+      jumpMul,
+      meleeDamageMul,
+      maxHpBonus,
+      incomingDamageMul,
+      specialChargeMul,
+      recoilMul,
+      statusLabel,
+      buffs,
+      debuffs,
+    };
+  }
+
+  public setPhysique(fat: number, muscle: number): void {
+    this.fat = Math.max(0, Math.min(100, fat));
+    this.muscle = Math.max(0, Math.min(100, muscle));
+    for (const r of Object.values(this.rigs)) {
+      r.setPhysique(this.fat, this.muscle);
+    }
+    const bonus = this.getPhysiqueModifiers().maxHpBonus;
+    const prevMax = Math.max(1, this.maxHp);
+    const targetMax = this.baseMaxHp + bonus;
+    if (targetMax !== prevMax) {
+      const diff = targetMax - prevMax;
+      this.maxHp = targetMax;
+      if (diff > 0) this.hp = Math.min(this.maxHp, this.hp + diff);
+      else this.hp = Math.min(this.maxHp, this.hp);
+    }
+  }
+
   public setDifficultyMaxHp(newMaxHp: number, preserveRatio = true): void {
+    this.baseMaxHp = newMaxHp;
+    const totalMax = this.baseMaxHp + this.getPhysiqueModifiers().maxHpBonus;
     const prevMax = Math.max(1, this.maxHp);
     const ratio = this.hp / prevMax;
-    this.maxHp = newMaxHp;
-    this.hp = preserveRatio ? Math.max(1, Math.min(newMaxHp, Math.round(ratio * newMaxHp))) : newMaxHp;
+    this.maxHp = totalMax;
+    this.hp = preserveRatio ? Math.max(1, Math.min(totalMax, Math.round(ratio * totalMax))) : totalMax;
   }
 
   public specialMeter = 100;
@@ -1324,6 +1409,7 @@ export class PlayerController {
     for (const [id, r] of Object.entries(this.rigs)) {
       r.root.visible = id === 'mateo';
       r.setWeapon('pistol');
+      r.setPhysique(this.fat, this.muscle);
       this.rootGroup.add(r.root);
     }
     this.rig = this.rigs.mateo;
@@ -1387,7 +1473,7 @@ export class PlayerController {
   public takeDamage(amount: number): boolean {
     if (!this.alive) return false;
     this.damageFlash = 0.42;
-    let remaining = amount;
+    let remaining = amount * this.getPhysiqueModifiers().incomingDamageMul;
     if (this.armor > 0) {
       const absorbed = Math.min(this.armor, remaining * 0.72);
       this.armor = Math.max(0, this.armor - absorbed);

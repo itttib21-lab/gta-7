@@ -186,7 +186,13 @@ export class HudManager {
   private heatFillEl!: HTMLElement;
   private heatCluesEl!: HTMLElement;
   private witnessAlertEl!: HTMLElement;
+  private physiqueHudEl!: HTMLElement;
   private lastWantedInfo: WantedHudState | null = null;
+  private lastFat = 12;
+  private lastMuscle = 18;
+  private lastPhysiqueLabel = '⚖️ НОРМА';
+  private lastPhysiqueBuffs: string[] = [];
+  private lastPhysiqueDebuffs: string[] = [];
   private clockEl!: HTMLElement;
   private timePhaseEl!: HTMLElement;
   private districtEl!: HTMLElement;
@@ -474,6 +480,7 @@ export class HudManager {
             <div class="vital-track special-track"><div id="special-fill" class="vital-fill special-fill"></div></div>
             <span id="special-label" class="special-label">[V] Адреналин</span>
           </div>
+          <div id="physique-hud-row" class="physique-hud-row"></div>
         </div>
 
         <div class="hud-bottom-center">
@@ -706,6 +713,7 @@ export class HudManager {
     this.heatFillEl = this.root.querySelector('#heat-fill')!;
     this.heatCluesEl = this.root.querySelector('#heat-clues')!;
     this.witnessAlertEl = this.root.querySelector('#witness-alert')!;
+    this.physiqueHudEl = this.root.querySelector('#physique-hud-row')!;
     this.clockEl = this.root.querySelector('#hud-clock')!;
     this.timePhaseEl = this.root.querySelector('#hud-time-phase')!;
     this.districtEl = this.root.querySelector('#hud-district')!;
@@ -1069,6 +1077,11 @@ export class HudManager {
       hasStoryBook?: boolean;
       inVehicle: boolean;
       wantedLevel: number;
+      fat?: number;
+      muscle?: number;
+      physiqueLabel?: string;
+      physiqueBuffs?: string[];
+      physiqueDebuffs?: string[];
     }
   ): void {
     this.activeInteriorBuilding = building;
@@ -1082,6 +1095,11 @@ export class HudManager {
     if (state.hasStoryBook !== undefined) this.lastHasStoryBook = state.hasStoryBook;
     this.lastInVehicle = state.inVehicle;
     this.lastWantedLevel = state.wantedLevel;
+    if (state.fat !== undefined) this.lastFat = state.fat;
+    if (state.muscle !== undefined) this.lastMuscle = state.muscle;
+    if (state.physiqueLabel !== undefined) this.lastPhysiqueLabel = state.physiqueLabel;
+    if (state.physiqueBuffs !== undefined) this.lastPhysiqueBuffs = state.physiqueBuffs;
+    if (state.physiqueDebuffs !== undefined) this.lastPhysiqueDebuffs = state.physiqueDebuffs;
     this.renderInterior();
   }
 
@@ -1095,6 +1113,11 @@ export class HudManager {
     hasStoryBook?: boolean;
     inVehicle: boolean;
     wantedLevel: number;
+    fat?: number;
+    muscle?: number;
+    physiqueLabel?: string;
+    physiqueBuffs?: string[];
+    physiqueDebuffs?: string[];
   }): void {
     this.lastCash = state.cash;
     this.lastUnlocked = state.unlockedWeapons;
@@ -1105,6 +1128,11 @@ export class HudManager {
     if (state.hasStoryBook !== undefined) this.lastHasStoryBook = state.hasStoryBook;
     this.lastInVehicle = state.inVehicle;
     this.lastWantedLevel = state.wantedLevel;
+    if (state.fat !== undefined) this.lastFat = state.fat;
+    if (state.muscle !== undefined) this.lastMuscle = state.muscle;
+    if (state.physiqueLabel !== undefined) this.lastPhysiqueLabel = state.physiqueLabel;
+    if (state.physiqueBuffs !== undefined) this.lastPhysiqueBuffs = state.physiqueBuffs;
+    if (state.physiqueDebuffs !== undefined) this.lastPhysiqueDebuffs = state.physiqueDebuffs;
     if (this.activeInteriorBuilding) this.renderInterior();
   }
 
@@ -1341,6 +1369,98 @@ export class HudManager {
           </div>
         </div>
       `;
+    } else if (b.type === 'fastfood') {
+      const fatPct = Math.round(this.lastFat);
+      const musPct = Math.round(this.lastMuscle);
+      const modsHtml = [
+        ...this.lastPhysiqueBuffs.map((t) => `<span class="phys-tag buff">${t}</span>`),
+        ...this.lastPhysiqueDebuffs.map((t) => `<span class="phys-tag debuff">${t}</span>`),
+      ].join('');
+      content = `
+        <div class="physique-card">
+          <div class="phys-head">
+            <span class="phys-title">Телосложение: <b>${this.lastPhysiqueLabel}</b></span>
+            <span class="phys-hint">${fatPct >= 45 ? '⚠️ Живот вырос — действуют дебафы! Иди в качалку!' : 'Переедание увеличивает 3D-живот и даёт дебафы'}</span>
+          </div>
+          <div class="phys-bars">
+            <div class="phys-bar-item">
+              <div class="phys-bar-label"><span>🍔 Живот (Жир)</span><b>${fatPct}%</b></div>
+              <div class="phys-track"><div class="phys-fill fat" style="width:${fatPct}%"></div></div>
+            </div>
+            <div class="phys-bar-item">
+              <div class="phys-bar-label"><span>💪 Мышцы</span><b>${musPct}%</b></div>
+              <div class="phys-track"><div class="phys-fill muscle" style="width:${musPct}%"></div></div>
+            </div>
+          </div>
+          ${modsHtml ? `<div class="phys-tags">${modsHtml}</div>` : ''}
+        </div>
+        <div class="phone-list">
+          <div class="shop-row">
+            <div><div class="shop-name">🥗 Фитнес-салат «Санта-Вера»</div><div class="shop-desc">+30 HP • -3% жира, +1% мышц (лёгкий перекус без вреда фигуре)</div></div>
+            <button class="btn-mini btn-accent" data-int-act="fastfood_eat" data-payload="salad">$25</button>
+          </div>
+          <div class="shop-row">
+            <div><div class="shop-name">🌯 Стрит-ролл с курицей</div><div class="shop-desc">+55 HP • +7% к животу (сытно и умеренно)</div></div>
+            <button class="btn-mini btn-accent" data-int-act="fastfood_eat" data-payload="wrap">$30</button>
+          </div>
+          <div class="shop-row">
+            <div><div class="shop-name">🍔 Двойной Мега-Бургер Комбо</div><div class="shop-desc">+85 HP • +16% к животу (быстро растёт пузо!)</div></div>
+            <button class="btn-mini btn-accent" data-int-act="fastfood_eat" data-payload="burger_combo">$35</button>
+          </div>
+          <div class="shop-row" style="border-color:rgba(249,115,22,0.55)">
+            <div><div class="shop-name">🍗 Ведро «Монстр-Чикен XXL» + Фри</div><div class="shop-desc">100% HP • +26% к животу! (Осторожно: жёсткое переедание и дебафы!)</div></div>
+            <button class="btn-mini btn-accent" data-int-act="fastfood_eat" data-payload="xxl_bucket">$50</button>
+          </div>
+          <div class="shop-row">
+            <div><div class="shop-name">🥤 Мега-Шейк + Пончики</div><div class="shop-desc">+40 HP, +35% Адреналина • +14% к животу</div></div>
+            <button class="btn-mini btn-accent" data-int-act="fastfood_eat" data-payload="shake_donuts">$25</button>
+          </div>
+        </div>
+      `;
+    } else if (b.type === 'gym') {
+      const fatPct = Math.round(this.lastFat);
+      const musPct = Math.round(this.lastMuscle);
+      const modsHtml = [
+        ...this.lastPhysiqueBuffs.map((t) => `<span class="phys-tag buff">${t}</span>`),
+        ...this.lastPhysiqueDebuffs.map((t) => `<span class="phys-tag debuff">${t}</span>`),
+      ].join('');
+      content = `
+        <div class="physique-card gym">
+          <div class="phys-head">
+            <span class="phys-title">Форма бойца: <b>${this.lastPhysiqueLabel}</b></span>
+            <span class="phys-hint">Качайся — растут 3D-мышцы, сила удара (до +115%), макс HP (+50) и скорость!</span>
+          </div>
+          <div class="phys-bars">
+            <div class="phys-bar-item">
+              <div class="phys-bar-label"><span>💪 Мышцы (Бафы)</span><b>${musPct}%</b></div>
+              <div class="phys-track"><div class="phys-fill muscle" style="width:${musPct}%"></div></div>
+            </div>
+            <div class="phys-bar-item">
+              <div class="phys-bar-label"><span>🍔 Живот (Дебафы)</span><b>${fatPct}%</b></div>
+              <div class="phys-track"><div class="phys-fill fat" style="width:${fatPct}%"></div></div>
+            </div>
+          </div>
+          ${modsHtml ? `<div class="phys-tags">${modsHtml}</div>` : '<div class="phys-tags"><span class="phys-tag">Нет активных бафов/дебафов — начинай тренировку!</span></div>'}
+        </div>
+        <div class="phone-list">
+          <div class="shop-row">
+            <div><div class="shop-name">🏃 Беговая дорожка (Жиросжигание)</div><div class="shop-desc">-18% живота, +3% мышц, +15% Адреналина • Лучшее средство сбросить пузо!</div></div>
+            <button class="btn-mini btn-accent" data-int-act="gym_train" data-payload="treadmill">$20</button>
+          </div>
+          <div class="shop-row" style="border-color:rgba(16,185,129,0.55)">
+            <div><div class="shop-name">🏋️ Жим штанги лёжа (Масса и Сила)</div><div class="shop-desc">+16% мышц, -8% живота • Растёт грудь/плечи, макс HP и мощь ударов!</div></div>
+            <button class="btn-mini btn-accent" data-int-act="gym_train" data-payload="bench">$25</button>
+          </div>
+          <div class="shop-row">
+            <div><div class="shop-name">💪 Тяжёлые гантели на бицепс</div><div class="shop-desc">+12% мышц, -6% живота • Усиливает рукопашный бой и хват оружия!</div></div>
+            <button class="btn-mini btn-accent" data-int-act="gym_train" data-payload="dumbbells">$20</button>
+          </div>
+          <div class="shop-row">
+            <div><div class="shop-name">🥊 Боксёрская груша (Интенсив)</div><div class="shop-desc">+14% мышц, -10% живота, +25% Адреналина • Баланс силы и выносливости!</div></div>
+            <button class="btn-mini btn-accent" data-int-act="gym_train" data-payload="boxing">$30</button>
+          </div>
+        </div>
+      `;
     } else if (b.type === 'tuning') {
       const colors = [
         { name: 'Алый неон', hex: '0xff2a6d', css: '#ff2a6d' },
@@ -1427,6 +1547,13 @@ export class HudManager {
     wantedLevel: number;
     wantedCooling: boolean;
     wantedInfo?: WantedHudState;
+    physique?: {
+      fat: number;
+      muscle: number;
+      statusLabel: string;
+      buffs: string[];
+      debuffs: string[];
+    };
     clock: string;
     timePhaseLabel: string;
     districtName: string;
@@ -1476,6 +1603,32 @@ export class HudManager {
     this.lastMuted = data.muted;
     this.lastInVehicle = data.inVehicle;
     this.lastWantedLevel = data.wantedLevel;
+    if (data.physique) {
+      this.lastFat = data.physique.fat;
+      this.lastMuscle = data.physique.muscle;
+      this.lastPhysiqueLabel = data.physique.statusLabel;
+      this.lastPhysiqueBuffs = data.physique.buffs;
+      this.lastPhysiqueDebuffs = data.physique.debuffs;
+      const pKey = `${Math.round(this.lastFat)}|${Math.round(this.lastMuscle)}|${this.lastPhysiqueBuffs.length}|${this.lastPhysiqueDebuffs.length}`;
+      if (pKey !== (this.domCache as Record<string, string>).physique) {
+        (this.domCache as Record<string, string>).physique = pKey;
+        const f = Math.round(this.lastFat);
+        const m = Math.round(this.lastMuscle);
+        const fCls = f >= 50 ? 'debuff' : f >= 28 ? 'warn' : '';
+        const mCls = m >= 35 ? 'buff' : '';
+        const tagHtml = [
+          ...this.lastPhysiqueBuffs.slice(0, 2).map((t) => `<span class="phys-mini buff">${t}</span>`),
+          ...this.lastPhysiqueDebuffs.slice(0, 2).map((t) => `<span class="phys-mini debuff">${t}</span>`),
+        ].join('');
+        this.physiqueHudEl.innerHTML = `
+          <div class="phys-mini-stats">
+            <span class="phys-mini ${fCls}">🍔 ${f}%</span>
+            <span class="phys-mini ${mCls}">💪 ${m}%</span>
+            ${tagHtml}
+          </div>
+        `;
+      }
+    }
 
     const cashVal = Math.floor(data.cash);
     const cashKey = `${cashVal}`;
@@ -1945,6 +2098,29 @@ export class HudManager {
         <div class="shop-balance">
           Баланс: <b>$${Math.floor(this.lastCash).toLocaleString('en-US')}</b>
           <span style="margin-left:12px; color:#38bdf8">Пассивный доход: <b>+$${totalPassive}/20с</b></span>
+        </div>
+
+        <div class="city-label">💪 Телосложение (Фастфуд & Качалка)</div>
+        <div class="physique-card" style="margin-bottom:14px">
+          <div class="phys-head">
+            <span class="phys-title"><b>${this.lastPhysiqueLabel}</b></span>
+            <span class="phys-hint">🍔 Вера-Бургер / Сол-Чикен • 💪 Титан-Джим / Muscle Beach</span>
+          </div>
+          <div class="phys-bars">
+            <div class="phys-bar-item">
+              <div class="phys-bar-label"><span>🍔 Живот</span><b>${Math.round(this.lastFat)}%</b></div>
+              <div class="phys-track"><div class="phys-fill fat" style="width:${Math.round(this.lastFat)}%"></div></div>
+            </div>
+            <div class="phys-bar-item">
+              <div class="phys-bar-label"><span>💪 Мышцы</span><b>${Math.round(this.lastMuscle)}%</b></div>
+              <div class="phys-track"><div class="phys-fill muscle" style="width:${Math.round(this.lastMuscle)}%"></div></div>
+            </div>
+          </div>
+          <div class="phys-tags">
+            ${this.lastPhysiqueBuffs.map((t) => `<span class="phys-tag buff">${t}</span>`).join('')}
+            ${this.lastPhysiqueDebuffs.map((t) => `<span class="phys-tag debuff">${t}</span>`).join('')}
+            ${this.lastPhysiqueBuffs.length === 0 && this.lastPhysiqueDebuffs.length === 0 ? '<span class="phys-tag">Норма — зайди в качалку за бафами!</span>' : ''}
+          </div>
         </div>
 
         <div class="city-label">🕶️ Скрытность, «Жара» (Heat) и Сброс Улик</div>
