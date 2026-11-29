@@ -231,6 +231,9 @@ export interface CutsceneShot {
   lookStart: [number, number, number];
   lookEnd: [number, number, number];
   fov?: number;
+  orbitDeg?: number;
+  dutchRoll?: number;
+  focusActor?: CharacterId;
   speaker?: CharacterId;
   speakerName?: string;
   speakerRole?: string;
@@ -325,7 +328,10 @@ export type AchievementId =
   | 'completion_100'
   | 'secret_aerocar'
   | 'bartender_book'
-  | 'all_briefcases';
+  | 'all_briefcases'
+  | 'squad_brotherhood'
+  | 'legends_of_vera'
+  | 'street_crew';
 
 export interface AchievementDef {
   id: AchievementId;
@@ -497,7 +503,11 @@ export type PostStoryMissionId =
   | 'heist_palma_car'
   | 'courier_sanvalley'
   | 'raid_fortvera'
-  | 'stunt_tour';
+  | 'stunt_tour'
+  | 'squad_heist_casino'
+  | 'squad_starfish_siege'
+  | 'squad_convoy_intercept'
+  | 'squad_grand_finale';
 
 export interface PostStoryMissionDef {
   id: PostStoryMissionId;
@@ -510,6 +520,8 @@ export interface PostStoryMissionDef {
   color: string;
   description: string;
   startPos: { x: number; z: number };
+  allies?: CharacterId[];
+  cutsceneId?: string;
 }
 
 export type StreetInteractableKind = 'atm' | 'vending' | 'gas_pump' | 'bench' | 'payphone';

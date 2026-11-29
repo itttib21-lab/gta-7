@@ -63,6 +63,7 @@ export interface HudCallbacks {
   onBuyItem: (item: 'heal' | 'armor' | 'ammo' | 'sports_car' | 'hovercar' | WeaponId) => void;
   onBuyBusiness: (businessId: string) => void;
   onAdoptDog: () => void;
+  onToggleFreeRoamSquad: () => void;
   onStartStreetRace: () => void;
   onStartTaxiJob: () => void;
   onCasinoBet: (bet: 'red' | 'black' | 'zero', stake: number) => string;
@@ -291,6 +292,7 @@ export class HudManager {
   private lastOwnedOutfits: Set<OutfitStyleId> = new Set(['default']);
   private lastActiveOutfit: OutfitStyleId = 'default';
   private lastHasDog = false;
+  private lastSquadCount = 0;
   private lastTimePreset: TimePreset = 'dynamic';
   private lastWeather: WeatherType = 'clear';
   private lastActiveMissionId: number | null = null;
@@ -1295,6 +1297,7 @@ export class HudManager {
     freeRoamMode: boolean;
     ownedBusinesses: Set<string>;
     hasPetDog: boolean;
+    squadCount?: number;
     timePreset: TimePreset;
     weather: WeatherType;
     muted: boolean;
@@ -1309,6 +1312,7 @@ export class HudManager {
     this.lastUnlocked = data.unlockedWeapons;
     this.lastOwnedBusinesses = data.ownedBusinesses;
     this.lastHasDog = data.hasPetDog;
+    this.lastSquadCount = data.squadCount ?? 0;
     this.lastTimePreset = data.timePreset;
     this.lastWeather = data.weather;
     this.lastActiveMissionId = data.missionHud.activeMission?.id ?? null;
@@ -1610,10 +1614,10 @@ export class HudManager {
           <div class="banner-kicker">ФИНАЛ СЮЖЕТА • VERA NOIR: САНТА-ВЕРА</div>
           <div class="banner-big">РАССВЕТ НАД САНТА-ВЕРОЙ!</div>
           <p class="banner-ending-text">
-            Пройдены все 10 миссий и 3 акта истории. Синдикат Красса и продажная верхушка в доках сломлены — кварталы Санта-Веры дышат свободно.<br/>
-            <b style="color:#fbbf24">⭐ ОТКРЫТО 6 ПОСТ-СЮЖЕТНЫХ КОНТРАКТОВ</b> (Гран-при «Золотой Мост», Сталь-Сити, Угон с Пальма-Кис, Шоссе-66, Форт-Вера и Король трамплинов) + 12 золотых кейсов, работа в такси [H] и живой город!
+            Пройдены все 15 миссий и 3 акта истории. Синдикат Красса и продажная верхушка в доках сломлены — кварталы Санта-Веры дышат свободно.<br/>
+            <b style="color:#fbbf24">⭐ ОТКРЫТО 10 ПОСТ-СЮЖЕТНЫХ КОНТРАКТОВ</b> (включая 4 командные операции S7–S10 с друзьями с новыми катсценами!), отряд друзей в свободном режиме [G], 16 золотых кейсов и живой город!
           </p>
-          <div class="banner-reward">+$30,000 • 6 ДОП. КОНТРАКТОВ ОТКРЫТЫ В СМАРТФОНЕ [TAB]</div>
+          <div class="banner-reward">+$30,000 • 10 ДОП. КОНТРАКТОВ (4 С ДРУЗЬЯМИ!) ОТКРЫТЫ В СМАРТФОНЕ [TAB]</div>
           <button id="btn-continue-freeroam" class="btn-action btn-primary" style="margin-top:18px">ПРОДОЛЖИТЬ И ОТКРЫТЬ КОНТРАКТЫ</button>
         </div>
       `;
@@ -1639,6 +1643,10 @@ export class HudManager {
       const sideCardsHtml = POST_STORY_MISSIONS.map((s) => {
         const done = this.lastCompletedSideMissions.has(s.id);
         const active = this.lastActiveSideMissionId === s.id;
+        const squadPill =
+          s.allies && s.allies.length > 0
+            ? `<span style="font-size:10px;padding:2px 7px;border-radius:999px;background:rgba(45,212,191,0.18);color:#2dd4bf;border:1px solid rgba(45,212,191,0.55);font-weight:700">👥 С ДРУЗЬЯМИ (x${s.allies.length})</span>`
+            : '';
         return `
           <div class="phone-mission-card ${done ? 'done' : ''} ${active ? 'active' : ''}" style="border-left:3px solid ${s.color}">
             <div class="pm-head">
@@ -1646,15 +1654,15 @@ export class HudManager {
               <span class="pm-title">${s.title}</span>
               <span class="pm-reward">$${s.rewardCash.toLocaleString('en-US')}</span>
             </div>
-            <div class="pm-sub">${s.district} • ${s.giverName}</div>
+            <div class="pm-sub" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">${squadPill}<span>${s.district} • ${s.giverName}</span></div>
             <div class="pm-desc">${s.description}</div>
             <div class="pm-actions">
               ${
                 active
                   ? `<button class="btn-mini btn-danger" data-abort-side="1">Прервать контракт</button>`
                   : postStoryUnlocked
-                  ? `<button class="btn-mini btn-accent" data-side-mission="${s.id}">${done ? 'Повторить контракт' : 'Взять контракт'}</button>`
-                  : `<span class="pm-locked">🔒 Откроется после прохождения сюжета (M10)</span>`
+                  ? `<button class="btn-mini btn-accent" data-side-mission="${s.id}">${done ? 'Повторить контракт' : s.cutsceneId ? 'Начать с катсценой' : 'Взять контракт'}</button>`
+                  : `<span class="pm-locked">🔒 Откроется после прохождения сюжета (M15)</span>`
               }
               ${done ? '<span class="pm-badge-done">✓ ВЫПОЛНЕНО</span>' : ''}
             </div>
@@ -1735,8 +1743,17 @@ export class HudManager {
           <span style="margin-left:12px; color:#38bdf8">Пассивный доход: <b>+$${totalPassive}/20с</b></span>
         </div>
 
-        <div class="city-label">Питомец и Уличные Активности</div>
+        <div class="city-label">Отряд Друзей, Питомец и Уличные Активности</div>
         <div class="phone-list" style="margin-bottom:14px">
+          <div class="shop-row">
+            <div>
+              <div class="shop-name">👥 Отряд друзей (Вики + Дэнни + Дима + Елена) [G]</div>
+              <div class="shop-desc">Позови команду гулять и сражаться плечом к плечу по всему городу!</div>
+            </div>
+            <button class="btn-mini ${this.lastSquadCount > 0 ? 'btn-danger' : 'btn-accent'}" id="btn-toggle-squad">
+              ${this.lastSquadCount > 0 ? `Распустить (${this.lastSquadCount})` : 'Позвать друзей'}
+            </button>
+          </div>
           <div class="shop-row">
             <div>
               <div class="shop-name">🐕 Пёс-компаньон «Рекс»</div>
@@ -1792,6 +1809,10 @@ export class HudManager {
         </div>
       `;
 
+      this.phoneBodyEl.querySelector('#btn-toggle-squad')?.addEventListener('click', () => {
+        this.cb.onToggleFreeRoamSquad();
+        setTimeout(() => this.renderPhoneContent(), 40);
+      });
       this.phoneBodyEl.querySelector('#btn-adopt-dog')?.addEventListener('click', () => {
         this.cb.onAdoptDog();
         setTimeout(() => this.renderPhoneContent(), 40);

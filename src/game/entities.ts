@@ -6,7 +6,7 @@ import { OutfitStyleId, ProtagonistId, WantedPhase, WeaponId } from './types';
 import { Vehicle } from './vehicles';
 import { CityWorld } from './world';
 
-export type ActorRole = 'civilian' | 'police' | 'syndicate' | 'boss';
+export type ActorRole = 'civilian' | 'police' | 'syndicate' | 'boss' | 'ally';
 export type CivilianActivity =
   | 'walk'
   | 'jog'
@@ -55,6 +55,14 @@ export class Actor {
   public tumbleDuration = 1.15;
   public tumbleVx = 0;
   public tumbleVz = 0;
+
+  // Squad Ally Companion state (friends fighting & riding alongside the player!)
+  public allyName = '';
+  public allyVoiceKey = 'viki';
+  public allySlot = 0;
+  public allyRecoveryTimer = 0;
+  public allyRidingWithPlayer = false;
+  private allyMarkerMesh: THREE.Mesh | null = null;
 
   /**
    * Scales an Actor's HP, damage, rate of fire & Elite Syndicate visuals according to DifficultyLevel!
@@ -229,6 +237,8 @@ export class Actor {
       hpOverride ??
       (role === 'boss'
         ? 520
+        : role === 'ally'
+        ? 260
         : this.isSwat
         ? 165
         : role === 'syndicate'
@@ -243,6 +253,17 @@ export class Actor {
     this.rig.root.position.set(x, 0, z);
     this.rig.root.rotation.y = this.yaw;
 
+    if (role === 'ally') {
+      // Friendly floating emerald/cyan diamond chevron overhead so squad friends are easy to spot!
+      const allyChevron = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.16, 0),
+        new THREE.MeshBasicMaterial({ color: 0x2dd4bf })
+      );
+      allyChevron.position.set(0, 2.28, 0);
+      this.rig.root.add(allyChevron);
+      this.allyMarkerMesh = allyChevron;
+    }
+
     const ang = (seed % 4) * (Math.PI / 2);
     this.walkDirX = Math.cos(ang);
     this.walkDirZ = Math.sin(ang);
@@ -250,6 +271,17 @@ export class Actor {
 
   public damage(amount: number, particles: ParticleSystem): boolean {
     if (!this.alive) return false;
+    if (this.role === 'ally') {
+      // Allies recover with tactical bandage instead of permanently dying mid-mission!
+      if (this.allyRecoveryTimer > 0) return false;
+      this.hp -= amount * 0.65;
+      particles.spawnBurst(this.x, 1.2, this.z, 0x38bdf8, 5, 4.0, 0.4, 9, 0.35);
+      if (this.hp <= 15) {
+        this.hp = 15;
+        this.allyRecoveryTimer = 4.5;
+      }
+      return false;
+    }
     this.hp -= amount;
     particles.spawnBurst(this.x, 1.2, this.z, 0xdc2626, 6, 4.5, 0.5, 11, 0.42);
     if (this.hp <= 0) {
@@ -260,6 +292,188 @@ export class Actor {
       return true;
     }
     return false;
+  }
+
+  /**
+   * Tactical Squad Companion AI: follows player in formation, rides inside player's vehicle at speed,
+   * disembarks dynamically on stop, strafes in gunfights & lays down real covering fire against hostiles!
+   */
+  public updateAlly(
+    dt: number,
+    world: CityWorld,
+    playerX: number,
+    playerZ: number,
+    playerYaw: number,
+    inVehicle: boolean,
+    vehicleSpeed: number,
+    insideRoom: boolean,
+    playerWanted: number,
+    actors: ReadonlyArray<Actor>,
+    onAllyShoot: (ally: Actor, target: Actor) => void
+  ): void {
+    if (!this.alive || this.role !== 'ally') return;
+    this.fireCooldown = Math.max(0, this.fireCooldown - dt);
+    if (this.allyMarkerMesh) {
+      this.allyMarkerMesh.rotation.y += dt * 3.2;
+      this.allyMarkerMesh.position.y = 2.28 + Math.sin(this.id + performance.now() * 0.004) * 0.06;
+    }
+
+    // Hide inside interior or while cruising fast inside player's car; hop out right beside player when slowing down!
+    if (insideRoom) {
+      this.rig.root.visible = false;
+      return;
+    }
+
+    const distToPlayer = Math.hypot(playerX - this.x, playerZ - this.z);
+    if (inVehicle && (Math.abs(vehicleSpeed) > 6.5 || distToPlayer > 14)) {
+      this.allyRidingWithPlayer = true;
+      this.x = playerX;
+      this.z = playerZ;
+      this.rig.root.visible = false;
+      return;
+    }
+    if (this.allyRidingWithPlayer && (!inVehicle || Math.abs(vehicleSpeed) < 3.0)) {
+      this.allyRidingWithPlayer = false;
+      const sideAng = playerYaw + (this.allySlot % 2 === 0 ? Math.PI * 0.5 : -Math.PI * 0.5) + (this.allySlot >= 2 ? 0.45 : 0);
+      const dropDist = 2.8 + Math.floor(this.allySlot / 2) * 1.3;
+      const safe = world.resolveCircleCollision(
+        playerX + Math.sin(sideAng) * dropDist,
+        playerZ + Math.cos(sideAng) * dropDist,
+        0.48
+      );
+      this.x = safe.x;
+      this.z = safe.z;
+      this.rig.root.visible = true;
+    } else if (!this.rig.root.visible) {
+      this.rig.root.visible = true;
+    }
+
+    // Catch-up warp if far behind on foot (e.g. player fell off ramp or teleported)
+    if (distToPlayer > 42) {
+      const ang = playerYaw + Math.PI + (this.allySlot - 1.5) * 0.55;
+      const safe = world.resolveCircleCollision(playerX + Math.sin(ang) * 3.8, playerZ + Math.cos(ang) * 3.8, 0.48);
+      if (!world.isInWater(safe.x, safe.z)) {
+        this.x = safe.x;
+        this.z = safe.z;
+      }
+    }
+
+    // Tactical self-heal / recovery crouch when low on HP
+    if (this.allyRecoveryTimer > 0) {
+      this.allyRecoveryTimer -= dt;
+      if (this.allyRecoveryTimer <= 0) {
+        this.hp = Math.round(this.maxHp * 0.72);
+      }
+      this.rig.root.position.set(this.x, 0, this.z);
+      this.rig.root.rotation.y = this.yaw;
+      this.rig.animate(dt, 0, false, 0, 'brace_cover');
+      return;
+    }
+
+    // Passive out-of-combat regen
+    if (this.hp < this.maxHp) {
+      this.hp = Math.min(this.maxHp, this.hp + dt * 7);
+    }
+
+    // Find closest active hostile enemy within 56m!
+    let target: Actor | null = null;
+    let bestEnemyDist = 56;
+    for (const a of actors) {
+      if (!a.alive || a === this) continue;
+      const isHostile =
+        a.role === 'syndicate' || a.role === 'boss' || (a.role === 'police' && playerWanted >= 2);
+      if (!isHostile) continue;
+      const d = Math.hypot(a.x - this.x, a.z - this.z);
+      if (d < bestEnemyDist) {
+        bestEnemyDist = d;
+        target = a;
+      }
+    }
+
+    let moveX = 0;
+    let moveZ = 0;
+    let aiming = false;
+
+    if (target) {
+      aiming = true;
+      const edx = target.x - this.x;
+      const edz = target.z - this.z;
+      const edist = Math.max(0.01, Math.hypot(edx, edz));
+      this.yaw = Math.atan2(edx, edz);
+
+      this.strafeTimer -= dt;
+      if (this.strafeTimer <= 0) {
+        this.strafeDir *= -1;
+        this.strafeTimer = 1.1 + Math.random() * 1.6;
+      }
+      const dirX = edx / edist;
+      const dirZ = edz / edist;
+      const perpX = -dirZ * this.strafeDir;
+      const perpZ = dirX * this.strafeDir;
+      const moveSpd = 5.4;
+
+      if (distToPlayer > 24) {
+        // Stay reasonably close to player even during combat
+        const pdx = playerX - this.x;
+        const pdz = playerZ - this.z;
+        const pd = Math.max(0.01, Math.hypot(pdx, pdz));
+        moveX = (pdx / pd) * 6.4;
+        moveZ = (pdz / pd) * 6.4;
+      } else if (edist > 19) {
+        moveX = (dirX + perpX * 0.35) * moveSpd;
+        moveZ = (dirZ + perpZ * 0.35) * moveSpd;
+      } else if (edist < 7.5) {
+        moveX = (-dirX + perpX * 0.5) * (moveSpd * 0.8);
+        moveZ = (-dirZ + perpZ * 0.5) * (moveSpd * 0.8);
+      } else {
+        moveX = perpX * (moveSpd * 0.65);
+        moveZ = perpZ * (moveSpd * 0.65);
+      }
+
+      if (edist < 38 && this.fireCooldown <= 0) {
+        if (world.hasLineOfSight(this.x, 1.35, this.z, target.x, 1.2, target.z)) {
+          onAllyShoot(this, target);
+          const baseCd = this.weapon === 'smg' ? 0.42 : this.weapon === 'rifle' ? 0.52 : 0.72;
+          this.fireCooldown = baseCd + Math.random() * 0.22;
+        } else {
+          this.fireCooldown = 0.2;
+        }
+      }
+    } else {
+      // Smooth squad formation around player!
+      const formAngles = [-2.25, 2.25, -1.35, 1.35];
+      const formDists = [3.1, 3.1, 4.4, 4.4];
+      const fAng = playerYaw + formAngles[this.allySlot % formAngles.length];
+      const fDist = formDists[this.allySlot % formDists.length];
+      const goalX = playerX + Math.sin(fAng) * fDist;
+      const goalZ = playerZ + Math.cos(fAng) * fDist;
+      const gdx = goalX - this.x;
+      const gdz = goalZ - this.z;
+      const gDist = Math.hypot(gdx, gdz);
+      if (gDist > 0.9) {
+        const followSpd = gDist > 9 ? 8.2 : gDist > 3.5 ? 6.0 : 3.6;
+        moveX = (gdx / gDist) * followSpd;
+        moveZ = (gdz / gDist) * followSpd;
+        this.yaw = Math.atan2(moveX, moveZ);
+      } else {
+        this.yaw = Math.atan2(playerX - this.x, playerZ - this.z);
+      }
+    }
+
+    const speed = Math.hypot(moveX, moveZ);
+    if (speed > 0.05) {
+      const nextX = this.x + moveX * dt;
+      const nextZ = this.z + moveZ * dt;
+      if (!world.isInWater(nextX, nextZ)) {
+        const res = world.resolveCircleCollision(nextX, nextZ, 0.44);
+        this.x = res.x;
+        this.z = res.z;
+      }
+    }
+
+    this.rig.root.position.set(this.x, 0, this.z);
+    this.rig.root.rotation.y = this.yaw;
+    this.rig.animate(dt, speed, aiming, 0, aiming ? 'idle' : speed > 0.2 ? 'idle' : 'lean_cool');
   }
 
   public update(

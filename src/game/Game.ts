@@ -61,6 +61,7 @@ import { ParticleSystem, WorldBeacon } from './particles';
 import { createTextureLibrary } from './textures';
 import {
   AchievementId,
+  CharacterId,
   CompletionBreakdown,
   DEFAULT_SETTINGS,
   DialogueLine,
@@ -235,16 +236,34 @@ export class Game {
   private activeSideMission: {
     def: PostStoryMissionDef;
     stage: number;
+    wave: number;
+    holdTimer: number;
     timer: number | null;
     checkpoints: { x: number; z: number; label: string }[];
     cpIdx: number;
     enemies: Actor[];
+    allies: Actor[];
     pickups: WorldPickup[];
     targetCar: Vehicle | null;
     chaserCar: Vehicle | null;
     stuntTargets: { x: number; z: number; label: string; done: boolean }[];
     objectiveText: string;
     subText: string;
+  } | null = null;
+
+  // Free-roam Friend Squad ([G] / Smartphone) + Dynamic Street World Events!
+  private freeRoamSquad: Actor[] = [];
+  private allyVoiceCooldown = 0;
+  private worldEventCooldown = 85;
+  private activeWorldEvent: {
+    kind: 'armored_drop' | 'street_ambush' | 'speed_gate';
+    title: string;
+    x: number;
+    z: number;
+    reward: number;
+    enemies: Actor[];
+    pickup: WorldPickup | null;
+    timer: number;
   } | null = null;
 
   private taxiJob: {
@@ -472,6 +491,7 @@ export class Game {
       onBuyItem: (item) => this.handleShopPurchase(item),
       onBuyBusiness: (bizId) => this.handleBuyBusiness(bizId),
       onAdoptDog: () => this.handleAdoptDog(),
+      onToggleFreeRoamSquad: () => this.toggleFreeRoamSquad(),
       onStartStreetRace: () => this.startStreetRace(),
       onStartTaxiJob: () => this.startTaxiJobFromPhone(),
       onCasinoBet: (bet, stake) => this.handleCasinoBet(bet, stake),
@@ -2191,6 +2211,11 @@ export class Game {
       const idx = this.actors.indexOf(e);
       if (idx >= 0) this.actors.splice(idx, 1);
     }
+    for (const al of sm.allies) {
+      this.scene.remove(al.rig.root);
+      const idx = this.actors.indexOf(al);
+      if (idx >= 0) this.actors.splice(idx, 1);
+    }
     for (const p of sm.pickups) {
       this.scene.remove(p.mesh);
       const idx = this.pickups.indexOf(p);
@@ -2207,6 +2232,225 @@ export class Game {
       if (idx >= 0) this.vehicles.splice(idx, 1);
     }
     this.activeSideMission = null;
+  }
+
+  private getFriendRosterMeta(id: CharacterId): {
+    name: string;
+    appearance: CharacterAppearance;
+    weapon: WeaponId;
+    voiceKey: string;
+  } {
+    switch (id) {
+      case 'viki':
+        return { name: 'Вики Лоренц', appearance: 'viki', weapon: 'smg', voiceKey: 'viki' };
+      case 'danny':
+        return { name: 'Дэнни Ковач', appearance: 'danny', weapon: 'rifle', voiceKey: 'danny' };
+      case 'dima':
+        return { name: 'Дима Соколов', appearance: 'dima', weapon: 'smg', voiceKey: 'dima' };
+      case 'elena':
+        return { name: 'Елена Вега', appearance: 'elena', weapon: 'pistol', voiceKey: 'elena' };
+      default:
+        return { name: 'Матео Дуарте', appearance: 'mateo', weapon: 'rifle', voiceKey: 'mateo' };
+    }
+  }
+
+  private spawnSquadFriends(ids: CharacterId[], aroundX: number, aroundZ: number, tag: string): Actor[] {
+    const out: Actor[] = [];
+    for (let i = 0; i < ids.length; i++) {
+      const meta = this.getFriendRosterMeta(ids[i]);
+      const ang = (i / Math.max(1, ids.length)) * Math.PI * 2 + 0.6;
+      const safe = this.world.resolveCircleCollision(
+        aroundX + Math.sin(ang) * 3.4,
+        aroundZ + Math.cos(ang) * 3.4,
+        0.55
+      );
+      const ally = this.spawnActor(
+        'ally',
+        this.world.isInWater(safe.x, safe.z) ? aroundX : safe.x,
+        this.world.isInWater(safe.x, safe.z) ? aroundZ : safe.z,
+        meta.weapon,
+        280,
+        tag,
+        undefined,
+        meta.appearance
+      );
+      ally.allyName = meta.name;
+      ally.allyVoiceKey = meta.voiceKey;
+      ally.allySlot = i;
+      out.push(ally);
+    }
+    return out;
+  }
+
+  private clearFreeRoamSquad(): void {
+    for (const al of this.freeRoamSquad) {
+      this.scene.remove(al.rig.root);
+      const idx = this.actors.indexOf(al);
+      if (idx >= 0) this.actors.splice(idx, 1);
+    }
+    this.freeRoamSquad = [];
+  }
+
+  private toggleFreeRoamSquad(): void {
+    if (this.interiors.isInside()) {
+      this.hud.showToast('👥 Выйди на улицу, чтобы позвать отряд друзей!', '#f59e0b');
+      return;
+    }
+    if (this.freeRoamSquad.length > 0) {
+      this.clearFreeRoamSquad();
+      this.audio.playUiClick();
+      this.hud.showToast('👋 Друзья разъехались по делам. Позвать снова — [G]', '#94a3b8');
+      return;
+    }
+    const roster: CharacterId[] =
+      this.player.protagonist === 'viki'
+        ? ['mateo', 'danny', 'dima', 'elena']
+        : this.player.protagonist === 'danny'
+        ? ['mateo', 'viki', 'dima', 'elena']
+        : ['viki', 'danny', 'dima', 'elena'];
+    this.freeRoamSquad = this.spawnSquadFriends(roster, this.player.x, this.player.z, 'freeroam_squad');
+    this.audio.playPickup();
+    this.unlockAchievement('street_crew');
+    this.hud.showToast('👥 БАНДА В СБОРЕ! 4 друга идут и сражаются рядом с тобой! (Распустить — [G])', '#2dd4bf');
+    if (!this.activeDialogue && !this.audio.isVoiceSpeaking()) {
+      this.audio.speakDialogue('Все на месте, капитан! Погнали кататься и наводить порядок в Санта-Вере!', 'viki');
+    }
+  }
+
+  private cleanupActiveWorldEvent(): void {
+    const ev = this.activeWorldEvent;
+    if (!ev) return;
+    for (const e of ev.enemies) {
+      this.scene.remove(e.rig.root);
+      const idx = this.actors.indexOf(e);
+      if (idx >= 0) this.actors.splice(idx, 1);
+    }
+    if (ev.pickup) {
+      this.scene.remove(ev.pickup.mesh);
+      const idx = this.pickups.indexOf(ev.pickup);
+      if (idx >= 0) this.pickups.splice(idx, 1);
+    }
+    this.activeWorldEvent = null;
+  }
+
+  private updateDynamicWorldEvents(dt: number): void {
+    if (
+      this.interiors.isInside() ||
+      this.missions.activeMission ||
+      this.activeSideMission ||
+      this.streetRaceActive ||
+      this.taxiJob ||
+      this.mp.isGuestMirrorMode()
+    ) {
+      return;
+    }
+
+    if (!this.activeWorldEvent) {
+      this.worldEventCooldown -= dt;
+      if (this.worldEventCooldown > 0) return;
+      this.worldEventCooldown = 105 + Math.random() * 40;
+
+      // Pick a clear dry road/sidewalk spot 55–85m ahead of player
+      let spawnX = 0;
+      let spawnZ = 0;
+      let found = false;
+      for (let attempt = 0; attempt < 16; attempt++) {
+        const ang = Math.random() * Math.PI * 2;
+        const dist = 54 + Math.random() * 34;
+        const cx = THREE.MathUtils.clamp(this.player.x + Math.sin(ang) * dist, -540, 540);
+        const cz = THREE.MathUtils.clamp(this.player.z + Math.cos(ang) * dist, -500, 440);
+        if (this.world.isInWater(cx, cz)) continue;
+        const res = this.world.resolveCircleCollision(cx, cz, 2.2);
+        if (Math.hypot(res.x - cx, res.z - cz) < 0.3) {
+          spawnX = cx;
+          spawnZ = cz;
+          found = true;
+          break;
+        }
+      }
+      if (!found) return;
+
+      const roll = Math.floor(Math.random() * 3);
+      if (roll === 0) {
+        const e1 = this.spawnActor('syndicate', spawnX - 3, spawnZ + 2, 'smg', 75, 'world_event');
+        const e2 = this.spawnActor('syndicate', spawnX + 3, spawnZ - 2, 'pistol', 75, 'world_event');
+        const p = this.spawnPickup('mission_stash', spawnX, spawnZ, 0, 'world_event');
+        this.activeWorldEvent = {
+          kind: 'armored_drop',
+          title: '💼 Событие: Тайный сброс груза (+$1,200)',
+          x: spawnX,
+          z: spawnZ,
+          reward: 1200,
+          enemies: [e1, e2],
+          pickup: p,
+          timer: 95,
+        };
+        this.hud.showToast('💼 СЛУЧАЙНОЕ СОБЫТИЕ: Рядом замечен сброс груза синдиката (+$1,200)!', '#fbbf24');
+      } else if (roll === 1) {
+        const enemies = [
+          this.spawnActor('syndicate', spawnX - 3.5, spawnZ, 'pistol', 65, 'world_event'),
+          this.spawnActor('syndicate', spawnX + 3.5, spawnZ + 2, 'smg', 65, 'world_event'),
+          this.spawnActor('syndicate', spawnX, spawnZ - 3.5, 'pistol', 65, 'world_event'),
+        ];
+        this.activeWorldEvent = {
+          kind: 'street_ambush',
+          title: '🚨 Событие: Уличная засада банды (+$950)',
+          x: spawnX,
+          z: spawnZ,
+          reward: 950,
+          enemies,
+          pickup: null,
+          timer: 95,
+        };
+        this.hud.showToast('🚨 СОБЫТИЕ НА УЛИЦЕ: Бандиты устроили засаду поблизости — помоги кварталу (+$950)!', '#f97316');
+      } else {
+        this.activeWorldEvent = {
+          kind: 'speed_gate',
+          title: '⚡ Событие: Стрит-радар (>80 км/ч → +$800)',
+          x: spawnX,
+          z: spawnZ,
+          reward: 800,
+          enemies: [],
+          pickup: null,
+          timer: 75,
+        };
+        this.hud.showToast('⚡ СТРИТ-ЧЕЛЛЕНДЖ: Пролети через золотой маяк быстрее 80 км/ч и забери $800!', '#05d9e8');
+      }
+      return;
+    }
+
+    const ev = this.activeWorldEvent;
+    ev.timer -= dt;
+    if (ev.timer <= 0 || Math.hypot(this.player.x - ev.x, this.player.z - ev.z) > 220) {
+      this.cleanupActiveWorldEvent();
+      return;
+    }
+
+    if (ev.kind === 'armored_drop' && ev.pickup?.collected) {
+      this.cash += ev.reward;
+      this.audio.playMissionComplete();
+      this.hud.showToast(`💼 Груз перехвачен! +$${ev.reward.toLocaleString('en-US')}`, '#4ade80');
+      this.cleanupActiveWorldEvent();
+      this.saveProgress();
+    } else if (ev.kind === 'street_ambush' && ev.enemies.every((e) => !e.alive)) {
+      this.cash += ev.reward;
+      this.audio.playMissionComplete();
+      this.hud.showToast(`🚨 Квартал спасён! Жители благодарят: +$${ev.reward.toLocaleString('en-US')}`, '#4ade80');
+      if (!this.audio.isVoiceSpeaking()) {
+        this.audio.speakDialogue('Огромное спасибо! Вы спасли наш квартал!', 'npc_civilian_f');
+      }
+      this.cleanupActiveWorldEvent();
+      this.saveProgress();
+    } else if (ev.kind === 'speed_gate' && this.player.vehicle) {
+      const kmh = Math.abs(this.player.vehicle.speed) * 4.2;
+      if (kmh >= 80 && Math.hypot(this.player.x - ev.x, this.player.z - ev.z) < 12) {
+        this.cash += ev.reward;
+        this.audio.playMissionComplete();
+        this.hud.showToast(`⚡ РЕКОРД СКОРОСТИ (${Math.round(kmh)} км/ч)! +$${ev.reward}`, '#05d9e8');
+        this.cleanupActiveWorldEvent();
+        this.saveProgress();
+      }
+    }
   }
 
   // ==========================================
@@ -2229,17 +2473,34 @@ export class Game {
     this.sittingBench = null;
     this.missions.abortMission(this.createMissionHost());
     this.stopSideActivities();
+    this.cleanupActiveWorldEvent();
+    this.clearFreeRoamSquad();
     this.audio.unlock();
     this.audio.playPhoneRing();
+
+    if (def.cutsceneId) {
+      this.playCutscene(def.cutsceneId, () => {
+        this.beginPostStoryMissionGameplay(def);
+      });
+    } else {
+      this.beginPostStoryMissionGameplay(def);
+    }
+  }
+
+  private beginPostStoryMissionGameplay(def: PostStoryMissionDef): void {
+    const id = def.id;
     this.setMode('playing');
 
     const sm: NonNullable<Game['activeSideMission']> = {
       def,
       stage: 0,
+      wave: 0,
+      holdTimer: 0,
       timer: null,
       checkpoints: [],
       cpIdx: 0,
       enemies: [],
+      allies: [],
       pickups: [],
       targetCar: null,
       chaserCar: null,
@@ -2392,6 +2653,151 @@ export class Game {
           isPhone: true,
         },
       ]);
+    } else if (id === 'squad_heist_casino') {
+      // S7: Squad Heist with 3 Friends (Viki + Danny + Dima) near Casino Palace!
+      if (this.player.vehicle) this.player.exitVehicle(this.world);
+      const sp = this.world.resolveCircleCollision(185, 112, 0.7);
+      this.player.x = sp.x;
+      this.player.z = sp.z;
+      this.player.y = 0;
+      this.player.rootGroup.position.set(sp.x, 0, sp.z);
+      sm.allies = this.spawnSquadFriends(['viki', 'danny', 'dima'], sp.x, sp.z, 'side_mission');
+      sm.targetCar = this.spawnVehicle('supercar', 178, 118, 0.5, 'parked', 0xa855f7);
+      const guardPts = [
+        { x: 204, z: 112 },
+        { x: 214, z: 124 },
+        { x: 218, z: 102 },
+        { x: 226, z: 116 },
+        { x: 208, z: 96 },
+        { x: 228, z: 106 },
+        { x: 216, z: 132 },
+      ];
+      for (const gp of guardPts) {
+        const sgp = this.world.resolveCircleCollision(gp.x, gp.z, 0.6);
+        sm.enemies.push(this.spawnActor('syndicate', sgp.x, sgp.z, 'smg', 80, 'side_mission'));
+      }
+      for (const [px, pz] of [
+        [212, 114],
+        [222, 108],
+        [220, 124],
+      ]) {
+        const spk = this.world.resolveCircleCollision(px, pz, 0.6);
+        sm.pickups.push(this.spawnPickup('mission_stash', spk.x, spk.z, 500, 'side_mission'));
+      }
+      sm.holdTimer = 18;
+      sm.objectiveText = `💎 ${def.code}: Штурм с 3 друзьями — Враги: 7 • Кейсы: 0/3`;
+      sm.subText = 'Вики, Дэнни и Дима прикрывают тебя! Разбейте охрану у Казино и заберите 3 золотых кейса!';
+      this.queueDialogue([
+        {
+          speaker: 'viki',
+          speakerName: 'Вики Лоренц',
+          role: 'Отряд из 4 друзей',
+          text: 'Мы прямо за тобой, Матео! Зачищаем охрану у Казино и забираем все три золотых кейса!',
+          duration: 4.4,
+          voiceKey: 'viki',
+        },
+      ]);
+    } else if (id === 'squad_starfish_siege') {
+      // S8: 3-Wave Villa Defense on Starfish Island with Elena + Viki + Danny!
+      if (this.player.vehicle) this.player.exitVehicle(this.world);
+      const sp = this.world.resolveCircleCollision(540, 430, 0.7);
+      this.player.x = sp.x;
+      this.player.z = sp.z;
+      this.player.y = 0;
+      this.player.rootGroup.position.set(sp.x, 0, sp.z);
+      sm.allies = this.spawnSquadFriends(['elena', 'viki', 'danny'], sp.x, sp.z, 'side_mission');
+      sm.wave = 1;
+      for (const [gx, gz] of [
+        [520, 424],
+        [524, 438],
+        [558, 424],
+        [556, 440],
+        [540, 412],
+      ]) {
+        const safe = this.world.resolveCircleCollision(gx, gz, 0.6);
+        if (!this.world.isInWater(safe.x, safe.z)) {
+          sm.enemies.push(this.spawnActor('syndicate', safe.x, safe.z, 'smg', 78, 'side_mission'));
+        }
+      }
+      sm.objectiveText = `🛡️ ${def.code}: Оборона Острова Звёзд — Волна 1 / 3`;
+      sm.subText = 'Держите периметр плечом к плечу с Еленой, Вики и Дэнни!';
+      this.queueDialogue([
+        {
+          speaker: 'elena',
+          speakerName: 'Елена Вега',
+          role: 'Отряд обороны',
+          text: 'Первая волна идёт с моста! Прикроем друг друга — ни шагу назад!',
+          duration: 4.2,
+          voiceKey: 'elena',
+        },
+      ]);
+    } else if (id === 'squad_convoy_intercept') {
+      // S9: Armored Convoy Intercept near Airport SVX with Dima + Danny!
+      if (this.player.vehicle) this.player.exitVehicle(this.world);
+      const sp = this.world.resolveCircleCollision(-348, 120, 0.7);
+      this.player.x = sp.x;
+      this.player.z = sp.z;
+      this.player.y = 0;
+      this.player.rootGroup.position.set(sp.x, 0, sp.z);
+      sm.allies = this.spawnSquadFriends(['dima', 'danny'], sp.x, sp.z, 'side_mission');
+      sm.targetCar = this.spawnVehicle('muscle', -344, 124, Math.PI * 0.5, 'parked', 0xf59e0b);
+      sm.chaserCar = this.spawnVehicle('swat', -396, 108, Math.PI * 0.5, 'mission_target', 0x1e293b);
+      const convoyGuards = [
+        { x: -392, z: 102 },
+        { x: -392, z: 114 },
+        { x: -404, z: 104 },
+        { x: -404, z: 114 },
+        { x: -384, z: 108 },
+        { x: -410, z: 108 },
+      ];
+      for (const cg of convoyGuards) {
+        const s = this.world.resolveCircleCollision(cg.x, cg.z, 0.6);
+        sm.enemies.push(this.spawnActor('syndicate', s.x, s.z, 'rifle', 86, 'side_mission'));
+      }
+      for (const [px, pz] of [
+        [-396, 104],
+        [-402, 110],
+        [-390, 112],
+      ]) {
+        sm.pickups.push(this.spawnPickup('mission_stash', px, pz, 600, 'side_mission'));
+      }
+      sm.objectiveText = `🚛 ${def.code}: Перехват конвоя (с Димой и Дэнни) • Груз: 0/3`;
+      sm.subText = 'Атакуйте бронеколонну у трассы SVX втроём, заберите 3 слитка и доставьте в Гараж Димы!';
+      this.queueDialogue([
+        {
+          speaker: 'dima',
+          speakerName: 'Дима Соколов',
+          role: 'Команда перехвата',
+          text: 'Броневик прямо по курсу на трассе SVX! Запрыгивай в жёлтый маслкар — мы с Дэнни прикроем огнём!',
+          duration: 4.5,
+          voiceKey: 'dima',
+        },
+      ]);
+    } else if (id === 'squad_grand_finale') {
+      // S10: Grand Finale with ALL 4 FRIENDS (Viki + Danny + Dima + Elena)!
+      const car = this.spawnVehicle('supercar', 240, 50, -Math.PI * 0.5, 'parked', 0xfacc15);
+      if (this.player.vehicle) this.player.exitVehicle(this.world);
+      this.player.enterVehicle(car);
+      this.camYaw = car.yaw;
+      sm.targetCar = car;
+      sm.allies = this.spawnSquadFriends(['viki', 'danny', 'dima', 'elena'], 240, 54, 'side_mission');
+      sm.checkpoints = [
+        { x: 254, z: 16, label: 'Набережная Пирса Сол-Бич' },
+        { x: 0, z: 24, label: 'Центральная площадь Санта-Веры' },
+        { x: -92, z: -342, label: 'Вершина Обсерватории Серра-Альта' },
+      ];
+      sm.objectiveText = `👑 ${def.code}: Кортеж легенд с 4 друзьями (0 / 3)`;
+      sm.subText = `Прокатись с друзьями к точке: ${sm.checkpoints[0].label}`;
+      this.queueDialogue([
+        {
+          speaker: 'mateo',
+          speakerName: 'Матео «Тигр» Дуарте',
+          role: 'Вся команда в сборе',
+          text: 'Вся пятёрка в сборе! Стартуем от Сол-Бич через Центр прямо к Обсерватории — покажем городу, кто здесь легенды!',
+          duration: 4.8,
+          voiceKey: 'mateo',
+        },
+      ]);
     }
 
     this.activeSideMission = sm;
@@ -2424,7 +2830,7 @@ export class Game {
     if (!wasAlreadyDone && doneCount === POST_STORY_MISSIONS.length) {
       this.cash += 25000;
       this.hud.showToast(
-        `👑 ЛЕГЕНДА САНТА-ВЕРЫ! Все 6 пост-сюжетных контрактов выполнены! Мега-бонус +$25,000!`,
+        `👑 ЛЕГЕНДА САНТА-ВЕРЫ! Все ${POST_STORY_MISSIONS.length} пост-сюжетных контрактов выполнены! Мега-бонус +$25,000!`,
         '#fbbf24'
       );
     } else {
@@ -2435,6 +2841,13 @@ export class Game {
     }
     this.checkAndUnlockAchievements();
     this.saveProgress();
+
+    // Play grand beach celebration cutscene after S10!
+    if (def.id === 'squad_grand_finale') {
+      this.playCutscene('side_s10_outro', () => {
+        this.setMode('playing');
+      });
+    }
   }
 
   private updatePostStoryMission(dt: number): void {
@@ -2537,6 +2950,138 @@ export class Game {
       const nextSt = sm.stuntTargets.find((t) => !t.done);
       sm.objectiveText = `🚀 ${sm.def.code}: Король трамплинов (${doneCount} / 4)`;
       sm.subText = nextSt ? `Ближайшая цель: ${nextSt.label} (прыгни на авто!)` : 'Завершено!';
+    } else if (id === 'squad_heist_casino') {
+      const aliveEnemies = sm.enemies.filter((e) => e.alive).length;
+      const leftPickups = sm.pickups.filter((p) => !p.collected).length;
+      if (sm.stage === 0) {
+        sm.objectiveText = `💎 ${sm.def.code}: С 3 друзьями — Враги: ${aliveEnemies} • Кейсы: ${3 - leftPickups}/3`;
+        sm.subText =
+          aliveEnemies > 0
+            ? 'Устраните охрану картеля с Вики, Дэнни и Димой и заберите 3 кейса!'
+            : 'Соберите оставшиеся золотые кейсы!';
+        if (aliveEnemies === 0 && leftPickups === 0) {
+          sm.stage = 1;
+          sm.objectiveText = `💎 ${sm.def.code}: Уйдите с друзьями в Гараж Димы!`;
+          sm.subText = 'Садитесь в фиолетовый суперкар — друзья едут с тобой! Гони в Гараж!';
+          this.audio.playCheckpoint();
+          this.hud.showToast('💎 Все 3 кейса взяты! Мчимся с командой в Гараж Димы!', '#a855f7');
+          this.audio.speakDialogue('Красота! Все кейсы у нас, уходим в гараж к Диме!', 'danny');
+        }
+      } else {
+        if (Math.hypot(this.player.x - LANDMARKS.garageSpawn.x, this.player.z - LANDMARKS.garageSpawn.z) < 14) {
+          this.completePostStoryMission();
+        }
+      }
+    } else if (id === 'squad_starfish_siege') {
+      const aliveEnemies = sm.enemies.filter((e) => e.alive).length;
+      sm.objectiveText = `🛡️ ${sm.def.code}: Оборона Острова Звёзд — Волна ${sm.wave}/3 (Врагов: ${aliveEnemies})`;
+      sm.subText = 'Елена, Вики и Дэнни держат строй рядом! Уничтожьте всех нападающих!';
+      if (aliveEnemies === 0) {
+        if (sm.wave === 1) {
+          sm.wave = 2;
+          this.audio.playCheckpoint();
+          this.hud.showToast('🔥 ВОЛНА 2 / 3! Подкрепление «Эклипса» прорывается к вилле!', '#f97316');
+          this.audio.speakDialogue('Вторая волна на подходе! Перезаряжаемся, ребята!', 'viki');
+          for (const [gx, gz] of [
+            [518, 420],
+            [520, 444],
+            [562, 420],
+            [560, 444],
+            [540, 408],
+            [536, 452],
+          ]) {
+            const safe = this.world.resolveCircleCollision(gx, gz, 0.6);
+            if (!this.world.isInWater(safe.x, safe.z)) {
+              sm.enemies.push(this.spawnActor('syndicate', safe.x, safe.z, 'rifle', 92, 'side_mission'));
+            }
+          }
+        } else if (sm.wave === 2) {
+          sm.wave = 3;
+          this.audio.playCheckpoint();
+          this.hud.showToast('💀 ФИНАЛЬНАЯ ВОЛНА 3 / 3! Капитан наёмников «Эклипса» идёт в атаку!', '#ef4444');
+          this.audio.speakDialogue('Сам капитан наёмников вышел! Завалим его всей командой!', 'danny');
+          const bossPos = this.world.resolveCircleCollision(538, 410, 0.7);
+          sm.enemies.push(this.spawnActor('boss', bossPos.x, bossPos.z, 'rifle', 340, 'side_mission'));
+          for (const [gx, gz] of [
+            [526, 416],
+            [552, 416],
+            [526, 442],
+            [552, 442],
+          ]) {
+            const safe = this.world.resolveCircleCollision(gx, gz, 0.6);
+            if (!this.world.isInWater(safe.x, safe.z)) {
+              sm.enemies.push(this.spawnActor('syndicate', safe.x, safe.z, 'rifle', 96, 'side_mission'));
+            }
+          }
+        } else {
+          this.completePostStoryMission();
+        }
+      }
+    } else if (id === 'squad_convoy_intercept') {
+      const aliveEnemies = sm.enemies.filter((e) => e.alive).length;
+      const leftPickups = sm.pickups.filter((p) => !p.collected).length;
+      if (sm.stage === 0) {
+        sm.objectiveText = `🚛 ${sm.def.code}: С Димой и Дэнни — Охрана: ${aliveEnemies} • Слитки: ${3 - leftPickups}/3`;
+        sm.subText =
+          leftPickups > 0
+            ? 'Уничтожьте охрану бронеколонны у SVX и заберите 3 золотых слитка!'
+            : 'Добивайте оставшуюся охрану!';
+        if (leftPickups === 0 && aliveEnemies <= 1) {
+          sm.stage = 1;
+          sm.objectiveText = `🚛 ${sm.def.code}: Везите золото с друзьями в Гараж Димы!`;
+          sm.subText = 'Возвращайтесь в Гараж Димы (Морро-Сол) — Дима и Дэнни едут с тобой!';
+          this.audio.playCheckpoint();
+          this.hud.showToast('🥇 Всё золото конвоя захвачено! Возвращаемся в Гараж Димы!', '#fbbf24');
+          this.audio.speakDialogue('Блестяще сработано! Гоним золото в мой гараж!', 'dima');
+        }
+      } else {
+        if (Math.hypot(this.player.x - LANDMARKS.garageSpawn.x, this.player.z - LANDMARKS.garageSpawn.z) < 14) {
+          this.completePostStoryMission();
+        }
+      }
+    } else if (id === 'squad_grand_finale') {
+      if (sm.stage === 0) {
+        const cp = sm.checkpoints[sm.cpIdx];
+        if (cp && Math.hypot(this.player.x - cp.x, this.player.z - cp.z) < 15) {
+          this.audio.playCheckpoint();
+          sm.cpIdx++;
+          if (sm.cpIdx >= sm.checkpoints.length) {
+            sm.stage = 1;
+            // Final epic 5 vs 9 battle at Serra Alta Observatory!
+            const bossPt = this.world.resolveCircleCollision(-94, -365, 0.7);
+            sm.enemies.push(this.spawnActor('boss', bossPt.x, bossPt.z, 'rifle', 420, 'side_mission'));
+            for (const [gx, gz] of [
+              [-108, -356],
+              [-80, -356],
+              [-112, -368],
+              [-76, -368],
+              [-100, -374],
+              [-86, -374],
+              [-104, -348],
+              [-82, -348],
+            ]) {
+              const s = this.world.resolveCircleCollision(gx, gz, 0.6);
+              if (!this.world.isInWater(s.x, s.z)) {
+                sm.enemies.push(this.spawnActor('syndicate', s.x, s.z, 'rifle', 95, 'side_mission'));
+              }
+            }
+            this.hud.showToast('👑 ФИНАЛЬНАЯ БИТВА У ОБСЕРВАТОРИИ! Вся пятёрка против отряда наёмников!', '#facc15');
+            this.audio.speakDialogue('Выходим, команда! Пятеро против всех — покажем им мощь Санта-Веры!', 'mateo');
+          } else {
+            const nextCp = sm.checkpoints[sm.cpIdx];
+            sm.objectiveText = `👑 ${sm.def.code}: Кортеж легенд (${sm.cpIdx} / ${sm.checkpoints.length})`;
+            sm.subText = `Дальше с друзьями к точке: ${nextCp.label}`;
+            this.hud.showToast(`✓ Пройдено: ${cp.label}!`, '#facc15');
+          }
+        }
+      } else {
+        const aliveEnemies = sm.enemies.filter((e) => e.alive).length;
+        sm.objectiveText = `👑 ${sm.def.code}: Битва легенд (4 друга рядом!) • Врагов: ${aliveEnemies}`;
+        sm.subText = 'Вики, Дэнни, Дима и Елена ведут огонь плечом к плечу! Добейте последнего босса наёмников!';
+        if (aliveEnemies === 0) {
+          this.completePostStoryMission();
+        }
+      }
     }
   }
 
@@ -3218,6 +3763,8 @@ export class Game {
         }
       } else if (code === 'KeyT') {
         this.cycleProtagonist();
+      } else if (code === 'KeyG') {
+        this.toggleFreeRoamSquad();
       } else if (code === 'KeyV') {
         this.activateSpecialAbility();
       } else if (code === 'KeyB') {
@@ -4061,6 +4608,7 @@ export class Game {
   }
 
   private hitActor(a: Actor, damage: number): void {
+    if (a.role === 'ally') return;
     const killed = a.damage(damage, this.particles);
     if (a.role === 'civilian') {
       a.panicTimer = 12;
@@ -4689,6 +5237,10 @@ export class Game {
     if (this.activeSideMission) {
       this.updatePostStoryMission(dt);
     }
+    if (this.allyVoiceCooldown > 0) {
+      this.allyVoiceCooldown = Math.max(0, this.allyVoiceCooldown - dt);
+    }
+    this.updateDynamicWorldEvents(dt);
 
     if (this.taxiJob) {
       this.updateTaxiJob(dt);
@@ -5262,6 +5814,49 @@ export class Game {
       const a = this.actors[i];
       if (guestMirror) {
         if (a.rig.root.visible) a.rig.root.visible = false;
+        continue;
+      }
+      if (a.role === 'ally') {
+        a.updateAlly(
+          dt,
+          this.world,
+          this.player.x,
+          this.player.z,
+          this.player.yaw,
+          Boolean(this.player.vehicle),
+          this.player.vehicle ? this.player.vehicle.speed : 0,
+          this.interiors.isInside(),
+          this.wantedLevel,
+          this.actors,
+          (ally, enemy) => {
+            const from = new THREE.Vector3(ally.x, 1.35, ally.z);
+            const to = new THREE.Vector3(
+              enemy.x + (Math.random() - 0.5) * 0.45,
+              1.18 + (Math.random() - 0.5) * 0.3,
+              enemy.z + (Math.random() - 0.5) * 0.45
+            );
+            this.particles.spawnBulletTracer(from, to, 0x2dd4bf);
+            this.particles.spawnBurst(from.x, from.y, from.z, 0xfef08a, 3, 4, 0.12, 4, 0.25);
+            this.audio.playWeaponSound(ally.weapon === 'fists' ? 'pistol' : ally.weapon, 0.72);
+            const dmg = ally.weapon === 'rifle' ? 24 : ally.weapon === 'smg' ? 17 : 20;
+            const killed = enemy.damage(dmg, this.particles);
+            if (killed && (enemy.role === 'syndicate' || enemy.role === 'boss')) {
+              this.cash += enemy.role === 'boss' ? 1500 : 85;
+            }
+            if (
+              this.allyVoiceCooldown <= 0 &&
+              !this.activeDialogue &&
+              this.dialogueQueue.length === 0 &&
+              !this.audio.isVoiceSpeaking()
+            ) {
+              this.allyVoiceCooldown = 11 + Math.random() * 6;
+              const lines = killed
+                ? ['Минус один! Красиво работаем!', 'Готов! Прикрываю правый фланг!', 'Один готов, идём дальше!']
+                : ['Веду огонь! Держись рядом!', 'Прикрываю тебя, жми!', 'Огонь по врагу!'];
+              this.audio.speakDialogue(lines[Math.floor(Math.random() * lines.length)], ally.allyVoiceKey);
+            }
+          }
+        );
         continue;
       }
       if (a.role === 'civilian' && a.alive) {
@@ -5987,7 +6582,46 @@ export class Game {
             this.beacons[bIdx++].setPosition(st.x, st.z, 0xc084fc, 5.2);
           }
         }
+      } else if (id === 'squad_heist_casino' || id === 'squad_convoy_intercept') {
+        if (sm.stage === 0) {
+          let bIdx = 0;
+          for (const p of sm.pickups) {
+            if (!p.collected && bIdx < this.beacons.length) {
+              this.beacons[bIdx++].setPosition(p.x, p.z, 0xfbbf24, 3.2);
+            }
+          }
+          if (bIdx === 0) {
+            for (const e of sm.enemies) {
+              if (e.alive && bIdx < this.beacons.length) {
+                this.beacons[bIdx++].setPosition(e.x, e.z, 0xef4444, 2.6);
+              }
+            }
+          }
+        } else {
+          this.beacons[0].setPosition(LANDMARKS.garageSpawn.x, LANDMARKS.garageSpawn.z, 0x4ade80, 6.0);
+        }
+      } else if (id === 'squad_starfish_siege') {
+        let bIdx = 0;
+        for (const e of sm.enemies) {
+          if (e.alive && bIdx < this.beacons.length) {
+            this.beacons[bIdx++].setPosition(e.x, e.z, e.role === 'boss' ? 0xff2a6d : 0xef4444, 2.8);
+          }
+        }
+      } else if (id === 'squad_grand_finale') {
+        if (sm.stage === 0) {
+          const cp = sm.checkpoints[sm.cpIdx];
+          if (cp) this.beacons[0].setPosition(cp.x, cp.z, 0xfacc15, 6.5);
+        } else {
+          let bIdx = 0;
+          for (const e of sm.enemies) {
+            if (e.alive && bIdx < this.beacons.length) {
+              this.beacons[bIdx++].setPosition(e.x, e.z, e.role === 'boss' ? 0xff2a6d : 0xef4444, 3.0);
+            }
+          }
+        }
       }
+    } else if (this.activeWorldEvent) {
+      this.beacons[0].setPosition(this.activeWorldEvent.x, this.activeWorldEvent.z, 0xfbbf24, 5.2);
     } else if (this.remoteCoopMission?.active) {
       for (let i = 0; i < Math.min(this.remoteCoopMission.markers.length, this.beacons.length); i++) {
         const m = this.remoteCoopMission.markers[i];
@@ -6280,6 +6914,10 @@ export class Game {
     } else if (this.vigilanteActive) {
       sideActivityText = `🚓 Патруль «Центурион» — Уровень ${this.vigilanteLevel}`;
       sideActivitySub = 'Перехвати и уничтожь красный маркер беглеца (+$1,500)';
+    } else if (this.activeWorldEvent) {
+      sideActivityText = this.activeWorldEvent.title;
+      sideActivitySub = 'Случайное событие Санта-Веры — успей до окончания таймера!';
+      sideTimer = this.activeWorldEvent.timer;
     }
 
     const activePoliceUnits =
@@ -6346,6 +6984,7 @@ export class Game {
       freeRoamMode: this.freeRoamMode,
       ownedBusinesses: this.ownedBusinesses,
       hasPetDog: !!this.petDog,
+      squadCount: this.freeRoamSquad.length + (this.activeSideMission?.allies.length ?? 0),
       timePreset: this.world.timePreset,
       weather: this.world.weather,
       muted: this.audio.isMuted(),
@@ -6429,7 +7068,42 @@ export class Game {
             if (!primaryTarget) primaryTarget = { x: st.x, z: st.z, color: '#c084fc' };
           }
         }
+      } else if (id === 'squad_heist_casino' || id === 'squad_convoy_intercept') {
+        if (sm.stage === 0) {
+          for (const p of sm.pickups) {
+            if (!p.collected) {
+              blips.push({ x: p.x, z: p.z, color: '#fbbf24', size: 5.4, shape: 'diamond', pulse: true });
+              if (!primaryTarget) primaryTarget = { x: p.x, z: p.z, color: '#fbbf24' };
+            }
+          }
+          if (!primaryTarget) {
+            const e = sm.enemies.find((en) => en.alive);
+            if (e) primaryTarget = { x: e.x, z: e.z, color: '#ef4444' };
+          }
+        } else {
+          blips.push({ x: LANDMARKS.garageSpawn.x, z: LANDMARKS.garageSpawn.z, color: '#4ade80', size: 6.2, shape: 'diamond', pulse: true });
+          primaryTarget = { x: LANDMARKS.garageSpawn.x, z: LANDMARKS.garageSpawn.z, color: '#4ade80' };
+        }
+      } else if (id === 'squad_starfish_siege') {
+        const e = sm.enemies.find((en) => en.alive);
+        if (e) {
+          primaryTarget = { x: e.x, z: e.z, color: e.role === 'boss' ? '#ff2a6d' : '#ef4444' };
+        }
+      } else if (id === 'squad_grand_finale') {
+        if (sm.stage === 0) {
+          const cp = sm.checkpoints[sm.cpIdx];
+          if (cp) {
+            blips.push({ x: cp.x, z: cp.z, color: '#facc15', size: 6.4, shape: 'diamond', pulse: true });
+            primaryTarget = { x: cp.x, z: cp.z, color: '#facc15' };
+          }
+        } else {
+          const e = sm.enemies.find((en) => en.alive);
+          if (e) primaryTarget = { x: e.x, z: e.z, color: '#facc15' };
+        }
       }
+    } else if (this.activeWorldEvent) {
+      blips.push({ x: this.activeWorldEvent.x, z: this.activeWorldEvent.z, color: '#fbbf24', size: 6.0, shape: 'star', pulse: true });
+      primaryTarget = { x: this.activeWorldEvent.x, z: this.activeWorldEvent.z, color: '#fbbf24' };
     } else if (this.mpRaceActive) {
       const cp = this.mpRaceCheckpoints[this.mpRaceIdx];
       if (cp) {
@@ -6503,7 +7177,16 @@ export class Game {
 
     for (const a of this.actors) {
       if (!a.alive) continue;
-      if (a.role === 'syndicate' || a.role === 'boss') {
+      if (a.role === 'ally') {
+        blips.push({
+          x: a.x,
+          z: a.z,
+          color: '#2dd4bf',
+          size: 4.2,
+          shape: 'circle',
+          pulse: true,
+        });
+      } else if (a.role === 'syndicate' || a.role === 'boss') {
         blips.push({
           x: a.x,
           z: a.z,
@@ -6808,6 +7491,17 @@ export class Game {
     }
     if (this.completedSideMissions.size >= POST_STORY_MISSIONS.length) {
       this.unlockAchievement('all_side_missions');
+    }
+    if (
+      this.completedSideMissions.has('squad_heist_casino') ||
+      this.completedSideMissions.has('squad_starfish_siege') ||
+      this.completedSideMissions.has('squad_convoy_intercept') ||
+      this.completedSideMissions.has('squad_grand_finale')
+    ) {
+      this.unlockAchievement('squad_brotherhood');
+    }
+    if (this.completedSideMissions.has('squad_grand_finale')) {
+      this.unlockAchievement('legends_of_vera');
     }
     if (this.collectedBriefcases.size >= HIDDEN_BRIEFCASES.length) {
       this.unlockAchievement('all_briefcases');
@@ -7172,7 +7866,7 @@ export class Game {
       nextActCache.set(a.id, { x: a.x, z: a.z, vx, vz });
       actors.push({
         id: a.id,
-        role: a.role,
+        role: a.role === 'ally' ? 'civilian' : a.role,
         isSwat: a.isSwat,
         x: a.x,
         z: a.z,

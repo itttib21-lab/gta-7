@@ -103,13 +103,14 @@ export const CUTSCENES: Record<string, CutsceneDef> = {
         lookStart: [-56.6, 1.48, 84.4],
         lookEnd: [-56.4, 1.48, 84.2],
         fov: 44,
+        orbitDeg: 18,
         speaker: 'dima',
         speakerName: 'Дима «Гаечный»',
         speakerRole: 'Владелец гаража',
         subtitle: '«Валькирия V8» блестит как новая, Матео! Отгони её в Бэйсайд-Марину и забери деньги на пляже — синдикат «Эклипс» уже требует аренду.',
         actorCues: {
-          dima: { pose: 'talk_emphatic', lookAt: 'mateo' },
-          mateo: { pose: 'nod_agree', lookAt: 'dima' },
+          dima: { pose: 'inspect_map', lookAt: 'mateo' },
+          mateo: { pose: 'fist_bump', lookAt: 'dima' },
         },
       },
     ],
@@ -676,14 +677,298 @@ export const CUTSCENES: Record<string, CutsceneDef> = {
         lookStart: [120, 12, -200],
         lookEnd: [0, 26, -60],
         fov: 54,
+        orbitDeg: 24,
         speaker: 'mateo',
         speakerName: 'Матео «Тигр» Дуарте',
         speakerRole: 'Эпилог',
         subtitle: 'От Бэйсайд-Марины и Чайнатауна до Каньон-Спидвей — теперь весь этот город наш. Погнали кататься!',
         actorCues: {
-          mateo: { pose: 'celebrate' },
-          viki: { pose: 'wave' },
+          mateo: { pose: 'toast_drink' },
+          viki: { pose: 'laugh_warm' },
           danny: { pose: 'celebrate' },
+        },
+      },
+    ],
+  },
+
+  // ========================================================
+  // POST-STORY SQUAD CUTSCENES WITH MULTIPLE FRIENDS (S7-S10)
+  // ========================================================
+  side_s7_intro: {
+    id: 'side_s7_intro',
+    chapterLabel: 'ПОСТ-СЮЖЕТ • КОМАНДНЫЙ НАЛЁТ S7',
+    actors: [
+      { id: 'mateo', x: 181.5, z: 109.5, yaw: 0.6, defaultPose: 'hands_on_hips', weapon: 'smg' },
+      { id: 'viki', x: 184.0, z: 108.4, yaw: -0.9, defaultPose: 'inspect_map', weapon: 'pistol' },
+      { id: 'danny', x: 185.6, z: 111.0, yaw: -2.1, defaultPose: 'cross_arms', weapon: 'rifle' },
+      { id: 'dima', x: 182.8, z: 112.4, yaw: 2.6, defaultPose: 'lean_cool', weapon: 'smg' },
+    ],
+    cars: [
+      { type: 'supercar', color: 0xa855f7, startX: 177.2, startZ: 114.2, yaw: 0.9, headlights: true },
+      { type: 'suv', color: 0x0f172a, startX: 196, startZ: 122, endX: 172, endZ: 122, yaw: -Math.PI / 2, headlights: true },
+    ],
+    shots: [
+      {
+        duration: 5.2,
+        timeOfDay: 21.4,
+        weather: 'clear',
+        camStart: [188.5, 2.5, 114.8],
+        camEnd: [186.8, 1.9, 112.5],
+        lookStart: [183.6, 1.45, 110.2],
+        lookEnd: [183.8, 1.45, 109.6],
+        fov: 46,
+        orbitDeg: 22,
+        titleCard: 'БОЛЬШОЙ КУШ: ЧЕТВЁРКА',
+        titleSub: 'Матео • Вики • Дэнни • Дима',
+        speaker: 'viki',
+        speakerName: 'Виктория «Вики» Лоренц',
+        speakerRole: 'Хакер отряда',
+        subtitle: 'Смотрите на голограмму! У Казино-Палас остатки картеля прячут три золотых кейса. Я вскрою их замки, пока вы прикрываете периметр!',
+        actorCues: {
+          viki: { pose: 'inspect_map', lookAt: 'mateo' },
+          mateo: { pose: 'nod_agree', lookAt: 'viki' },
+          danny: { pose: 'hands_on_hips', lookAt: 'viki' },
+          dima: { pose: 'lean_cool', lookAt: 'viki' },
+        },
+      },
+      {
+        duration: 4.6,
+        camStart: [180.0, 1.95, 113.6],
+        camEnd: [181.2, 1.85, 112.4],
+        lookStart: [184.5, 1.45, 110.5],
+        lookEnd: [184.2, 1.45, 110.2],
+        fov: 42,
+        dutchRoll: -0.04,
+        speaker: 'danny',
+        speakerName: 'Дэнни «Кэш» Ковач',
+        speakerRole: 'Штурмовик',
+        subtitle: 'Семь наёмников? Да для нашей четвёрки это просто вечерняя разминка! Держись рядом, Матео — заходим синхронно!',
+        actorCues: {
+          danny: { pose: 'draw_weapon', lookAt: 'mateo' },
+          dima: { pose: 'laugh_warm', lookAt: 'danny' },
+          mateo: { pose: 'fist_bump', lookAt: 'danny' },
+          viki: { pose: 'hack_tablet', lookAt: 'mateo' },
+        },
+      },
+    ],
+  },
+
+  side_s8_intro: {
+    id: 'side_s8_intro',
+    chapterLabel: 'ПОСТ-СЮЖЕТ • ОБОРОНА ОСТРОВА ЗВЁЗД S8',
+    actors: [
+      { id: 'mateo', x: 538.5, z: 429.2, yaw: 0.7, defaultPose: 'toast_drink', weapon: 'rifle' },
+      { id: 'elena', x: 541.2, z: 428.6, yaw: -1.1, defaultPose: 'laugh_warm', weapon: 'smg' },
+      { id: 'viki', x: 542.0, z: 431.4, yaw: -2.3, defaultPose: 'toast_drink', weapon: 'smg' },
+      { id: 'danny', x: 538.8, z: 432.2, yaw: 2.3, defaultPose: 'dance', weapon: 'rifle' },
+    ],
+    cars: [
+      { type: 'suv', color: 0x111827, startX: 520, startZ: 416, endX: 544, endZ: 418, yaw: Math.PI / 2, headlights: true },
+      { type: 'sports', color: 0xec4899, startX: 546, startZ: 435, yaw: -1.1, headlights: true },
+    ],
+    shots: [
+      {
+        duration: 4.6,
+        timeOfDay: 19.6,
+        weather: 'clear',
+        camStart: [545.2, 2.3, 434.2],
+        camEnd: [543.5, 1.9, 433.0],
+        lookStart: [540.2, 1.45, 430.2],
+        lookEnd: [540.4, 1.45, 430.0],
+        fov: 46,
+        orbitDeg: 26,
+        titleCard: 'ОБОРОНА ОСТРОВА ЗВЁЗД',
+        titleSub: 'Матео • Елена • Вики • Дэнни',
+        speaker: 'elena',
+        speakerName: 'Елена Вега',
+        speakerRole: 'Союзник отряда',
+        subtitle: 'За нашу победу над «Эклипсом»! Тихий вечер на Старфиш-Айленд, музыка и лучшие друзья — что может пойти не так?',
+        actorCues: {
+          elena: { pose: 'toast_drink', lookAt: 'mateo' },
+          mateo: { pose: 'laugh_warm', lookAt: 'elena' },
+          viki: { pose: 'toast_drink', lookAt: 'elena' },
+          danny: { pose: 'dance', lookAt: 'elena' },
+        },
+      },
+      {
+        duration: 4.8,
+        camStart: [536.2, 1.8, 433.8],
+        camEnd: [537.5, 2.0, 431.6],
+        lookStart: [541.0, 1.4, 427.5],
+        lookEnd: [541.5, 1.3, 422.0],
+        fov: 44,
+        dutchRoll: 0.055,
+        speaker: 'danny',
+        speakerName: 'Дэнни «Кэш» Ковач',
+        speakerRole: 'Детектив-ветеран',
+        subtitle: 'Сглазила, Елена! Чёрные джипы «Эклипса» прорвали мост! К оружию, команда — держим виллу и отбиваем три волны!',
+        actorCues: {
+          danny: { pose: 'draw_weapon', lookAt: 'elena', walkTo: [539.8, 430.8] },
+          mateo: { pose: 'draw_weapon', lookAt: 'danny' },
+          viki: { pose: 'brace_cover', lookAt: 'danny' },
+          elena: { pose: 'aim_standoff', lookAt: 'danny' },
+        },
+      },
+    ],
+  },
+
+  side_s9_intro: {
+    id: 'side_s9_intro',
+    chapterLabel: 'ПОСТ-СЮЖЕТ • ПЕРЕХВАТ КОНВОЯ S9',
+    actors: [
+      { id: 'mateo', x: -349.5, z: 118.4, yaw: 0.4, defaultPose: 'hands_on_hips', weapon: 'rifle' },
+      { id: 'dima', x: -346.6, z: 118.2, yaw: -1.4, defaultPose: 'inspect_map', weapon: 'smg' },
+      { id: 'danny', x: -347.8, z: 121.0, yaw: -2.6, defaultPose: 'salute', weapon: 'rifle' },
+    ],
+    cars: [
+      { type: 'muscle', color: 0xf59e0b, startX: -344.2, startZ: 122.4, yaw: 0.5, headlights: true },
+      { type: 'swat', color: 0x1e293b, startX: -395, startZ: 108, endX: -320, endZ: 108, yaw: Math.PI / 2, headlights: true },
+    ],
+    shots: [
+      {
+        duration: 5.0,
+        timeOfDay: 16.5,
+        weather: 'clear',
+        camStart: [-343.2, 2.4, 115.6],
+        camEnd: [-345.0, 1.9, 116.2],
+        lookStart: [-348.0, 1.45, 119.2],
+        lookEnd: [-348.2, 1.45, 119.2],
+        fov: 46,
+        orbitDeg: -20,
+        titleCard: 'ЗОЛОТОЙ КОНВОЙ SVX',
+        titleSub: 'Матео • Дима • Дэнни',
+        speaker: 'dima',
+        speakerName: 'Дима «Гаечный»',
+        speakerRole: 'Механик отряда',
+        subtitle: 'Вон они идут по трассе у аэропорта! Два броневика контрабандистов, набитых золотыми слитками. Маслкар заправлен, я и Дэнни прикроем с флангов!',
+        actorCues: {
+          dima: { pose: 'point', lookAt: 'mateo' },
+          mateo: { pose: 'fist_bump', lookAt: 'dima' },
+          danny: { pose: 'salute', lookAt: 'mateo' },
+        },
+      },
+    ],
+  },
+
+  side_s10_intro: {
+    id: 'side_s10_intro',
+    chapterLabel: 'ПОСТ-СЮЖЕТ • ГРАНД-ФИНАЛ S10',
+    actors: [
+      { id: 'mateo', x: 242.0, z: 46.0, yaw: 0.0, defaultPose: 'hands_on_hips', weapon: 'rifle' },
+      { id: 'viki', x: 244.4, z: 47.2, yaw: -0.7, defaultPose: 'inspect_map', weapon: 'smg' },
+      { id: 'danny', x: 239.6, z: 47.4, yaw: 0.7, defaultPose: 'cross_arms', weapon: 'rifle' },
+      { id: 'dima', x: 243.4, z: 49.4, yaw: -2.2, defaultPose: 'lean_cool', weapon: 'smg' },
+      { id: 'elena', x: 240.6, z: 49.6, yaw: 2.2, defaultPose: 'wave', weapon: 'pistol' },
+    ],
+    cars: [
+      { type: 'supercar', color: 0xfacc15, startX: 235.5, startZ: 44.5, yaw: 0.45, headlights: true },
+      { type: 'sports', color: 0x05d9e8, startX: 248.8, startZ: 44.5, yaw: -0.45, headlights: true },
+      { type: 'muscle', color: 0xff2a6d, startX: 242.0, startZ: 39.2, yaw: Math.PI / 2, headlights: true },
+    ],
+    shots: [
+      {
+        duration: 5.4,
+        timeOfDay: 18.2,
+        weather: 'clear',
+        camStart: [248.5, 3.1, 54.2],
+        camEnd: [236.2, 2.2, 53.8],
+        lookStart: [242.0, 1.45, 47.6],
+        lookEnd: [242.0, 1.45, 47.6],
+        fov: 48,
+        orbitDeg: 32,
+        titleCard: 'НОЧЬ ЛЕГЕНД: ВСЯ БАНДА',
+        titleSub: 'Матео • Вики • Дэнни • Дима • Елена',
+        speaker: 'mateo',
+        speakerName: 'Матео «Тигр» Дуарте',
+        speakerRole: 'Лидер команды',
+        subtitle: 'Вся пятёрка снова вместе! Последний отряд наёмников засел на вершине у Обсерватории Серра-Альта. Прокатимся кортежем через весь город и закроем этот вопрос навсегда!',
+        actorCues: {
+          mateo: { pose: 'talk_emphatic', lookAt: 'viki' },
+          viki: { pose: 'inspect_map', lookAt: 'mateo' },
+          danny: { pose: 'salute', lookAt: 'mateo' },
+          dima: { pose: 'fist_bump', lookAt: 'mateo' },
+          elena: { pose: 'nod_agree', lookAt: 'mateo' },
+        },
+      },
+      {
+        duration: 4.5,
+        camStart: [242.2, 1.85, 52.8],
+        camEnd: [242.0, 2.4, 55.6],
+        lookStart: [242.0, 1.45, 47.0],
+        lookEnd: [242.0, 1.5, 46.5],
+        fov: 44,
+        speaker: 'viki',
+        speakerName: 'Виктория «Вики» Лоренц',
+        speakerRole: 'Команда Санта-Веры',
+        subtitle: 'Маршрут проложен: Пирс Сол-Бич → Центральная площадь → штурм Обсерватории! По машинам, легенды!',
+        actorCues: {
+          viki: { pose: 'celebrate', lookAt: 'mateo' },
+          mateo: { pose: 'celebrate', lookAt: 'viki' },
+          danny: { pose: 'draw_weapon', lookAt: 'mateo' },
+          dima: { pose: 'laugh_warm', lookAt: 'viki' },
+          elena: { pose: 'fist_bump', lookAt: 'mateo' },
+        },
+      },
+    ],
+  },
+
+  side_s10_outro: {
+    id: 'side_s10_outro',
+    chapterLabel: 'ФИНАЛ • ЛЕГЕНДЫ САНТА-ВЕРЫ',
+    actors: [
+      { id: 'mateo', x: 254.0, z: 36.0, yaw: 0.1, defaultPose: 'toast_drink' },
+      { id: 'viki', x: 256.2, z: 36.8, yaw: -0.6, defaultPose: 'laugh_warm' },
+      { id: 'danny', x: 251.8, z: 36.9, yaw: 0.6, defaultPose: 'toast_drink' },
+      { id: 'dima', x: 255.2, z: 38.8, yaw: -2.1, defaultPose: 'dance' },
+      { id: 'elena', x: 252.8, z: 38.8, yaw: 2.1, defaultPose: 'celebrate' },
+    ],
+    cars: [
+      { type: 'supercar', color: 0xfacc15, startX: 248.5, startZ: 34.0, yaw: 0.5, headlights: true },
+      { type: 'sports', color: 0x05d9e8, startX: 259.8, startZ: 34.2, yaw: -0.5, headlights: true },
+    ],
+    shots: [
+      {
+        duration: 5.8,
+        timeOfDay: 18.8,
+        weather: 'clear',
+        camStart: [259.5, 2.3, 43.2],
+        camEnd: [248.5, 2.6, 43.5],
+        lookStart: [254.0, 1.45, 37.2],
+        lookEnd: [254.0, 1.45, 37.2],
+        fov: 46,
+        orbitDeg: 38,
+        titleCard: 'ЛЕГЕНДЫ САНТА-ВЕРЫ',
+        titleSub: 'Вся команда в сборе • Сол-Бич',
+        speaker: 'elena',
+        speakerName: 'Елена Вега',
+        speakerRole: 'Празднование на пляже',
+        subtitle: 'Мы сделали это вместе! Ни один синдикат, ни один картель больше не посмеет тронуть наш город!',
+        actorCues: {
+          elena: { pose: 'toast_drink', lookAt: 'mateo' },
+          mateo: { pose: 'toast_drink', lookAt: 'elena' },
+          viki: { pose: 'laugh_warm', lookAt: 'elena' },
+          danny: { pose: 'celebrate', lookAt: 'elena' },
+          dima: { pose: 'dance', lookAt: 'mateo' },
+        },
+      },
+      {
+        duration: 5.5,
+        camStart: [254.0, 2.2, 44.5],
+        camEnd: [262.0, 9.5, 58.0],
+        lookStart: [254.0, 1.6, 36.8],
+        lookEnd: [254.0, 3.2, 34.0],
+        fov: 52,
+        orbitDeg: -22,
+        speaker: 'mateo',
+        speakerName: 'Матео «Тигр» Дуарте',
+        speakerRole: 'Лидер команды',
+        subtitle: 'А главное — мы всегда можем собраться снова одним нажатием [G]. За друзей и за бесконечное лето в Санта-Вере!',
+        actorCues: {
+          mateo: { pose: 'celebrate' },
+          viki: { pose: 'toast_drink' },
+          danny: { pose: 'fist_bump' },
+          dima: { pose: 'celebrate' },
+          elena: { pose: 'wave' },
         },
       },
     ],
@@ -716,6 +1001,8 @@ export class CutsceneManager {
   private shotElapsed = 0;
   private stagedActors: StagedCutsceneActor[] = [];
   private stagedCars: StagedCutsceneCar[] = [];
+  private cinemaKeyLight: THREE.PointLight | null = null;
+  private cinemaRimLight: THREE.PointLight | null = null;
   private onCompleteCb: (() => void) | null = null;
 
   constructor(private scene: THREE.Scene) {}
@@ -733,6 +1020,11 @@ export class CutsceneManager {
     this.shotElapsed = 0;
     this.active = true;
     this.onCompleteCb = onComplete;
+
+    // 3-Point Cinematic Key & Rim Lighting for expressive actor close-ups even at night!
+    this.cinemaKeyLight = new THREE.PointLight(0xffedd5, 2.2, 22, 1.4);
+    this.cinemaRimLight = new THREE.PointLight(0x38bdf8, 1.4, 20, 1.5);
+    this.scene.add(this.cinemaKeyLight, this.cinemaRimLight);
 
     // Stage 3D actors with full skeletal rigs & weapons
     if (def.actors) {
@@ -834,6 +1126,14 @@ export class CutsceneManager {
       this.scene.remove(c.rig.root);
     }
     this.stagedCars = [];
+    if (this.cinemaKeyLight) {
+      this.scene.remove(this.cinemaKeyLight);
+      this.cinemaKeyLight = null;
+    }
+    if (this.cinemaRimLight) {
+      this.scene.remove(this.cinemaRimLight);
+      this.cinemaRimLight = null;
+    }
   }
 
   public update(dt: number, elapsed: number, camera: THREE.PerspectiveCamera, world: CityWorld): CutsceneHudSnapshot {
@@ -875,45 +1175,75 @@ export class CutsceneManager {
 
     const activeShot = this.current.shots[this.shotIdx];
     const t = THREE.MathUtils.clamp(this.shotElapsed / Math.max(0.1, activeShot.duration), 0, 1);
-    const smoothT = t * t * (3 - 2 * t);
+    // Quintic cinema ease-in-out for buttery smooth dolly moves
+    const smoothT = t * t * t * (t * (t * 6 - 15) + 10);
 
     // Subtle organic cinema handheld breathing
     const breathX = Math.sin(elapsed * 0.85) * 0.032;
     const breathY = Math.cos(elapsed * 1.15) * 0.025;
 
-    const cx = THREE.MathUtils.lerp(activeShot.camStart[0], activeShot.camEnd[0], smoothT) + breathX;
+    let cx = THREE.MathUtils.lerp(activeShot.camStart[0], activeShot.camEnd[0], smoothT) + breathX;
     const cy = THREE.MathUtils.lerp(activeShot.camStart[1], activeShot.camEnd[1], smoothT) + breathY;
-    const cz = THREE.MathUtils.lerp(activeShot.camStart[2], activeShot.camEnd[2], smoothT);
+    let cz = THREE.MathUtils.lerp(activeShot.camStart[2], activeShot.camEnd[2], smoothT);
 
     const lx = THREE.MathUtils.lerp(activeShot.lookStart[0], activeShot.lookEnd[0], smoothT);
     const ly = THREE.MathUtils.lerp(activeShot.lookStart[1], activeShot.lookEnd[1], smoothT);
     const lz = THREE.MathUtils.lerp(activeShot.lookStart[2], activeShot.lookEnd[2], smoothT);
 
+    // Optional silky orbital camera arc around focal point!
+    if (activeShot.orbitDeg && Math.abs(activeShot.orbitDeg) > 0.1) {
+      const angle = THREE.MathUtils.degToRad(activeShot.orbitDeg) * (smoothT - 0.5);
+      const dx = cx - lx;
+      const dz = cz - lz;
+      const cosA = Math.cos(angle);
+      const sinA = Math.sin(angle);
+      cx = lx + dx * cosA - dz * sinA;
+      cz = lz + dx * sinA + dz * cosA;
+    }
+
     camera.position.set(cx, cy, cz);
     camera.lookAt(lx, ly, lz);
+    if (activeShot.dutchRoll) {
+      camera.rotateZ(activeShot.dutchRoll * Math.sin(smoothT * Math.PI));
+    }
     const targetFov = activeShot.fov ?? 52;
     if (Math.abs(camera.fov - targetFov) > 0.1) {
       camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, dt * 4.5));
       camera.updateProjectionMatrix();
     }
 
-    // Animate staged 3D cars smoothly across scene
+    // Track cinematic key/rim lights dynamically around active speaker or focal group!
+    if (this.cinemaKeyLight && this.cinemaRimLight) {
+      const focusId = activeShot.focusActor ?? activeShot.speaker;
+      const focusActor = focusId ? this.stagedActors.find((st) => st.id === focusId) : this.stagedActors[0];
+      const fx = focusActor ? focusActor.x : lx;
+      const fz = focusActor ? focusActor.z : lz;
+      this.cinemaKeyLight.position.set(fx + (cx - fx) * 0.45, 3.1, fz + (cz - fz) * 0.45);
+      this.cinemaRimLight.position.set(fx - (cx - fx) * 0.35, 2.5, fz - (cz - fz) * 0.35);
+    }
+
+    // Animate staged 3D cars smoothly across scene with subtle V8 engine/suspension life
     const totalProgress = (this.shotIdx + t) / Math.max(1, this.current.shots.length);
     for (const c of this.stagedCars) {
       const dist = Math.hypot(c.endX - c.startX, c.endZ - c.startZ);
       if (dist > 0.2) {
         const nx = THREE.MathUtils.lerp(c.startX, c.endX, totalProgress);
         const nz = THREE.MathUtils.lerp(c.startZ, c.endZ, totalProgress);
-        c.rig.root.position.set(nx, 0, nz);
+        const bounce = Math.sin(elapsed * 9.5) * 0.018;
+        c.rig.root.position.set(nx, bounce, nz);
         c.wheelSpin += dt * 11;
         for (const w of c.rig.wheels) {
           w.rotation.x = c.wheelSpin;
         }
+      } else {
+        // Gentle parked V8 idle rumble
+        c.rig.bodyGroup.position.y = Math.sin(elapsed * 18) * 0.005;
       }
     }
 
     // Rich skeletal acting & walking choreography for EVERY staged 3D actor!
-    for (const a of this.stagedActors) {
+    for (let ai = 0; ai < this.stagedActors.length; ai++) {
+      const a = this.stagedActors[ai];
       const cue: CutsceneActorCue | undefined = activeShot.actorCues?.[a.id];
       let walkSpeed = 0;
 
@@ -943,20 +1273,21 @@ export class CutsceneManager {
             targetYaw = Math.atan2(other.x - a.x, other.z - a.z);
           }
         }
-        a.yaw += normalizeAngle(targetYaw - a.yaw) * Math.min(1, dt * 4.5);
+        a.yaw += normalizeAngle(targetYaw - a.yaw) * Math.min(1, dt * 4.8);
       }
 
-      // 3. Choose expressive acting pose: explicit cue > active speaker > natural listener!
+      // 3. Choose expressive acting pose: explicit cue > active speaker > varied natural listener!
       let pose: IdlePose = a.defaultPose;
       if (cue?.pose) {
         pose = cue.pose as IdlePose;
       } else if (activeShot.speaker === a.id) {
         pose = 'talk_emphatic';
       } else if (activeShot.speaker) {
-        pose = a.defaultPose === 'idle' ? 'nod_agree' : a.defaultPose;
+        const listenerPoses: IdlePose[] = ['nod_agree', 'hands_on_hips', 'cross_arms', 'lean_cool'];
+        pose = a.defaultPose === 'idle' ? listenerPoses[ai % listenerPoses.length] : a.defaultPose;
       }
 
-      const aiming = pose === 'aim_standoff';
+      const aiming = pose === 'aim_standoff' || pose === 'draw_weapon' || pose === 'tactical_crouch';
       a.rig.root.position.set(a.x, 0, a.z);
       a.rig.root.rotation.y = a.yaw;
       a.rig.animate(dt, walkSpeed, aiming, 0, pose, t);

@@ -129,7 +129,16 @@ export type IdlePose =
   | 'hack_tablet'
   | 'celebrate'
   | 'tactical_crouch'
-  | 'bike_ride';
+  | 'bike_ride'
+  | 'fist_bump'
+  | 'hands_on_hips'
+  | 'shrug_skeptic'
+  | 'salute'
+  | 'laugh_warm'
+  | 'inspect_map'
+  | 'draw_weapon'
+  | 'brace_cover'
+  | 'toast_drink';
 
 export interface PetDogRig {
   root: THREE.Group;
@@ -905,6 +914,71 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
     }
   }
 
+  // === CINEMATIC HAND PROPS FOR CUTSCENES (Phone, Holo-Tablet, Cocktail Glass) ===
+  const propPhone = new THREE.Group();
+  const phoneBody = new THREE.Mesh(
+    new THREE.BoxGeometry(0.06, 0.125, 0.015),
+    new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.25, metalness: 0.75 })
+  );
+  const phoneScreen = new THREE.Mesh(
+    new THREE.BoxGeometry(0.05, 0.105, 0.017),
+    new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+  );
+  propPhone.add(phoneBody, phoneScreen);
+  propPhone.position.set(0.02, -0.56, 0.06);
+  propPhone.rotation.set(0.3, -0.4, 0.1);
+  propPhone.visible = false;
+  rightArm.add(propPhone);
+
+  const propTablet = new THREE.Group();
+  const tabBody = new THREE.Mesh(
+    new THREE.BoxGeometry(0.28, 0.018, 0.2),
+    new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.3, metalness: 0.7 })
+  );
+  const tabScreen = new THREE.Mesh(
+    new THREE.BoxGeometry(0.24, 0.022, 0.165),
+    new THREE.MeshBasicMaterial({ color: 0x05d9e8 })
+  );
+  const tabHolo = new THREE.Mesh(
+    new THREE.ConeGeometry(0.14, 0.22, 8, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.26, side: THREE.DoubleSide })
+  );
+  tabHolo.position.y = 0.12;
+  tabHolo.rotation.x = Math.PI;
+  propTablet.add(tabBody, tabScreen, tabHolo);
+  propTablet.position.set(0.06, -0.56, 0.14);
+  propTablet.rotation.set(0.55, 0.25, 0.05);
+  propTablet.visible = false;
+  leftArm.add(propTablet);
+
+  const propDrink = new THREE.Group();
+  const glassStem = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.014, 0.036, 0.09, 8),
+    new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.12, metalness: 0.3 })
+  );
+  const glassCup = new THREE.Mesh(
+    new THREE.ConeGeometry(0.072, 0.1, 10),
+    new THREE.MeshStandardMaterial({
+      color: 0xff2a6d,
+      emissive: 0xff2a6d,
+      emissiveIntensity: 0.6,
+      roughness: 0.18,
+    })
+  );
+  glassCup.rotation.x = Math.PI;
+  glassCup.position.y = 0.085;
+  const straw = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.006, 0.006, 0.11, 6),
+    new THREE.MeshBasicMaterial({ color: 0xfef08a })
+  );
+  straw.position.set(0.025, 0.12, 0);
+  straw.rotation.z = -0.35;
+  propDrink.add(glassStem, glassCup, straw);
+  propDrink.position.set(0, -0.57, 0.07);
+  propDrink.rotation.x = Math.PI * 0.48;
+  propDrink.visible = false;
+  rightArm.add(propDrink);
+
   body.add(leftLeg, rightLeg, head, leftArm, rightArm);
 
   let walkPhase = seed * 1.3;
@@ -930,14 +1004,28 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
     comboStep = 0
   ) => {
     idlePhase += dt * 4.2;
+    const blend = Math.min(1, dt * 11.5);
+    const lerpTo = (cur: number, target: number, k = blend) => cur + (target - cur) * k;
+
+    // Show cinematic hand props automatically for matching cutscene poses!
+    propPhone.visible = idlePose === 'phone_call' && speed <= 0.25;
+    propTablet.visible = (idlePose === 'hack_tablet' || idlePose === 'inspect_map') && speed <= 0.25;
+    propDrink.visible = idlePose === 'toast_drink' && speed <= 0.25;
+    if (propTablet.visible) {
+      tabHolo.rotation.y += dt * 2.2;
+    }
+
+    // Subtle organic chest breathing even when standing still
+    body.scale.y = 1 + Math.sin(idlePhase * 0.65) * 0.008;
+
     // Reset dynamic action rotations smoothly unless overridden below
-    body.rotation.x *= 0.72;
-    body.rotation.y *= 0.72;
-    body.rotation.z *= 0.72;
-    leftArm.rotation.z *= 0.72;
-    rightArm.rotation.z *= 0.72;
-    head.rotation.x *= 0.75;
-    head.rotation.z *= 0.75;
+    body.rotation.x *= 0.78;
+    body.rotation.y *= 0.78;
+    body.rotation.z *= 0.78;
+    leftArm.rotation.z *= 0.78;
+    rightArm.rotation.z *= 0.78;
+    head.rotation.x *= 0.8;
+    head.rotation.z *= 0.8;
 
     // Helper that keeps firearms pointing dead-level horizontally forward (NEVER tilted up at the sky!)
     const syncWeaponOrientation = (isAimingPose: boolean, recoilKick = 0) => {
@@ -1191,122 +1279,208 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
         head.rotation.y = Math.sin(idlePhase * 0.9) * 0.24;
         head.rotation.x = Math.sin(idlePhase * 1.6) * 0.08;
       } else if (idlePose === 'talk_emphatic') {
-        // Expressive cinema dialogue: rhythmic two-hand gestures, shoulder weight shift, expressive head beats!
-        const g1 = Math.sin(idlePhase * 1.7);
-        const g2 = Math.cos(idlePhase * 1.35);
-        body.position.y = Math.abs(g1) * 0.025;
-        body.rotation.y = g2 * 0.14;
-        body.rotation.x = 0.06 + Math.max(0, g1) * 0.06;
-        leftArm.rotation.x = -0.95 + g1 * 0.42;
-        rightArm.rotation.x = -1.05 - g2 * 0.48;
-        leftArm.rotation.z = -0.28 + g2 * 0.18;
-        rightArm.rotation.z = 0.28 - g1 * 0.18;
-        head.rotation.y = g2 * 0.22;
-        head.rotation.x = g1 * 0.11;
+        // Expressive cinema dialogue: smooth blended two-hand gestures, shoulder weight shift, expressive head beats!
+        const g1 = Math.sin(idlePhase * 1.65);
+        const g2 = Math.cos(idlePhase * 1.25);
+        body.position.y = lerpTo(body.position.y, Math.abs(g1) * 0.024);
+        body.rotation.y = lerpTo(body.rotation.y, g2 * 0.16);
+        body.rotation.x = lerpTo(body.rotation.x, 0.05 + Math.max(0, g1) * 0.06);
+        leftLeg.rotation.x = lerpTo(leftLeg.rotation.x, 0.08 * g2);
+        rightLeg.rotation.x = lerpTo(rightLeg.rotation.x, -0.08 * g2);
+        leftArm.rotation.x = lerpTo(leftArm.rotation.x, -0.92 + g1 * 0.44);
+        rightArm.rotation.x = lerpTo(rightArm.rotation.x, -1.04 - g2 * 0.48);
+        leftArm.rotation.z = lerpTo(leftArm.rotation.z, -0.28 + g2 * 0.18);
+        rightArm.rotation.z = lerpTo(rightArm.rotation.z, 0.28 - g1 * 0.18);
+        head.rotation.y = lerpTo(head.rotation.y, g2 * 0.24);
+        head.rotation.x = lerpTo(head.rotation.x, g1 * 0.12);
+        head.rotation.z = lerpTo(head.rotation.z, Math.sin(idlePhase * 0.9) * 0.07);
       } else if (idlePose === 'point') {
-        // Dramatic pointing toward landmark/car/city with torso twist!
+        // Dramatic pointing toward landmark/car/city with smooth torso twist!
         const pulse = Math.sin(idlePhase * 1.4);
-        body.position.y = 0.015 * pulse;
-        body.rotation.y = -0.22;
-        body.rotation.x = 0.05;
-        rightArm.rotation.x = -1.52 + pulse * 0.1;
-        rightArm.rotation.z = 0.12 + pulse * 0.06;
-        leftArm.rotation.x = -0.35 + pulse * 0.1;
-        leftArm.rotation.z = -0.14;
-        head.rotation.y = 0.18 + pulse * 0.12;
-        head.rotation.x = -0.05;
+        body.position.y = lerpTo(body.position.y, 0.015 * pulse);
+        body.rotation.y = lerpTo(body.rotation.y, -0.24);
+        body.rotation.x = lerpTo(body.rotation.x, 0.06);
+        rightArm.rotation.x = lerpTo(rightArm.rotation.x, -1.52 + pulse * 0.12);
+        rightArm.rotation.z = lerpTo(rightArm.rotation.z, 0.12 + pulse * 0.07);
+        leftArm.rotation.x = lerpTo(leftArm.rotation.x, -0.35 + pulse * 0.1);
+        leftArm.rotation.z = lerpTo(leftArm.rotation.z, -0.14);
+        head.rotation.y = lerpTo(head.rotation.y, 0.2 + pulse * 0.12);
+        head.rotation.x = lerpTo(head.rotation.x, -0.05);
       } else if (idlePose === 'cross_arms') {
-        // Street-noir folded arms listening stance with attentive slow head nod!
         const breath = Math.sin(idlePhase * 0.65);
-        body.position.y = breath * 0.012;
-        body.rotation.y = 0.16;
-        body.rotation.x = -0.04;
-        leftArm.rotation.x = -1.05;
-        rightArm.rotation.x = -1.05;
-        leftArm.rotation.z = 0.46;
-        rightArm.rotation.z = -0.46;
-        head.rotation.x = Math.sin(idlePhase * 1.1) * 0.09;
-        head.rotation.y = Math.sin(idlePhase * 0.45) * 0.14;
+        body.position.y = lerpTo(body.position.y, breath * 0.012);
+        body.rotation.y = lerpTo(body.rotation.y, 0.16);
+        body.rotation.x = lerpTo(body.rotation.x, -0.04);
+        leftArm.rotation.x = lerpTo(leftArm.rotation.x, -1.05);
+        rightArm.rotation.x = lerpTo(rightArm.rotation.x, -1.05);
+        leftArm.rotation.z = lerpTo(leftArm.rotation.z, 0.46);
+        rightArm.rotation.z = lerpTo(rightArm.rotation.z, -0.46);
+        head.rotation.x = lerpTo(head.rotation.x, Math.sin(idlePhase * 1.1) * 0.09);
+        head.rotation.y = lerpTo(head.rotation.y, Math.sin(idlePhase * 0.45) * 0.14);
       } else if (idlePose === 'phone_call') {
-        // Holding smartphone to ear with left hand gesturing while talking!
         const g = Math.sin(idlePhase * 1.6);
-        body.position.y = Math.abs(g) * 0.015;
-        body.rotation.y = Math.sin(idlePhase * 0.55) * 0.12;
-        rightArm.rotation.x = -2.15;
-        rightArm.rotation.z = -0.28;
-        leftArm.rotation.x = -0.65 + g * 0.32;
-        leftArm.rotation.z = -0.22 + g * 0.12;
-        head.rotation.z = 0.12;
-        head.rotation.x = g * 0.08;
-        head.rotation.y = Math.sin(idlePhase * 0.7) * 0.18;
+        body.position.y = lerpTo(body.position.y, Math.abs(g) * 0.015);
+        body.rotation.y = lerpTo(body.rotation.y, Math.sin(idlePhase * 0.55) * 0.12);
+        rightArm.rotation.x = lerpTo(rightArm.rotation.x, -2.18);
+        rightArm.rotation.z = lerpTo(rightArm.rotation.z, -0.26);
+        leftArm.rotation.x = lerpTo(leftArm.rotation.x, -0.65 + g * 0.34);
+        leftArm.rotation.z = lerpTo(leftArm.rotation.z, -0.22 + g * 0.14);
+        head.rotation.z = lerpTo(head.rotation.z, 0.13);
+        head.rotation.x = lerpTo(head.rotation.x, g * 0.08);
+        head.rotation.y = lerpTo(head.rotation.y, Math.sin(idlePhase * 0.7) * 0.18);
       } else if (idlePose === 'lean_cool') {
-        // Relaxed street stance leaning slightly back with one hand near pocket!
         const sway = Math.sin(idlePhase * 0.6);
-        body.position.y = -0.03 + sway * 0.01;
-        body.rotation.x = -0.09;
-        body.rotation.z = 0.06 * sway;
-        leftLeg.rotation.x = 0.16;
-        rightLeg.rotation.x = -0.1;
-        leftArm.rotation.x = -0.25;
-        leftArm.rotation.z = -0.18;
-        rightArm.rotation.x = -0.5 + sway * 0.16;
-        rightArm.rotation.z = 0.12;
-        head.rotation.y = sway * 0.22;
-      } else if (idlePose === 'aim_standoff') {
-        // Tense armed standoff pose in dramatic Act II/III cutscenes!
+        body.position.y = lerpTo(body.position.y, -0.03 + sway * 0.01);
+        body.rotation.x = lerpTo(body.rotation.x, -0.09);
+        body.rotation.z = lerpTo(body.rotation.z, 0.06 * sway);
+        leftLeg.rotation.x = lerpTo(leftLeg.rotation.x, 0.16);
+        rightLeg.rotation.x = lerpTo(rightLeg.rotation.x, -0.1);
+        leftArm.rotation.x = lerpTo(leftArm.rotation.x, -0.25);
+        leftArm.rotation.z = lerpTo(leftArm.rotation.z, -0.18);
+        rightArm.rotation.x = lerpTo(rightArm.rotation.x, -0.5 + sway * 0.16);
+        rightArm.rotation.z = lerpTo(rightArm.rotation.z, 0.12);
+        head.rotation.y = lerpTo(head.rotation.y, sway * 0.22);
+      } else if (idlePose === 'aim_standoff' || idlePose === 'draw_weapon') {
         const breath = Math.sin(idlePhase * 1.2);
-        body.position.y = -0.04 + breath * 0.015;
-        body.rotation.y = -0.25;
-        body.rotation.x = 0.07;
-        rightArm.rotation.x = -Math.PI * 0.48 + breath * 0.04;
-        rightArm.rotation.z = 0.04;
-        leftArm.rotation.x = -1.25 + breath * 0.04;
-        leftArm.rotation.z = 0.35;
-        leftLeg.rotation.x = 0.22;
-        rightLeg.rotation.x = -0.22;
-        head.rotation.y = 0.22;
+        const snap = idlePose === 'draw_weapon' ? Math.min(1, actionProgress * 2.8) : 1;
+        body.position.y = lerpTo(body.position.y, -0.04 + breath * 0.015);
+        body.rotation.y = lerpTo(body.rotation.y, -0.25 * snap);
+        body.rotation.x = lerpTo(body.rotation.x, 0.07 * snap);
+        rightArm.rotation.x = lerpTo(rightArm.rotation.x, (-Math.PI * 0.48 + breath * 0.04) * snap);
+        rightArm.rotation.z = lerpTo(rightArm.rotation.z, 0.04);
+        leftArm.rotation.x = lerpTo(leftArm.rotation.x, (-1.25 + breath * 0.04) * snap);
+        leftArm.rotation.z = lerpTo(leftArm.rotation.z, 0.35 * snap);
+        leftLeg.rotation.x = lerpTo(leftLeg.rotation.x, 0.22 * snap);
+        rightLeg.rotation.x = lerpTo(rightLeg.rotation.x, -0.22 * snap);
+        head.rotation.y = lerpTo(head.rotation.y, 0.22 * snap);
       } else if (idlePose === 'nod_agree') {
-        // Warm affirmative listening reaction with subtle palm-open gesture!
         const nod = Math.sin(idlePhase * 1.9);
-        body.position.y = Math.max(0, nod) * 0.014;
-        head.rotation.x = Math.max(-0.04, nod * 0.18);
-        head.rotation.y = Math.sin(idlePhase * 0.5) * 0.1;
-        leftArm.rotation.x = -0.42 + nod * 0.12;
-        rightArm.rotation.x = -0.52 - nod * 0.12;
-        leftArm.rotation.z = -0.14;
-        rightArm.rotation.z = 0.14;
+        body.position.y = lerpTo(body.position.y, Math.max(0, nod) * 0.014);
+        head.rotation.x = lerpTo(head.rotation.x, Math.max(-0.04, nod * 0.2));
+        head.rotation.y = lerpTo(head.rotation.y, Math.sin(idlePhase * 0.5) * 0.11);
+        leftArm.rotation.x = lerpTo(leftArm.rotation.x, -0.42 + nod * 0.14);
+        rightArm.rotation.x = lerpTo(rightArm.rotation.x, -0.52 - nod * 0.14);
+        leftArm.rotation.z = lerpTo(leftArm.rotation.z, -0.14);
+        rightArm.rotation.z = lerpTo(rightArm.rotation.z, 0.14);
       } else if (idlePose === 'hack_tablet') {
-        // Viki typing rapidly on holographic cyber-deck!
         const tap = Math.sin(idlePhase * 3.8);
-        body.position.y = -0.02 + Math.sin(idlePhase * 0.9) * 0.01;
-        body.rotation.x = 0.08;
-        head.rotation.x = 0.24;
-        head.rotation.y = Math.sin(idlePhase * 0.7) * 0.08;
-        leftArm.rotation.x = -1.08 + tap * 0.05;
-        leftArm.rotation.z = 0.28;
-        rightArm.rotation.x = -1.02 - tap * 0.08;
-        rightArm.rotation.z = -0.26;
+        body.position.y = lerpTo(body.position.y, -0.02 + Math.sin(idlePhase * 0.9) * 0.01);
+        body.rotation.x = lerpTo(body.rotation.x, 0.08);
+        head.rotation.x = lerpTo(head.rotation.x, 0.24);
+        head.rotation.y = lerpTo(head.rotation.y, Math.sin(idlePhase * 0.7) * 0.1);
+        leftArm.rotation.x = lerpTo(leftArm.rotation.x, -1.08 + tap * 0.05);
+        leftArm.rotation.z = lerpTo(leftArm.rotation.z, 0.28);
+        rightArm.rotation.x = lerpTo(rightArm.rotation.x, -1.02 - tap * 0.1);
+        rightArm.rotation.z = lerpTo(rightArm.rotation.z, -0.26);
+      } else if (idlePose === 'inspect_map') {
+        // Holding glowing holo-tablet in left hand while gesturing/explaining tactical route with right hand!
+        const g = Math.sin(idlePhase * 1.5);
+        body.position.y = lerpTo(body.position.y, -0.03);
+        body.rotation.x = lerpTo(body.rotation.x, 0.14);
+        body.rotation.y = lerpTo(body.rotation.y, -0.12 + g * 0.12);
+        leftArm.rotation.x = lerpTo(leftArm.rotation.x, -1.12);
+        leftArm.rotation.z = lerpTo(leftArm.rotation.z, 0.25);
+        rightArm.rotation.x = lerpTo(rightArm.rotation.x, -1.2 + g * 0.26);
+        rightArm.rotation.z = lerpTo(rightArm.rotation.z, -0.18 + g * 0.22);
+        head.rotation.x = lerpTo(head.rotation.x, 0.2 + Math.cos(idlePhase * 1.1) * 0.08);
+        head.rotation.y = lerpTo(head.rotation.y, g * 0.18);
+      } else if (idlePose === 'fist_bump') {
+        // Friendly squad fist-bump / dap-up with rhythmic forward lean and warm nod!
+        const bump = Math.pow(Math.max(0, Math.sin(idlePhase * 1.35)), 2);
+        body.position.y = lerpTo(body.position.y, 0.02 * bump);
+        body.rotation.x = lerpTo(body.rotation.x, 0.14 * bump);
+        body.rotation.y = lerpTo(body.rotation.y, -0.18 * bump);
+        rightArm.rotation.x = lerpTo(rightArm.rotation.x, -0.85 - 0.65 * bump);
+        rightArm.rotation.z = lerpTo(rightArm.rotation.z, -0.12 + 0.15 * bump);
+        leftArm.rotation.x = lerpTo(leftArm.rotation.x, -0.3 + 0.1 * bump);
+        leftArm.rotation.z = lerpTo(leftArm.rotation.z, -0.14);
+        head.rotation.x = lerpTo(head.rotation.x, 0.16 * bump);
+      } else if (idlePose === 'hands_on_hips') {
+        // Heroic confident squad leader stance!
+        const sway = Math.sin(idlePhase * 0.7);
+        body.position.y = lerpTo(body.position.y, 0.015 * sway);
+        body.rotation.x = lerpTo(body.rotation.x, -0.05);
+        body.rotation.y = lerpTo(body.rotation.y, sway * 0.14);
+        leftArm.rotation.x = lerpTo(leftArm.rotation.x, -0.35);
+        rightArm.rotation.x = lerpTo(rightArm.rotation.x, -0.35);
+        leftArm.rotation.z = lerpTo(leftArm.rotation.z, -0.45);
+        rightArm.rotation.z = lerpTo(rightArm.rotation.z, 0.45);
+        head.rotation.y = lerpTo(head.rotation.y, sway * 0.22);
+        head.rotation.x = lerpTo(head.rotation.x, -0.06);
+      } else if (idlePose === 'shrug_skeptic') {
+        // Expressive palm-up shrug + head tilt!
+        const sh = 0.5 + 0.5 * Math.sin(idlePhase * 1.4);
+        body.position.y = lerpTo(body.position.y, 0.02 * sh);
+        body.rotation.x = lerpTo(body.rotation.x, -0.04 * sh);
+        leftArm.rotation.x = lerpTo(leftArm.rotation.x, -0.85 - 0.25 * sh);
+        rightArm.rotation.x = lerpTo(rightArm.rotation.x, -0.85 - 0.25 * sh);
+        leftArm.rotation.z = lerpTo(leftArm.rotation.z, -0.42 - 0.22 * sh);
+        rightArm.rotation.z = lerpTo(rightArm.rotation.z, 0.42 + 0.22 * sh);
+        head.rotation.z = lerpTo(head.rotation.z, 0.2 * sh);
+        head.rotation.y = lerpTo(head.rotation.y, Math.sin(idlePhase * 0.8) * 0.18);
+      } else if (idlePose === 'salute') {
+        // Crisp tactical salute!
+        body.position.y = lerpTo(body.position.y, 0.02);
+        body.rotation.x = lerpTo(body.rotation.x, -0.04);
+        rightArm.rotation.x = lerpTo(rightArm.rotation.x, -2.42);
+        rightArm.rotation.z = lerpTo(rightArm.rotation.z, -0.22);
+        leftArm.rotation.x = lerpTo(leftArm.rotation.x, -0.05);
+        leftArm.rotation.z = lerpTo(leftArm.rotation.z, -0.08);
+        head.rotation.x = lerpTo(head.rotation.x, -0.05);
+      } else if (idlePose === 'laugh_warm') {
+        // Genuine upbeat laugh with head tilt back & rhythmic shoulder chuckle!
+        const ch = Math.sin(idlePhase * 3.1);
+        body.position.y = lerpTo(body.position.y, Math.abs(ch) * 0.035);
+        body.rotation.x = lerpTo(body.rotation.x, -0.14 - Math.abs(ch) * 0.06);
+        leftArm.rotation.x = lerpTo(leftArm.rotation.x, -0.65 + ch * 0.22);
+        rightArm.rotation.x = lerpTo(rightArm.rotation.x, -0.75 - ch * 0.22);
+        leftArm.rotation.z = lerpTo(leftArm.rotation.z, -0.24);
+        rightArm.rotation.z = lerpTo(rightArm.rotation.z, 0.24);
+        head.rotation.x = lerpTo(head.rotation.x, -0.22 - ch * 0.08);
+        head.rotation.y = lerpTo(head.rotation.y, Math.sin(idlePhase * 1.1) * 0.16);
+      } else if (idlePose === 'brace_cover') {
+        // Tense low crouch behind cover scanning surroundings!
+        const scan = Math.sin(idlePhase * 1.3);
+        body.position.y = lerpTo(body.position.y, -0.26);
+        body.rotation.x = lerpTo(body.rotation.x, 0.24);
+        body.rotation.y = lerpTo(body.rotation.y, scan * 0.28);
+        leftLeg.rotation.x = lerpTo(leftLeg.rotation.x, -0.62);
+        rightLeg.rotation.x = lerpTo(rightLeg.rotation.x, 0.52);
+        rightArm.rotation.x = lerpTo(rightArm.rotation.x, -1.1);
+        leftArm.rotation.x = lerpTo(leftArm.rotation.x, -0.95);
+        head.rotation.y = lerpTo(head.rotation.y, scan * 0.42);
+      } else if (idlePose === 'toast_drink') {
+        // Raising a glowing cocktail glass in victory toast!
+        const lift = 0.5 + 0.5 * Math.sin(idlePhase * 1.25);
+        body.position.y = lerpTo(body.position.y, 0.025 * lift);
+        body.rotation.y = lerpTo(body.rotation.y, -0.14 + 0.14 * lift);
+        rightArm.rotation.x = lerpTo(rightArm.rotation.x, -1.65 - 0.45 * lift);
+        rightArm.rotation.z = lerpTo(rightArm.rotation.z, 0.18);
+        leftArm.rotation.x = lerpTo(leftArm.rotation.x, -0.35);
+        leftArm.rotation.z = lerpTo(leftArm.rotation.z, -0.22);
+        head.rotation.x = lerpTo(head.rotation.x, -0.1 * lift);
+        head.rotation.y = lerpTo(head.rotation.y, Math.sin(idlePhase * 0.7) * 0.18);
       } else if (idlePose === 'celebrate') {
         // Victory double-fist pump + energetic bounce!
         const pump = Math.sin(idlePhase * 2.4);
-        body.position.y = Math.max(0, pump) * 0.14;
-        leftArm.rotation.x = -2.4 + pump * 0.35;
-        rightArm.rotation.x = -2.4 - pump * 0.35;
-        leftArm.rotation.z = -0.35;
-        rightArm.rotation.z = 0.35;
-        head.rotation.x = -0.15;
+        body.position.y = lerpTo(body.position.y, Math.max(0, pump) * 0.14);
+        leftArm.rotation.x = lerpTo(leftArm.rotation.x, -2.4 + pump * 0.35);
+        rightArm.rotation.x = lerpTo(rightArm.rotation.x, -2.4 - pump * 0.35);
+        leftArm.rotation.z = lerpTo(leftArm.rotation.z, -0.35);
+        rightArm.rotation.z = lerpTo(rightArm.rotation.z, 0.35);
+        head.rotation.x = lerpTo(head.rotation.x, -0.15);
       } else if (idlePose === 'tactical_crouch') {
         // Danny / SWAT low combat-ready stance with weapon leveled dead forward!
         const breath = Math.sin(idlePhase * 1.1);
-        body.position.y = -0.22 + breath * 0.012;
-        body.rotation.x = 0.16;
-        body.rotation.y = -0.22;
-        leftLeg.rotation.x = -0.55;
-        rightLeg.rotation.x = 0.45;
-        rightArm.rotation.x = -Math.PI * 0.47;
-        leftArm.rotation.x = -1.3;
-        leftArm.rotation.z = 0.42;
-        head.rotation.y = 0.18;
+        body.position.y = lerpTo(body.position.y, -0.22 + breath * 0.012);
+        body.rotation.x = lerpTo(body.rotation.x, 0.16);
+        body.rotation.y = lerpTo(body.rotation.y, -0.22);
+        leftLeg.rotation.x = lerpTo(leftLeg.rotation.x, -0.55);
+        rightLeg.rotation.x = lerpTo(rightLeg.rotation.x, 0.45);
+        rightArm.rotation.x = lerpTo(rightArm.rotation.x, -Math.PI * 0.47);
+        leftArm.rotation.x = lerpTo(leftArm.rotation.x, -1.3);
+        leftArm.rotation.z = lerpTo(leftArm.rotation.z, 0.42);
+        head.rotation.y = lerpTo(head.rotation.y, 0.18);
       } else {
         const holdingGun = currentWeapon !== 'fists' && currentWeapon !== 'grenade';
         leftArm.rotation.x *= 0.8;
@@ -1350,7 +1524,7 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
 
     // Always synchronize weaponMount pitch so gun barrel is DEAD LEVEL forward when aiming and tactical low-ready otherwise (NEVER pointing up at the sky!)
     const isAimingNow =
-      (aiming || idlePose === 'aim_standoff' || idlePose === 'tactical_crouch') &&
+      (aiming || idlePose === 'aim_standoff' || idlePose === 'tactical_crouch' || idlePose === 'draw_weapon') &&
       currentWeapon !== 'fists' &&
       currentWeapon !== 'grenade';
     syncWeaponOrientation(isAimingNow, recoilKick);
