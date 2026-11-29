@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
@@ -17,87 +18,107 @@ if (!fs.existsSync(indexPath)) {
   process.exit(1);
 }
 
-const html = fs.readFileSync(indexPath, 'utf8');
-const assetsDir = path.join(distDir, 'assets');
-const assetFiles = fs.existsSync(assetsDir) ? fs.readdirSync(assetsDir) : [];
-const jsFiles = assetFiles.filter((f) => f.endsWith('.js'));
-const cssFiles = assetFiles.filter((f) => f.endsWith('.css'));
+// Create clean temporary staging copy where index.html uses direct Yandex Games /sdk.js (without external GamePush CDN)
+const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vera-yandex-'));
+try {
+  fs.cpSync(distDir, stageDir, { recursive: true });
+  const stageIndexPath = path.join(stageDir, 'index.html');
+  let html = fs.readFileSync(stageIndexPath, 'utf8');
 
-const allJs = jsFiles.map((f) => fs.readFileSync(path.join(assetsDir, f), 'utf8')).join('\n');
-const allCss = cssFiles.map((f) => fs.readFileSync(path.join(assetsDir, f), 'utf8')).join('\n');
+  // Strip GamePush loader script block and inject official Yandex Games /sdk.js in <head>
+  html = html.replace(
+    /\s*<!-- Official GamePush Multi-CDN SDK Loader[\s\S]*?<\/script>/i,
+    ''
+  );
+  if (!/<script[^>]*src="\/sdk\.js"[^>]*>/i.test(html)) {
+    html = html.replace(
+      /<\/head>/i,
+      '    <!-- Official Yandex Games SDK v2 (automatically served by Yandex Games platform) -->\n    <script src="/sdk.js"></script>\n  </head>'
+    );
+  }
+  fs.writeFileSync(stageIndexPath, html, 'utf8');
 
-// Strict Yandex Games moderation checklist validation
-const checks = [
-  {
-    name: 'index.html in root contains <script src="/sdk.js">',
-    ok: /<script[^>]*src="\/sdk\.js"[^>]*>/i.test(html),
-  },
-  {
-    name: 'Relative asset paths (./assets/...), no broken absolute /assets/ paths',
-    ok: !/(src|href)="\/assets\//i.test(html) && /\.\/assets\//.test(html),
-  },
-  {
-    name: 'Viewport meta with user-scalable=no for mobile/tablet compliance',
-    ok: /user-scalable=no/i.test(html),
-  },
-  {
-    name: 'Zero external CDN/Google Fonts/script URLs in index.html & CSS',
-    ok: !/https?:\/\//i.test(html) && !/https?:\/\//i.test(allCss),
-  },
-  {
-    name: 'Yandex SDK LoadingAPI.ready() present in bundle',
-    ok: allJs.includes('LoadingAPI'),
-  },
-  {
-    name: 'Yandex SDK GameplayAPI start/stop present in bundle',
-    ok: allJs.includes('GameplayAPI'),
-  },
-  {
-    name: 'Yandex SDK Fullscreen & Rewarded ads integrated',
-    ok: allJs.includes('showFullscreenAdv') && allJs.includes('showRewardedVideo'),
-  },
-  {
-    name: 'Tab visibility & focus auto-pause integrated',
-    ok: allJs.includes('visibilitychange') && allJs.includes('setPlatformPaused'),
-  },
-  {
-    name: 'No sdk.js stub accidentally copied into dist/',
-    ok: !fs.existsSync(path.join(distDir, 'sdk.js')),
-  },
-];
+  const assetsDir = path.join(stageDir, 'assets');
+  const assetFiles = fs.existsSync(assetsDir) ? fs.readdirSync(assetsDir) : [];
+  const jsFiles = assetFiles.filter((f) => f.endsWith('.js'));
+  const cssFiles = assetFiles.filter((f) => f.endsWith('.css'));
 
-let failed = 0;
-console.log('\n🔍 Yandex Games Moderation Pre-Flight Check:');
-for (const c of checks) {
-  console.log(`  ${c.ok ? '✅' : '❌'} ${c.name}`);
-  if (!c.ok) failed++;
+  const allJs = jsFiles.map((f) => fs.readFileSync(path.join(assetsDir, f), 'utf8')).join('\n');
+  const allCss = cssFiles.map((f) => fs.readFileSync(path.join(assetsDir, f), 'utf8')).join('\n');
+
+  const checks = [
+    {
+      name: 'index.html in root contains <script src="/sdk.js">',
+      ok: /<script[^>]*src="\/sdk\.js"[^>]*>/i.test(html),
+    },
+    {
+      name: 'Relative asset paths (./assets/...), no broken absolute /assets/ paths',
+      ok: !/(src|href)="\/assets\//i.test(html) && /\.\/assets\//.test(html),
+    },
+    {
+      name: 'Viewport meta with user-scalable=no for mobile/tablet compliance',
+      ok: /user-scalable=no/i.test(html),
+    },
+    {
+      name: 'Zero external CDN/Google Fonts/script URLs in index.html & CSS',
+      ok: !/https?:\/\//i.test(html) && !/https?:\/\//i.test(allCss),
+    },
+    {
+      name: 'Yandex SDK LoadingAPI.ready() present in bundle',
+      ok: allJs.includes('LoadingAPI'),
+    },
+    {
+      name: 'Yandex SDK GameplayAPI start/stop present in bundle',
+      ok: allJs.includes('GameplayAPI'),
+    },
+    {
+      name: 'Yandex SDK Fullscreen & Rewarded ads integrated',
+      ok: allJs.includes('showFullscreenAdv') && allJs.includes('showRewardedVideo'),
+    },
+    {
+      name: 'Tab visibility & focus auto-pause integrated',
+      ok: allJs.includes('visibilitychange') && allJs.includes('setPlatformPaused'),
+    },
+    {
+      name: 'No sdk.js stub accidentally copied into archive',
+      ok: !fs.existsSync(path.join(stageDir, 'sdk.js')),
+    },
+  ];
+
+  let failed = 0;
+  console.log('\n🔍 Yandex Games Direct SDK Moderation Pre-Flight Check:');
+  for (const c of checks) {
+    console.log(`  ${c.ok ? '✅' : '❌'} ${c.name}`);
+    if (!c.ok) failed++;
+  }
+
+  if (failed > 0) {
+    console.error(`\n❌ Pre-flight failed with ${failed} issue(s). Fix before uploading to Yandex Games.`);
+    process.exit(1);
+  }
+
+  if (fs.existsSync(outZip)) {
+    fs.unlinkSync(outZip);
+  }
+
+  execFileSync('zip', ['-r', '-9', outZip, '.'], { cwd: stageDir, stdio: 'pipe' });
+
+  const zipStat = fs.statSync(outZip);
+  const zipSizeKB = (zipStat.size / 1024).toFixed(1);
+  const zipSizeMB = (zipStat.size / (1024 * 1024)).toFixed(2);
+  const zipEntries = execFileSync('unzip', ['-Z1', outZip], { encoding: 'utf8' })
+    .trim()
+    .split('\n')
+    .filter(Boolean);
+
+  if (!zipEntries.includes('index.html')) {
+    console.error('❌ Archive check failed: index.html is not at the root of yandex-games-release.zip!');
+    process.exit(1);
+  }
+
+  console.log(`\n📦 Built Yandex Games direct release archive: yandex-games-release.zip`);
+  console.log(`   Size: ${zipSizeKB} KB (${zipSizeMB} MB — Yandex limit is 100 MB)`);
+  console.log(`   Files in archive (${zipEntries.length}): ${zipEntries.join(', ')}\n`);
+} finally {
+  fs.rmSync(stageDir, { recursive: true, force: true });
 }
-
-if (failed > 0) {
-  console.error(`\n❌ Pre-flight failed with ${failed} issue(s). Fix before uploading to Yandex Games.`);
-  process.exit(1);
-}
-
-// Create clean ZIP archive with index.html directly at root (required by Yandex Games Console)
-if (fs.existsSync(outZip)) {
-  fs.unlinkSync(outZip);
-}
-
-execFileSync('zip', ['-r', '-9', outZip, '.'], { cwd: distDir, stdio: 'pipe' });
-
-const zipStat = fs.statSync(outZip);
-const zipSizeKB = (zipStat.size / 1024).toFixed(1);
-const zipSizeMB = (zipStat.size / (1024 * 1024)).toFixed(2);
-const zipEntries = execFileSync('unzip', ['-Z1', outZip], { encoding: 'utf8' })
-  .trim()
-  .split('\n')
-  .filter(Boolean);
-
-if (!zipEntries.includes('index.html')) {
-  console.error('❌ Archive check failed: index.html is not at the root of yandex-games-release.zip!');
-  process.exit(1);
-}
-
-console.log(`\n📦 Built Yandex Games release archive: yandex-games-release.zip`);
-console.log(`   Size: ${zipSizeKB} KB (${zipSizeMB} MB — Yandex limit is 100 MB)`);
-console.log(`   Files in archive (${zipEntries.length}): ${zipEntries.join(', ')}\n`);

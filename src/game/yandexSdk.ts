@@ -1,3 +1,4 @@
+import { gamepushSdk } from './gamepushSdk';
 import { SaveData } from './types';
 
 // Official Yandex Games SDK v2 runtime declarations (loaded via <script src="/sdk.js"></script> on Yandex Games)
@@ -73,6 +74,8 @@ declare global {
 export interface YandexPlatformHooks {
   onPauseRequired: () => void;
   onResumeAllowed: () => void;
+  onLanguageChanged?: (lang: string) => void;
+  onLatePlatformReady?: () => void;
 }
 
 const LEADERBOARD_NAME = 'santavera_score';
@@ -101,6 +104,7 @@ export class YandexGamesBridge {
 
   public lang = 'ru';
   public isYandexPlatform = false;
+  public isGamePushPlatform = false;
   public isMobileOrTablet = false;
 
   public async init(hooks: YandexPlatformHooks): Promise<void> {
@@ -117,6 +121,40 @@ export class YandexGamesBridge {
       this.isMobileOrTablet = Boolean(coarse || smallScreen);
     }
 
+    // 1. Primary multi-platform SDK: GamePush (supports Yandex Games, VK, OK, CrazyGames, Poki, Telegram, etc.)
+    const hasGpBootstrap =
+      typeof window !== 'undefined' &&
+      (Boolean(window.__gpInstance) || Boolean(window.GP_PROJECT_ID) || typeof window.onGPInit === 'function');
+    if (hasGpBootstrap) {
+      const gpOk = await gamepushSdk.init(
+        {
+          onPauseRequired: () => {
+            this.setGameplayActive(false);
+            this.hooks?.onPauseRequired();
+          },
+          onResumeAllowed: () => {
+            if (!this.isAdShowing()) {
+              this.hooks?.onResumeAllowed();
+            }
+          },
+          onLanguageChanged: (nextLang) => {
+            this.lang = nextLang;
+            this.hooks?.onLanguageChanged?.(nextLang);
+          },
+          onLateReady: () => {
+            this.applyGamePushMeta();
+            this.hooks?.onLatePlatformReady?.();
+          },
+        },
+        2800
+      );
+      if (gpOk) {
+        this.applyGamePushMeta();
+        return;
+      }
+    }
+
+    // 2. Direct Yandex Games SDK v2 fallback (used in standalone Yandex-only builds without GamePush)
     if (typeof window === 'undefined' || !window.YaGames || typeof window.YaGames.init !== 'function') {
       return;
     }
@@ -178,14 +216,30 @@ export class YandexGamesBridge {
     }
   }
 
+  private applyGamePushMeta(): void {
+    this.isGamePushPlatform = true;
+    this.lang = gamepushSdk.lang || this.lang;
+    if (gamepushSdk.isMobile) this.isMobileOrTablet = true;
+    if (gamepushSdk.platformType === 'YANDEX') {
+      this.isYandexPlatform = true;
+    }
+    if (typeof document !== 'undefined' && document.documentElement) {
+      document.documentElement.lang = this.lang;
+    }
+  }
+
   public isAdShowing(): boolean {
-    return this.adOpen;
+    return this.adOpen || gamepushSdk.isAdShowing();
   }
 
   /** Must be called ONCE right when the game has loaded and is interactive. */
   public signalGameReady(): void {
     if (this.readySignaled) return;
     this.readySignaled = true;
+    if (this.isGamePushPlatform || gamepushSdk.isReady) {
+      gamepushSdk.signalGameReady();
+      return;
+    }
     try {
       this.ysdk?.features?.LoadingAPI?.ready?.();
     } catch {
@@ -193,11 +247,15 @@ export class YandexGamesBridge {
     }
   }
 
-  /** Tracks active gameplay strictly for Yandex Games GameplayAPI moderation checks. */
+  /** Tracks active gameplay strictly for GamePush / Yandex Games GameplayAPI moderation checks. */
   public setGameplayActive(active: boolean): void {
-    if (this.adOpen && active) return;
+    if (this.isAdShowing() && active) return;
     if (this.gameplayActive === active) return;
     this.gameplayActive = active;
+    if (this.isGamePushPlatform || gamepushSdk.isReady) {
+      gamepushSdk.setGameplayActive(active);
+      return;
+    }
     try {
       if (active) {
         this.ysdk?.features?.GameplayAPI?.start?.();
@@ -210,10 +268,14 @@ export class YandexGamesBridge {
   }
 
   /**
-   * Shows a polite Yandex Fullscreen Interstitial Ad at natural breaks (mission complete / respawn),
+   * Shows a polite Fullscreen Interstitial Ad at natural breaks (mission complete / respawn),
    * respecting a minimum 95-second cooldown and strictly muting/pausing audio & physics during display.
    */
   public showFullscreenAd(onComplete?: () => void, minCooldownMs = 95000): void {
+    if (this.isGamePushPlatform || gamepushSdk.isReady) {
+      gamepushSdk.showFullscreenAd(onComplete, minCooldownMs);
+      return;
+    }
     const now = Date.now();
     if (!this.ysdk?.adv?.showFullscreenAdv || this.adOpen || now - this.lastFullscreenAdMs < minCooldownMs) {
       onComplete?.();
@@ -247,11 +309,16 @@ export class YandexGamesBridge {
   }
 
   /**
-   * Shows a Yandex Rewarded Video Ad and grants reward STRICTLY inside `onRewarded`.
-   * Outside Yandex Games (local dev/offline), grants the bonus gracefully so players can test it.
+   * Shows a Rewarded Video Ad and grants reward STRICTLY on successful view.
+   * Outside ad platforms (local dev/offline), grants the bonus gracefully so players can test it.
    */
   public showRewardedAd(onRewarded: () => void, onDone?: (rewarded: boolean) => void): void {
-    if (this.adOpen) return;
+    if (this.isAdShowing()) return;
+    if (this.isGamePushPlatform || gamepushSdk.isReady) {
+      if (gamepushSdk.showRewardedAd(onRewarded, onDone)) {
+        return;
+      }
+    }
     if (!this.ysdk?.adv?.showRewardedVideo) {
       // Standalone / preview fallback so the bonus button still works cleanly locally
       onRewarded();
@@ -289,6 +356,9 @@ export class YandexGamesBridge {
   }
 
   public async loadCloudSave(): Promise<SaveData | null> {
+    if (this.isGamePushPlatform || gamepushSdk.isReady) {
+      return gamepushSdk.loadCloudSave();
+    }
     if (!this.player?.getData) return null;
     try {
       const res = await this.player.getData([CLOUD_DATA_KEY]);
@@ -307,6 +377,10 @@ export class YandexGamesBridge {
   }
 
   public saveCloudSave(data: SaveData, force = false): void {
+    if (this.isGamePushPlatform || gamepushSdk.isReady) {
+      gamepushSdk.saveCloudSave(data, force);
+      return;
+    }
     if (!this.player?.setData) return;
     const now = Date.now();
     if (!force && now - this.lastCloudSaveMs < 6000) return;
@@ -319,6 +393,10 @@ export class YandexGamesBridge {
   }
 
   public submitLeaderboardScore(score: number): void {
+    if (this.isGamePushPlatform || gamepushSdk.isReady) {
+      gamepushSdk.submitScore(score);
+      return;
+    }
     const clean = Math.max(0, Math.floor(score));
     if (!this.leaderboards?.setLeaderboardScore || clean <= this.lastLeaderboardScore) return;
     this.lastLeaderboardScore = clean;
@@ -329,7 +407,24 @@ export class YandexGamesBridge {
     }
   }
 
+  public unlockAchievement(tag: string): void {
+    if (this.isGamePushPlatform || gamepushSdk.isReady) {
+      gamepushSdk.unlockAchievement(tag);
+    }
+  }
+
+  public syncLanguage(lang: 'ru' | 'en'): void {
+    this.lang = lang;
+    if (this.isGamePushPlatform || gamepushSdk.isReady) {
+      gamepushSdk.syncLanguage(lang);
+    }
+  }
+
   public async maybeRequestReview(): Promise<void> {
+    if (this.isGamePushPlatform || gamepushSdk.isReady) {
+      await gamepushSdk.maybeRequestReview();
+      return;
+    }
     if (this.reviewRequestedThisSession || !this.ysdk?.feedback?.canReview) return;
     this.reviewRequestedThisSession = true;
     try {

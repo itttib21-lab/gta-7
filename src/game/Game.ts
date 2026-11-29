@@ -695,6 +695,7 @@ export class Game {
       onSetLanguage: (lang) => {
         this.audio.stopVoice();
         setLanguage(lang, true);
+        yandexSdk.syncLanguage(lang);
         this.updateSettings({ language: lang }, this.hud.isSettingsOpen());
         this.hud.syncLanguageButtons();
         this.audio.playUiClick();
@@ -2267,41 +2268,50 @@ export class Game {
     });
     window.addEventListener('contextmenu', (e) => e.preventDefault());
 
+    const syncPlatformState = async () => {
+      this.hud.setTouchControlsEnabled(yandexSdk.isMobileOrTablet);
+      this.hud.setYandexPlatformMode(yandexSdk.isYandexPlatform);
+      // Apply GamePush / Yandex environment language if player hasn't manually picked one yet
+      applyEnvironmentDefaultLanguage(yandexSdk.lang);
+      this.hud.syncLanguageButtons();
+
+      // Merge cloud save if it has more progress than localStorage
+      const cloud = await yandexSdk.loadCloudSave();
+      if (cloud) {
+        const cloudMissions = Array.isArray(cloud.completedMissions) ? cloud.completedMissions.length : 0;
+        const cloudSide = Array.isArray(cloud.completedSideMissions) ? cloud.completedSideMissions.length : 0;
+        const localScore =
+          this.missions.completedMissions.size * 100 + this.completedSideMissions.size * 50 + this.cash * 0.001;
+        const cloudScore = cloudMissions * 100 + cloudSide * 50 + (cloud.cash ?? 0) * 0.001;
+        if (cloudScore > localScore) {
+          try {
+            localStorage.setItem(SAVE_KEY, JSON.stringify(cloud));
+            this.loadProgress();
+            this.hud.setHasSave(true);
+          } catch {
+            // ignore storage write error
+          }
+        }
+      }
+      // Signal Game Ready (gp.gameStart() / LoadingAPI.ready()) once game & cloud sync are ready!
+      yandexSdk.signalGameReady();
+    };
+
     void yandexSdk
       .init({
         onPauseRequired: () => this.setPlatformPaused(true),
         onResumeAllowed: () => {
           if (!document.hidden) this.setPlatformPaused(false);
         },
+        onLanguageChanged: (nextLang) => {
+          applyEnvironmentDefaultLanguage(nextLang);
+          this.hud.syncLanguageButtons();
+        },
+        onLatePlatformReady: () => {
+          void syncPlatformState();
+        },
       })
-      .then(async () => {
-        this.hud.setTouchControlsEnabled(yandexSdk.isMobileOrTablet);
-        this.hud.setYandexPlatformMode(yandexSdk.isYandexPlatform);
-        // Apply Yandex Games environment language if player hasn't manually picked one yet
-        applyEnvironmentDefaultLanguage(yandexSdk.lang);
-        this.hud.syncLanguageButtons();
-
-        // Merge cloud save if it has more progress than localStorage
-        const cloud = await yandexSdk.loadCloudSave();
-        if (cloud) {
-          const cloudMissions = Array.isArray(cloud.completedMissions) ? cloud.completedMissions.length : 0;
-          const cloudSide = Array.isArray(cloud.completedSideMissions) ? cloud.completedSideMissions.length : 0;
-          const localScore =
-            this.missions.completedMissions.size * 100 + this.completedSideMissions.size * 50 + this.cash * 0.001;
-          const cloudScore = cloudMissions * 100 + cloudSide * 50 + (cloud.cash ?? 0) * 0.001;
-          if (cloudScore > localScore) {
-            try {
-              localStorage.setItem(SAVE_KEY, JSON.stringify(cloud));
-              this.loadProgress();
-              this.hud.setHasSave(true);
-            } catch {
-              // ignore storage write error
-            }
-          }
-        }
-        // Signal LoadingAPI.ready() strictly once game & cloud sync are ready!
-        yandexSdk.signalGameReady();
-      })
+      .then(syncPlatformState)
       .catch(() => {
         yandexSdk.signalGameReady();
       });
@@ -8888,6 +8898,7 @@ export class Game {
     if (this.unlockedAchievements.has(id)) return;
     this.unlockedAchievements.add(id);
     this.saveAchievements();
+    yandexSdk.unlockAchievement(id);
     this.hud.syncAchievementsCount(this.unlockedAchievements);
     const def = ACHIEVEMENTS.find((a) => a.id === id);
     if (def) {
