@@ -4,49 +4,40 @@ import { BuildingFootprint, MinimapBlip, MinimapCrimeZone, PoliceVisionCone, Wan
 export class MinimapRenderer {
   private ctx: CanvasRenderingContext2D;
   private size: number;
+  private staticMapCanvas: HTMLCanvasElement | null = null;
+  private bakedFootprintCount = -1;
+  private readonly mapScale = 0.52;
+  private readonly mapWorldHalf = 720;
 
   constructor(private canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext('2d')!;
     this.size = canvas.width;
   }
 
-  public render(
-    playerX: number,
-    playerZ: number,
-    cameraYaw: number,
-    playerYaw: number,
-    footprints: BuildingFootprint[],
-    blips: MinimapBlip[],
-    primaryTarget: { x: number; z: number; color: string } | null,
-    elapsed: number,
-    wantedLevel: number,
-    wantedPhase: WantedPhase = 'none',
-    _visionCones: PoliceVisionCone[] = [],
-    lastKnownPos: { x: number; z: number } | null = null,
-    crimeZones: MinimapCrimeZone[] = []
-  ): void {
-    const ctx = this.ctx;
-    const s = this.size;
-    const half = s / 2;
-    const scale = 0.52; // broader radar radius (~195m) suited to the expanded 7x7 Santa Vera mega-map!
+  /**
+   * Pre-renders the entire static Santa Vera 7x7 mega-map (islands, highways, airport, parks,
+   * 250+ building footprints & fixed landmarks) ONCE into an offscreen canvas so every frame
+   * draws the full radar background in 1 single `drawImage()` call instead of ~380 Canvas2D calls!
+   */
+  private ensureStaticMapBaked(footprints: BuildingFootprint[]): void {
+    if (this.staticMapCanvas && this.bakedFootprintCount === footprints.length) return;
+    if (typeof document === 'undefined') return;
 
-    ctx.save();
-    ctx.clearRect(0, 0, s, s);
+    const scale = this.mapScale;
+    const worldHalf = this.mapWorldHalf;
+    const dim = Math.ceil(worldHalf * 2 * scale);
+    const off = this.staticMapCanvas ?? document.createElement('canvas');
+    off.width = dim;
+    off.height = dim;
+    const ctx = off.getContext('2d');
+    if (!ctx) return;
 
-    ctx.beginPath();
-    ctx.roundRect(0, 0, s, s, 14);
-    ctx.clip();
+    const toX = (wx: number) => (wx + worldHalf) * scale;
+    const toY = (wz: number) => (wz + worldHalf) * scale;
 
     // Base ocean backdrop
     ctx.fillStyle = '#0a253b';
-    ctx.fillRect(0, 0, s, s);
-
-    ctx.save();
-    ctx.translate(half, half);
-    ctx.rotate(cameraYaw - Math.PI);
-
-    const toX = (wx: number) => (wx - playerX) * scale;
-    const toY = (wz: number) => (wz - playerZ) * scale;
+    ctx.fillRect(0, 0, dim, dim);
 
     // Expanded Western & Northern Green Landmass (Steel City, Airport, Raceway, Serra-Alta, San Valley & Vera Studios!)
     ctx.fillStyle = '#1c3b2c';
@@ -85,15 +76,15 @@ export class MinimapRenderer {
     ctx.fillStyle = '#224a36';
     ctx.fillRect(toX(432), toY(298), 224 * scale, 172 * scale);
     ctx.fillStyle = '#475569';
-    ctx.fillRect(toX(262), toY(406), 168 * scale, 18 * scale); // West Starfish Bridge from Fort Vera
-    ctx.fillRect(toX(603), toY(76), 18 * scale, 218 * scale);  // North Causeway from Palma Keys
+    ctx.fillRect(toX(262), toY(406), 168 * scale, 18 * scale);
+    ctx.fillRect(toX(603), toY(76), 18 * scale, 218 * scale);
     ctx.fillStyle = '#384152';
     ctx.fillRect(toX(426), toY(407), 212 * scale, 16 * scale);
     ctx.fillRect(toX(604), toY(289), 16 * scale, 162 * scale);
     ctx.fillRect(toX(466), toY(305), 148 * scale, 14 * scale);
     ctx.fillRect(toX(457), toY(309), 14 * scale, 114 * scale);
     ctx.fillStyle = '#855836';
-    ctx.fillRect(toX(538), toY(478), 12 * scale, 36 * scale);  // South Starfish Yacht Pier
+    ctx.fillRect(toX(538), toY(478), 12 * scale, 36 * scale);
 
     // Steel City Industrial Concrete & Boulevard (West of Airport, x: -662..-488)
     ctx.fillStyle = '#2b323d';
@@ -147,7 +138,7 @@ export class MinimapRenderer {
     ctx.fillStyle = '#1b2230';
     ctx.fillRect(toX(-268), toY(-268), 536 * scale, 536 * scale);
 
-    // Golden Sol-Beach east (272..346, -268..156) — opens cleanly to Bayside Marina water bay!
+    // Golden Sol-Beach east (272..346, -268..156)
     ctx.fillStyle = '#b59a64';
     ctx.fillRect(toX(272), toY(-268), 74 * scale, 424 * scale);
 
@@ -166,7 +157,7 @@ export class MinimapRenderer {
       ctx.fillRect(toX(497), toY(rz - 8), 142 * scale, 16 * scale);
     }
 
-    // Expanded Port San Lazaro docks south (-260..276, 254..332) + Fort Vera Naval Peninsula (z: 372..486)!
+    // Expanded Port San Lazaro docks south (-260..276, 254..332) + Fort Vera Naval Peninsula!
     ctx.fillStyle = '#2d3544';
     ctx.fillRect(toX(-260), toY(254), 536 * scale, 78 * scale);
     ctx.fillRect(toX(-350), toY(372), 620 * scale, 114 * scale);
@@ -175,25 +166,22 @@ export class MinimapRenderer {
     ctx.fillRect(toX(110), toY(326), 20 * scale, 52 * scale);
     ctx.fillRect(toX(-330), toY(406), 580 * scale, 18 * scale);
 
-    // Grand Sunset Pier (271..406, z=0) & Ferris Wheel Deck
+    // Grand Sunset Pier & Bayside Marina Piers
     ctx.fillStyle = '#855836';
     ctx.fillRect(toX(271), toY(-6.5), 135 * scale, 13 * scale);
     ctx.fillRect(toX(373), toY(-23.5), 22 * scale, 18 * scale);
-
-    // Sol-Beach East Marina Pier & Bayside Marina Piers (cleanly extending into bay water!)
     ctx.fillRect(toX(342), toY(104.5), 44 * scale, 7 * scale);
-    ctx.fillStyle = '#855836';
     ctx.fillRect(toX(271), toY(188), 72 * scale, 18 * scale);
     ctx.fillRect(toX(305), toY(216), 64 * scale, 8 * scale);
 
-    // Canyon Speedway Oval Track (Northwest, x: -575, z: -365)
+    // Canyon Speedway Oval Track
     ctx.strokeStyle = '#94a3b8';
     ctx.lineWidth = Math.max(2, 16 * scale);
     ctx.beginPath();
     ctx.arc(toX(LANDMARKS.canyonSpeedway.x), toY(LANDMARKS.canyonSpeedway.z), 57 * scale, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Vista Heights Panoramic Boulevard & Lookout (Northeast Hills)
+    // Vista Heights Panoramic Boulevard & Lookout
     ctx.fillStyle = '#384152';
     ctx.fillRect(toX(105), toY(-352), 240 * scale, 14 * scale);
     ctx.fillStyle = '#7e22ce';
@@ -201,7 +189,7 @@ export class MinimapRenderer {
     ctx.arc(toX(LANDMARKS.vistaLookout.x), toY(LANDMARKS.vistaLookout.z), 16 * scale, 0, Math.PI * 2);
     ctx.fill();
 
-    // Neon-Chinatown subtle crimson plaza accent
+    // Neon-Chinatown crimson plaza accent
     ctx.fillStyle = 'rgba(244, 63, 94, 0.22)';
     ctx.fillRect(toX(-245), toY(-245), 115 * scale, 115 * scale);
 
@@ -249,7 +237,6 @@ export class MinimapRenderer {
     for (const ib of INTERACTIVE_BUILDINGS) {
       const ix = toX(ib.x);
       const iy = toY(ib.z);
-      if (Math.hypot(ix, iy) > half + 8) continue;
       ctx.fillStyle = ib.color;
       ctx.strokeStyle = '#090d16';
       ctx.lineWidth = 1.3;
@@ -257,6 +244,59 @@ export class MinimapRenderer {
       ctx.arc(ix, iy, 3.8, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+    }
+
+    this.staticMapCanvas = off;
+    this.bakedFootprintCount = footprints.length;
+  }
+
+  public render(
+    playerX: number,
+    playerZ: number,
+    cameraYaw: number,
+    playerYaw: number,
+    footprints: BuildingFootprint[],
+    blips: MinimapBlip[],
+    primaryTarget: { x: number; z: number; color: string } | null,
+    elapsed: number,
+    wantedLevel: number,
+    wantedPhase: WantedPhase = 'none',
+    _visionCones: PoliceVisionCone[] = [],
+    lastKnownPos: { x: number; z: number } | null = null,
+    crimeZones: MinimapCrimeZone[] = []
+  ): void {
+    this.ensureStaticMapBaked(footprints);
+
+    const ctx = this.ctx;
+    const s = this.size;
+    const half = s / 2;
+    const scale = this.mapScale;
+
+    ctx.save();
+    ctx.clearRect(0, 0, s, s);
+
+    ctx.beginPath();
+    ctx.roundRect(0, 0, s, s, 14);
+    ctx.clip();
+
+    // Base ocean backdrop
+    ctx.fillStyle = '#0a253b';
+    ctx.fillRect(0, 0, s, s);
+
+    ctx.save();
+    ctx.translate(half, half);
+    ctx.rotate(cameraYaw - Math.PI);
+
+    const toX = (wx: number) => (wx - playerX) * scale;
+    const toY = (wz: number) => (wz - playerZ) * scale;
+
+    // 1 single GPU-accelerated blit of the entire pre-baked static Santa Vera map!
+    if (this.staticMapCanvas) {
+      ctx.drawImage(
+        this.staticMapCanvas,
+        toX(-this.mapWorldHalf),
+        toY(-this.mapWorldHalf)
+      );
     }
 
     // GPS route dashed line to primary target

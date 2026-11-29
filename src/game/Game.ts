@@ -115,8 +115,13 @@ export class Game {
   private renderer: THREE.WebGLRenderer;
   private composer!: EffectComposer;
   private bloomPass!: UnrealBloomPass;
-  private bloomEnabled = true;
+  private bloomEnabled = false;
+  private autoBloomDisabled = false;
   private crowdStreamAccum = 0;
+  private hudAccum = 1;
+  private lastHudSnapKey = '';
+  private tmpTracerFrom = new THREE.Vector3();
+  private tmpTracerTo = new THREE.Vector3();
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
 
@@ -409,11 +414,13 @@ export class Game {
       powerPreference: 'high-performance',
       stencil: false,
     });
-    const initDpr = Math.min(window.devicePixelRatio || 1, 2.0);
+    const initDpr = Math.min(window.devicePixelRatio || 1, 1.5);
     this.renderer.setPixelRatio(initDpr);
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     this.mountEl.appendChild(this.renderer.domElement);
@@ -428,13 +435,15 @@ export class Game {
     this.scene.environmentIntensity = 0.68;
     pmrem.dispose();
 
-    // Crisp Anti-Aliased Post-Processing Pipeline: 4x MSAA HalfFloat RenderTarget + Subtle Neon-Only Bloom (zero haze/blur!)
+    // High-Performance Post-Processing Pipeline (used on 'high' only; half-res bloom cuts fillrate 4x!)
+    const bloomW = Math.max(1, Math.floor(window.innerWidth * 0.5));
+    const bloomH = Math.max(1, Math.floor(window.innerHeight * 0.5));
     const msaaTarget = new THREE.WebGLRenderTarget(
       Math.max(1, Math.floor(window.innerWidth * initDpr)),
       Math.max(1, Math.floor(window.innerHeight * initDpr)),
       {
         type: THREE.HalfFloatType,
-        samples: 4,
+        samples: 0,
       }
     );
     this.composer = new EffectComposer(this.renderer, msaaTarget);
@@ -442,7 +451,7 @@ export class Game {
     this.composer.setSize(window.innerWidth, window.innerHeight);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(window.innerWidth, window.innerHeight),
+      new THREE.Vector2(bloomW, bloomH),
       0.1,
       0.22,
       1.12
@@ -5822,7 +5831,12 @@ export class Game {
   // ==========================================
 
   private renderFrame(): void {
-    if (this.bloomEnabled && this.composer && this.bloomPass) {
+    // Half-rate (30Hz) shadow map refresh cuts shadow-pass GPU cost in HALF while texel snapping prevents flicker!
+    if (this.renderer.shadowMap.enabled && (this.frameCounter & 1) === 0) {
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+
+    if (this.bloomEnabled && !this.autoBloomDisabled && this.composer && this.bloomPass) {
       // Crisp, selective HDR bloom: ONLY genuine neon signs, headlights & explosions glow — zero milky haze on daylight geometry!
       const h = this.world.timeOfDay;
       const sunsetBoost = Math.max(0, 1 - Math.abs(h - 18.6) / 2.2) * 0.06;
@@ -5870,17 +5884,25 @@ export class Game {
       if (this.settings.autoFps && this.mode === 'playing') {
         this.autoFpsFrames++;
         this.autoFpsAccum += rawDt;
-        if (this.autoFpsAccum >= 1.6) {
+        if (this.autoFpsAccum >= 1.25) {
           const avgFps = this.autoFpsFrames / this.autoFpsAccum;
           this.autoFpsFrames = 0;
           this.autoFpsAccum = 0;
           let changed = false;
-          if (avgFps < 34 && this.dynamicDprScale > 0.88) {
-            this.dynamicDprScale = Math.max(0.88, this.dynamicDprScale - 0.06);
-            changed = true;
-          } else if (avgFps >= 54 && this.dynamicDprScale < 1.0) {
-            this.dynamicDprScale = Math.min(1.0, this.dynamicDprScale + 0.06);
-            changed = true;
+          if (avgFps < 42) {
+            if (this.bloomEnabled && !this.autoBloomDisabled) {
+              this.autoBloomDisabled = true;
+            } else if (this.dynamicDprScale > 0.68) {
+              this.dynamicDprScale = Math.max(0.68, this.dynamicDprScale - 0.08);
+              changed = true;
+            }
+          } else if (avgFps >= 55) {
+            if (this.dynamicDprScale < 1.0) {
+              this.dynamicDprScale = Math.min(1.0, this.dynamicDprScale + 0.06);
+              changed = true;
+            } else if (avgFps >= 58 && this.autoBloomDisabled) {
+              this.autoBloomDisabled = false;
+            }
           }
           if (changed) this.applyEffectivePixelRatio();
         }
@@ -6695,11 +6717,15 @@ export class Game {
 
     for (let i = 0; i < this.vehicles.length; i++) {
       const a = this.vehicles[i];
+      const aVis = a.rig.root.visible;
       for (let j = i + 1; j < this.vehicles.length; j++) {
         const b = this.vehicles[j];
+        if (!aVis && !b.rig.root.visible) continue;
         if (Math.abs(a.y - b.y) > 2.4) continue;
         const dx = b.x - a.x;
+        if (dx > 9 || dx < -9) continue;
         const dz = b.z - a.z;
+        if (dz > 9 || dz < -9) continue;
         const dist = Math.hypot(dx, dz);
         const minDist = a.getRadius() + b.getRadius();
         if (dist < minDist && dist > 0.001) {
@@ -6792,7 +6818,11 @@ export class Game {
     const lightDist = high ? 86 : 58;
     const lightAngle = high ? 0.52 : 0.6;
     const lightPenumbra = high ? 0.66 : 0.8;
-    const useSingleSpot = hr.isSingle || this.settings.graphicsQuality === 'ultra_fps';
+    const useSingleSpot =
+      hr.isSingle ||
+      this.settings.graphicsQuality === 'ultra_fps' ||
+      this.settings.graphicsQuality === 'low' ||
+      this.autoBloomDisabled;
     const perLampIntensity = (high ? 64 : 36) * strength * (useSingleSpot ? 1.5 : 1.0);
 
     this.playerHeadlightL.color.setHex(hr.tintHex);
@@ -6951,14 +6981,14 @@ export class Game {
           this.wantedLevel,
           this.actors,
           (ally, enemy) => {
-            const from = new THREE.Vector3(ally.x, 1.35, ally.z);
-            const to = new THREE.Vector3(
+            this.tmpTracerFrom.set(ally.x, 1.35, ally.z);
+            this.tmpTracerTo.set(
               enemy.x + (Math.random() - 0.5) * 0.45,
               1.18 + (Math.random() - 0.5) * 0.3,
               enemy.z + (Math.random() - 0.5) * 0.45
             );
-            this.particles.spawnBulletTracer(from, to, 0x2dd4bf);
-            this.particles.spawnBurst(from.x, from.y, from.z, 0xfef08a, 3, 4, 0.12, 4, 0.25);
+            this.particles.spawnBulletTracer(this.tmpTracerFrom, this.tmpTracerTo, 0x2dd4bf);
+            this.particles.spawnBurst(this.tmpTracerFrom.x, this.tmpTracerFrom.y, this.tmpTracerFrom.z, 0xfef08a, 3, 4, 0.12, 4, 0.25);
             this.audio.playWeaponSound(ally.weapon === 'fists' ? 'pistol' : ally.weapon, 0.72);
             const dmg = ally.weapon === 'rifle' ? 24 : ally.weapon === 'smg' ? 17 : 20;
             const killed = enemy.damage(dmg, this.particles);
@@ -8128,6 +8158,14 @@ export class Game {
   }
 
   private updateHudAndMinimap(dt = 0.016): void {
+    this.hudAccum += dt;
+    this.minimapAccum += dt;
+    const quickKey = `${Math.round(this.player.hp)}|${Math.round(this.player.armor)}|${this.player.weapon}|${this.player.ammo[this.player.weapon] ?? 0}|${this.player.vehicle ? this.player.vehicle.id : 0}|${this.wantedLevel}|${this.cash}`;
+    const forceHud = quickKey !== this.lastHudSnapKey;
+    const hudDue = forceHud || this.hudAccum >= 0.05;
+    const minimapDue = this.settings.showMinimap && this.minimapAccum >= 0.033;
+    if (!hudDue && !minimapDue) return;
+
     const insideRoom = this.interiors.isInside();
     const activeBld = this.interiors.activeBuilding;
     const mapX = insideRoom ? this.interiors.returnPos.x : this.player.x;
@@ -8171,6 +8209,11 @@ export class Game {
             })),
           }
         : localMHud;
+
+    if (hudDue) {
+      this.hudAccum = 0;
+      this.lastHudSnapKey = quickKey;
+    }
 
     let interactPrompt = '';
     if (this.mpPassenger) {
@@ -8280,9 +8323,15 @@ export class Game {
       sideTimer = this.activeWorldEvent.timer;
     }
 
-    const activePoliceUnits =
-      this.vehicles.filter((v) => v.role === 'police' && !v.destroyed && v !== this.player.vehicle).length +
-      this.actors.filter((a) => a.alive && a.role === 'police').length;
+    let activePoliceUnits = 0;
+    for (let i = 0; i < this.vehicles.length; i++) {
+      const v = this.vehicles[i];
+      if (v.role === 'police' && !v.destroyed && v !== this.player.vehicle) activePoliceUnits++;
+    }
+    for (let i = 0; i < this.actors.length; i++) {
+      const a = this.actors[i];
+      if (a.alive && a.role === 'police') activePoliceUnits++;
+    }
 
     let activeWitnessRemaining = 0;
     for (const a of this.actors) {
@@ -8324,7 +8373,8 @@ export class Game {
       nearCctvTerminal: !!this.getNearbyCctvTerminal(),
     };
 
-    this.hud.updateHud({
+    if (hudDue) {
+      this.hud.updateHud({
       cash: this.cash,
       hp: this.player.hp,
       maxHp: this.player.maxHp,
@@ -8377,6 +8427,10 @@ export class Game {
       muted: this.audio.isMuted(),
       showCrosshair: !pv && !insideRoom && !this.sittingBench && this.player.weapon !== 'fists',
     });
+    }
+
+    if (!minimapDue) return;
+    this.minimapAccum = 0;
 
     // Throttle 2D Canvas minimap rendering to 25 Hz (saves ~60% 2D canvas draw time with silky-smooth radar!)
     if (!this.settings.showMinimap) return;
@@ -8690,15 +8744,15 @@ export class Game {
   private getBaseTargetDpr(): number {
     const q = this.settings.graphicsQuality;
     const maxDpr = window.devicePixelRatio || 1;
-    if (q === 'ultra_fps') return Math.min(maxDpr, 0.92);
-    if (q === 'low') return Math.min(maxDpr, 1.15);
-    if (q === 'medium') return Math.min(maxDpr, 1.5);
-    return Math.min(maxDpr, 2.0);
+    if (q === 'ultra_fps') return Math.min(maxDpr, 0.85);
+    if (q === 'low') return Math.min(maxDpr, 1.0);
+    if (q === 'medium') return Math.min(maxDpr, 1.25);
+    return Math.min(maxDpr, 1.5);
   }
 
   private applyEffectivePixelRatio(): void {
     const scale = this.settings.autoFps ? this.dynamicDprScale : 1.0;
-    const dpr = Math.max(0.85, this.getBaseTargetDpr() * scale);
+    const dpr = Math.max(0.65, this.getBaseTargetDpr() * scale);
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     if (this.composer) {
@@ -8706,7 +8760,10 @@ export class Game {
       this.composer.setSize(window.innerWidth, window.innerHeight);
     }
     if (this.bloomPass) {
-      this.bloomPass.setSize(window.innerWidth, window.innerHeight);
+      this.bloomPass.setSize(
+        Math.max(1, Math.floor(window.innerWidth * 0.5)),
+        Math.max(1, Math.floor(window.innerHeight * 0.5))
+      );
     }
   }
 
@@ -8720,24 +8777,29 @@ export class Game {
       muted: this.settings.muted,
     });
 
-    // 2. Renderer quality, Vice City Bloom, shadows, entity culling distances, particle budget & draw distance
+    // 2. Renderer quality, Half-Res Bloom (high only), 30Hz shadows, entity culling, particle budget & draw distance
     const q = this.settings.graphicsQuality;
-    if (!this.settings.autoFps) this.dynamicDprScale = 1.0;
-    this.bloomEnabled = q === 'high' || q === 'medium';
+    if (!this.settings.autoFps) {
+      this.dynamicDprScale = 1.0;
+      this.autoBloomDisabled = false;
+    }
+    this.bloomEnabled = q === 'high';
     this.applyEffectivePixelRatio();
 
     const shadowsOn = q === 'medium' || q === 'high';
     if (this.renderer.shadowMap.enabled !== shadowsOn) {
       this.renderer.shadowMap.enabled = shadowsOn;
       this.renderer.shadowMap.needsUpdate = true;
+    } else if (shadowsOn) {
+      this.renderer.shadowMap.needsUpdate = true;
     }
     this.world.setGraphicsProfile(q);
 
-    this.actorCullDist = q === 'ultra_fps' ? 88 : q === 'low' ? 110 : q === 'medium' ? 132 : 155;
-    this.vehCullDist = q === 'ultra_fps' ? 140 : q === 'low' ? 170 : q === 'medium' ? 205 : 245;
-    this.particles.setMaxParticles(q === 'ultra_fps' ? 75 : q === 'low' ? 110 : q === 'medium' ? 160 : 210);
+    this.actorCullDist = q === 'ultra_fps' ? 82 : q === 'low' ? 105 : q === 'medium' ? 124 : 148;
+    this.vehCullDist = q === 'ultra_fps' ? 132 : q === 'low' ? 162 : q === 'medium' ? 195 : 235;
+    this.particles.setMaxParticles(q === 'ultra_fps' ? 65 : q === 'low' ? 100 : q === 'medium' ? 145 : 190);
 
-    this.camera.far = q === 'ultra_fps' ? 740 : q === 'low' ? 980 : q === 'medium' ? 1320 : 1650;
+    this.camera.far = q === 'ultra_fps' ? 720 : q === 'low' ? 940 : q === 'medium' ? 1260 : 1580;
     this.camera.fov = this.settings.fov;
     this.camera.updateProjectionMatrix();
 

@@ -13,6 +13,7 @@ import {
   WORLD_BOUNDS,
 } from './constants';
 import {
+  mergeGroupMeshesByMaterial,
   optimizeStaticScene,
   SceneOptimizationStats,
   SpatialColliderGrid,
@@ -296,6 +297,10 @@ export class CityWorld {
   private colliderGrid!: SpatialColliderGrid;
   private queryBuf: BoxCollider[] = [];
   private lightingAccum = 0;
+  private liveWindowAccum = 0.2;
+  private weatherSurfAccum = 0.2;
+  private worldFrameTick = 0;
+  private lastWeatherSig = '';
   private lastTrafficPhase = -1;
   public optimizationStats!: SceneOptimizationStats;
 
@@ -434,21 +439,31 @@ export class CityWorld {
       dynamicMaterials.add(mz.green);
     }
 
-    // Spatial 340m x 340m static geometry batching + material deduplication!
-    this.optimizationStats = optimizeStaticScene(this.scene, protectedRoots, dynamicMaterials, 340);
+    // Merge multi-mesh animated props internally so each yacht/boat/destructible/ferris wheel is 1-2 draw calls!
+    for (const y of this.yachts) mergeGroupMeshesByMaterial(y.group, undefined, dynamicMaterials);
+    for (const b of this.sailingBoats) mergeGroupMeshesByMaterial(b.group, undefined, dynamicMaterials);
+    for (const d of this.destructibles) {
+      if (d.mesh instanceof THREE.Group) mergeGroupMeshesByMaterial(d.mesh, undefined, dynamicMaterials);
+    }
+    if (this.ferrisWheel) mergeGroupMeshesByMaterial(this.ferrisWheel, undefined, dynamicMaterials);
+    if (this.blimpGroup) mergeGroupMeshesByMaterial(this.blimpGroup, undefined, dynamicMaterials);
+    if (this.wetPuddlesGroup) mergeGroupMeshesByMaterial(this.wetPuddlesGroup, undefined, dynamicMaterials);
+
+    // Spatial 460m x 460m static geometry batching + multi-material splitting + vertex-color deduplication!
+    this.optimizationStats = optimizeStaticScene(this.scene, protectedRoots, dynamicMaterials, 460);
   }
 
   public setGraphicsProfile(quality: GraphicsQuality): void {
     const shadowsEnabled = quality === 'medium' || quality === 'high';
     this.sunLight.castShadow = shadowsEnabled;
-    const shadowExtent = quality === 'high' ? 128 : 90;
+    const shadowExtent = quality === 'high' ? 108 : 86;
     this.sunLight.shadow.camera.left = -shadowExtent;
     this.sunLight.shadow.camera.right = shadowExtent;
     this.sunLight.shadow.camera.top = shadowExtent;
     this.sunLight.shadow.camera.bottom = -shadowExtent;
     this.sunLight.shadow.camera.updateProjectionMatrix();
 
-    const targetSize = quality === 'high' ? 2048 : 1024;
+    const targetSize = quality === 'high' ? 1536 : 1024;
     if (this.sunLight.shadow.mapSize.width !== targetSize) {
       this.sunLight.shadow.mapSize.width = targetSize;
       this.sunLight.shadow.mapSize.height = targetSize;
@@ -5901,8 +5916,10 @@ export class CityWorld {
     this.skyMat.uniforms.uSunDir.value.copy(this.tmpSunDir);
     this.starField.rotation.y = elapsed * 0.004;
 
-    // Living 3D Windows: rooms across the city organically turn lights on & off at dusk/night!
-    if (this.liveWindowMats.length > 0) {
+    // Living 3D Windows: throttled to ~6 Hz (visually identical slow room-light pulse, 10x less CPU/GPU state churn!)
+    this.liveWindowAccum += dt;
+    if (this.liveWindowMats.length > 0 && this.liveWindowAccum >= 0.16) {
+      this.liveWindowAccum = 0;
       const nightBias = Math.max(this.nightFactor, this.weather === 'storm' ? 0.8 : this.weather === 'rain' ? 0.55 : 0);
       for (let i = 0; i < this.liveWindowMats.length; i++) {
         const lw = this.liveWindowMats[i];
@@ -5917,14 +5934,17 @@ export class CityWorld {
     }
 
     // Directional shadow light follows the Sun by day, Moon by night!
+    // Quantize shadow focus to 2m texel grid to eliminate shadow swimming & pair cleanly with 30Hz shadow updates!
     const activeLightDir = sunDirY > 0.05 ? this.tmpSunDir : this.tmpMoonDir;
     const clampedY = Math.max(0.24, activeLightDir.y);
+    const snapX = Math.round(focusX * 0.5) * 2;
+    const snapZ = Math.round(focusZ * 0.5) * 2;
     this.sunLight.position.set(
-      focusX + activeLightDir.x * 160,
+      snapX + activeLightDir.x * 160,
       clampedY * 165,
-      focusZ + activeLightDir.z * 160
+      snapZ + activeLightDir.z * 160
     );
-    this.sunLight.target.position.set(focusX, 0, focusZ);
+    this.sunLight.target.position.set(snapX, 0, snapZ);
     this.sunLight.target.updateMatrixWorld();
 
     // Ocean waves & Vice City GLSL Ocean Shader uniforms
@@ -6039,23 +6059,28 @@ export class CityWorld {
       this.skyJet.strobeR.visible = blink;
     }
 
-    for (let i = 0; i < this.fountainJets.length; i++) {
-      const fj = this.fountainJets[i];
-      const pulse = 0.85 + Math.sin(elapsed * 5.2 + fj.phase) * 0.22;
-      fj.mesh.scale.set(0.9 + pulse * 0.14, pulse, 0.9 + pulse * 0.14);
-      fj.mesh.position.y = fj.baseY + (pulse - 1.0) * 0.55;
-      fj.mesh.rotation.y = elapsed * 1.4 + fj.phase;
-    }
+    this.worldFrameTick++;
+    const evenTick = (this.worldFrameTick & 1) === 0;
 
-    for (const g of this.seagulls) {
-      const ga = elapsed * g.speed + g.phase;
-      const gx = g.cx + Math.cos(ga) * g.r;
-      const gz = g.cz + Math.sin(ga) * g.r;
-      g.group.position.set(gx, g.h + Math.sin(elapsed * 2.0 + g.phase) * 1.4, gz);
-      g.group.rotation.y = -ga;
-      const flap = Math.sin(elapsed * 8.5 + g.phase) * 0.55;
-      g.wingL.rotation.z = flap;
-      g.wingR.rotation.z = -flap;
+    if (evenTick) {
+      for (let i = 0; i < this.fountainJets.length; i++) {
+        const fj = this.fountainJets[i];
+        const pulse = 0.85 + Math.sin(elapsed * 5.2 + fj.phase) * 0.22;
+        fj.mesh.scale.set(0.9 + pulse * 0.14, pulse, 0.9 + pulse * 0.14);
+        fj.mesh.position.y = fj.baseY + (pulse - 1.0) * 0.55;
+        fj.mesh.rotation.y = elapsed * 1.4 + fj.phase;
+      }
+
+      for (const g of this.seagulls) {
+        const ga = elapsed * g.speed + g.phase;
+        const gx = g.cx + Math.cos(ga) * g.r;
+        const gz = g.cz + Math.sin(ga) * g.r;
+        g.group.position.set(gx, g.h + Math.sin(elapsed * 2.0 + g.phase) * 1.4, gz);
+        g.group.rotation.y = -ga;
+        const flap = Math.sin(elapsed * 8.5 + g.phase) * 0.55;
+        g.wingL.rotation.z = flap;
+        g.wingR.rotation.z = -flap;
+      }
     }
 
     for (const b of this.sailingBoats) {
@@ -6117,7 +6142,15 @@ export class CityWorld {
       this.weather === 'storm' ? 1.0 : this.weather === 'rain' ? 0.85 : this.weather === 'fog' ? 0.3 : 0.0;
     const wetRate = targetWet > this.wetness ? 0.38 : 0.2;
     this.wetness = THREE.MathUtils.lerp(this.wetness, targetWet, Math.min(1, dt * wetRate));
-    this.updateWeatherReactiveSurfaces(elapsed);
+    this.weatherSurfAccum += dt;
+    if (this.weatherSurfAccum >= 0.1 || this.lightningFlash > 0.01) {
+      this.weatherSurfAccum = 0;
+      const sig = `${this.weather}|${Math.round(this.wetness * 40)}|${Math.round(this.nightFactor * 40)}|${this.lightningFlash > 0.01 ? 1 : 0}`;
+      if (sig !== this.lastWeatherSig || this.weather === 'storm') {
+        this.lastWeatherSig = sig;
+        this.updateWeatherReactiveSurfaces(elapsed);
+      }
+    }
 
     for (const prop of this.destructibles) {
       if (prop.knocked && prop.fallTimer < 1) {

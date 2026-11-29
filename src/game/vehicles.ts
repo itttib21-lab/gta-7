@@ -1226,6 +1226,7 @@ export class Vehicle {
   public headlightState: 'off' | 'low' | 'high' = 'off';
   public lastHeadlightStrength = 0;
   private isBrakingNow = false;
+  private lastHeadlightVisualKey = '';
 
   public setHeadlights(
     nightFactor: number,
@@ -1237,8 +1238,11 @@ export class Vehicle {
     if (this.destroyed) {
       this.headlightState = 'off';
       this.lastHeadlightStrength = 0;
-      applyVehicleHeadlightVisuals(this.rig, 0, { grounded: false, braking: false, tailActive: false });
-      if (this.rig.underglow) this.rig.underglow.visible = false;
+      if (this.lastHeadlightVisualKey !== 'destroyed') {
+        this.lastHeadlightVisualKey = 'destroyed';
+        applyVehicleHeadlightVisuals(this.rig, 0, { grounded: false, braking: false, tailActive: false });
+        if (this.rig.underglow) this.rig.underglow.visible = false;
+      }
       return;
     }
 
@@ -1261,16 +1265,21 @@ export class Vehicle {
     const strength = isOn ? (forced !== 'auto' ? Math.max(0.55, nightWeight) : nightWeight) : 0;
     this.lastHeadlightStrength = strength;
 
+    const grounded = this.y < 2.2;
+    const visKey = `${mode}|${Math.round(strength * 20)}|${Math.round(fogBoost * 10)}|${grounded ? 1 : 0}|${this.isBrakingNow ? 1 : 0}`;
+    if (visKey === this.lastHeadlightVisualKey) return;
+    this.lastHeadlightVisualKey = visKey;
+
     applyVehicleHeadlightVisuals(this.rig, strength, {
       highBeam,
       fogBoost,
-      grounded: this.y < 2.2,
+      grounded,
       braking: this.isBrakingNow,
       tailActive: isOn,
     });
 
     if (this.rig.underglow) {
-      this.rig.underglow.visible = isOn && this.y < 2.2;
+      this.rig.underglow.visible = isOn && grounded;
       const uMat = this.rig.underglow.material as THREE.MeshBasicMaterial;
       uMat.opacity = Math.min(0.75, 0.25 + strength * 0.48);
     }

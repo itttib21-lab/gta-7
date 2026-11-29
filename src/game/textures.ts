@@ -50,7 +50,7 @@ function configureTex(canvas: HTMLCanvasElement, repeatX = 1, repeatY = 1): THRE
   tex.generateMipmaps = true;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
-  tex.anisotropy = 16;
+  tex.anisotropy = 4;
   return tex;
 }
 

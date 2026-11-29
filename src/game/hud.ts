@@ -1706,62 +1706,100 @@ export class HudManager {
       this.starsEl.innerHTML = starsHtml;
     }
 
-    // Smart Police / Realistic Wanted HUD Status Panel (1-6★ + Cordon Scale + Heat + Witness/CCTV/Tracker!)
+    // Smart Police / Realistic Wanted HUD Status Panel (dirty-cached to eliminate 60fps DOM churn!)
     const wi = data.wantedInfo;
     this.lastWantedInfo = wi ?? null;
+    const dc = this.domCache as Record<string, string>;
+
     if (wi && wi.stars > 0) {
-      this.wantedStatusEl.classList.remove('hidden');
+      if (dc.wantedVis !== '1') {
+        dc.wantedVis = '1';
+        this.wantedStatusEl.classList.remove('hidden');
+      }
+      const evadePct = Math.round(Math.max(0, Math.min(1, wi.evadeProgress)) * 100);
+      const badgeKey =
+        wi.phase === 'searching'
+          ? `s|${wi.hiddenBonus ? 1 : 0}|${wi.cordonLabel}`
+          : `p|${wi.stars}|${wi.cordonLabel}`;
+      if (dc.wantedBadge !== badgeKey) {
+        dc.wantedBadge = badgeKey;
+        if (wi.phase === 'searching') {
+          this.wantedPhaseBadgeEl.textContent = wi.hiddenBonus
+            ? `🕶️ СКРЫТ • ${wi.cordonLabel}`
+            : `🟡 ПОИСК • ${wi.cordonLabel}`;
+          this.wantedPhaseBadgeEl.className = 'wanted-phase-badge searching';
+          this.evadeTrackEl.classList.remove('hidden');
+        } else {
+          this.wantedPhaseBadgeEl.textContent =
+            wi.stars >= 6
+              ? '🚨 6★ ОБЛАВА ПО ВСЕМУ ШТАТУ!'
+              : wi.stars >= 3
+              ? `🔴 ПОГОНЯ • ${wi.cordonLabel}`
+              : wi.stars === 1
+              ? '🔵 ПОГОНЯ • ПОПЫТКА АРЕСТА'
+              : '🔴 ПОГОНЯ • В ПОЛЕ ЗРЕНИЯ';
+          this.wantedPhaseBadgeEl.className = 'wanted-phase-badge pursuit';
+          this.evadeTrackEl.classList.add('hidden');
+        }
+      }
       if (wi.phase === 'searching') {
-        this.wantedPhaseBadgeEl.textContent = wi.hiddenBonus
-          ? `🕶️ СКРЫТ • ${wi.cordonLabel}`
-          : `🟡 ПОИСК • ${wi.cordonLabel}`;
-        this.wantedPhaseBadgeEl.className = 'wanted-phase-badge searching';
-        this.evadeTrackEl.classList.remove('hidden');
-        this.evadeFillEl.style.width = `${Math.round(Math.max(0, Math.min(1, wi.evadeProgress)) * 100)}%`;
-      } else {
-        this.wantedPhaseBadgeEl.textContent =
-          wi.stars >= 6
-            ? '🚨 6★ ОБЛАВА ПО ВСЕМУ ШТАТУ!'
-            : wi.stars >= 3
-            ? `🔴 ПОГОНЯ • ${wi.cordonLabel}`
-            : wi.stars === 1
-            ? '🔵 ПОГОНЯ • ПОПЫТКА АРЕСТА'
-            : '🔴 ПОГОНЯ • В ПОЛЕ ЗРЕНИЯ';
-        this.wantedPhaseBadgeEl.className = 'wanted-phase-badge pursuit';
-        this.evadeTrackEl.classList.add('hidden');
+        const ep = `${evadePct}`;
+        if (dc.evadePct !== ep) {
+          dc.evadePct = ep;
+          this.evadeFillEl.style.width = `${evadePct}%`;
+        }
       }
 
-      const badges: string[] = [];
-      if (wi.chopperActive) badges.push('🚁 ОРЁЛ-1');
-      if (wi.roadblocksActive > 0) badges.push(`🚧 БЛОКПОСТЫ (${wi.roadblocksActive})`);
-      if (wi.stars >= 4) badges.push('🛡️ СВАТ');
-      badges.push('📵 БЕЗ РАДАРА');
-      this.wantedForcesEl.textContent = badges.join(' • ');
-
-      // 1★ Arrest alert progress bar
-      if (wi.arrestProgress > 0.02) {
-        this.arrestAlertEl.classList.remove('hidden');
-        this.arrestFillEl.style.width = `${Math.round(Math.min(1, wi.arrestProgress) * 100)}%`;
-      } else {
-        this.arrestAlertEl.classList.add('hidden');
+      const forcesKey = `${wi.chopperActive ? 1 : 0}|${wi.roadblocksActive}|${wi.stars >= 4 ? 1 : 0}`;
+      if (dc.wantedForces !== forcesKey) {
+        dc.wantedForces = forcesKey;
+        const badges: string[] = [];
+        if (wi.chopperActive) badges.push('🚁 ОРЁЛ-1');
+        if (wi.roadblocksActive > 0) badges.push(`🚧 БЛОКПОСТЫ (${wi.roadblocksActive})`);
+        if (wi.stars >= 4) badges.push('🛡️ СВАТ');
+        badges.push('📵 БЕЗ РАДАРА');
+        this.wantedForcesEl.textContent = badges.join(' • ');
       }
-    } else {
+
+      const arrestPct = wi.arrestProgress > 0.02 ? Math.round(Math.min(1, wi.arrestProgress) * 100) : -1;
+      const ak = `${arrestPct}`;
+      if (dc.arrestKey !== ak) {
+        dc.arrestKey = ak;
+        if (arrestPct >= 0) {
+          this.arrestAlertEl.classList.remove('hidden');
+          this.arrestFillEl.style.width = `${arrestPct}%`;
+        } else {
+          this.arrestAlertEl.classList.add('hidden');
+        }
+      }
+    } else if (dc.wantedVis !== '0') {
+      dc.wantedVis = '0';
+      dc.arrestKey = '-1';
       this.wantedStatusEl.classList.add('hidden');
       this.arrestAlertEl.classList.add('hidden');
     }
 
-    // Witness phone call / GPS Car Tracker urgent alert banner
-    if (wi && wi.witnessCalling) {
-      this.witnessAlertEl.classList.remove('hidden');
-      this.witnessAlertEl.textContent = `📞 ОЧЕВИДЕЦ ЗВОНИТ В ПОЛИЦИЮ (${wi.witnessCallRemaining.toFixed(1)}с) — ОСТАНОВИ ИЛИ СКРОЙСЯ!`;
-    } else if (wi && wi.vehicleTrackerTimer > 0) {
-      this.witnessAlertEl.classList.remove('hidden');
-      this.witnessAlertEl.textContent = `📡 GPS-ТРЕКЕР АВТО: ПЕРЕДАЧА УГОНА (${wi.vehicleTrackerTimer.toFixed(1)}с) — БРОСЬ ИЛИ ПЕРЕКРАСЬ!`;
-    } else {
-      this.witnessAlertEl.classList.add('hidden');
+    // Witness phone call / GPS Car Tracker urgent alert banner (dirty-cached)
+    const witnessKey =
+      wi && wi.witnessCalling
+        ? `w|${wi.witnessCallRemaining.toFixed(1)}`
+        : wi && wi.vehicleTrackerTimer > 0
+        ? `t|${wi.vehicleTrackerTimer.toFixed(1)}`
+        : '';
+    if (dc.witnessKey !== witnessKey) {
+      dc.witnessKey = witnessKey;
+      if (wi && wi.witnessCalling) {
+        this.witnessAlertEl.classList.remove('hidden');
+        this.witnessAlertEl.textContent = `📞 ОЧЕВИДЕЦ ЗВОНИТ В ПОЛИЦИЮ (${wi.witnessCallRemaining.toFixed(1)}с) — ОСТАНОВИ ИЛИ СКРОЙСЯ!`;
+      } else if (wi && wi.vehicleTrackerTimer > 0) {
+        this.witnessAlertEl.classList.remove('hidden');
+        this.witnessAlertEl.textContent = `📡 GPS-ТРЕКЕР АВТО: ПЕРЕДАЧА УГОНА (${wi.vehicleTrackerTimer.toFixed(1)}с) — БРОСЬ ИЛИ ПЕРЕКРАСЬ!`;
+      } else {
+        this.witnessAlertEl.classList.add('hidden');
+      }
     }
 
-    // Persistent Heat & Police Evidence Dossier panel
+    // Persistent Heat & Police Evidence Dossier panel (dirty-cached — stops 60fps innerHTML rebuilds!)
     const hasClues =
       wi &&
       (wi.heat >= 1 ||
@@ -1774,31 +1812,47 @@ export class HudManager {
         wi.squadExposed ||
         wi.activeCrimeZones > 0);
     if (wi && hasClues) {
-      this.heatPanelEl.classList.remove('hidden');
+      if (dc.heatVis !== '1') {
+        dc.heatVis = '1';
+        this.heatPanelEl.classList.remove('hidden');
+      }
       const heatPct = Math.round(Math.max(0, Math.min(100, wi.heat)));
-      this.heatLabelEl.textContent = `🔥 ЖАРА: ${heatPct}%`;
-      this.heatFillEl.style.width = `${heatPct}%`;
-      const chips: string[] = [];
-      if (wi.wearingMask) chips.push('<span class="clue-chip safe">🎭 МАСКА</span>');
-      if (wi.faceKnown) chips.push('<span class="clue-chip hot">👤 ЛИЦО</span>');
-      if (wi.outfitKnown) chips.push('<span class="clue-chip hot">👔 ОДЕЖДА</span>');
-      if (wi.vehicleFlagged) chips.push('<span class="clue-chip hot">🚗 АВТО</span>');
-      if (wi.cctvFootageCount > 0) chips.push(`<span class="clue-chip hot">📹 CCTV×${wi.cctvFootageCount}</span>`);
-      if (wi.armedExposed) chips.push('<span class="clue-chip warn">🔫 СТВОЛ</span>');
-      if (wi.squadExposed) chips.push('<span class="clue-chip warn">👥 ГРУППА</span>');
-      if (wi.activeCrimeZones > 0) chips.push(`<span class="clue-chip warn">⚠ ЗОНЫ×${wi.activeCrimeZones}</span>`);
-      this.heatCluesEl.innerHTML = chips.join('');
-    } else {
+      const heatPctKey = `${heatPct}`;
+      if (dc.heatPct !== heatPctKey) {
+        dc.heatPct = heatPctKey;
+        this.heatLabelEl.textContent = `🔥 ЖАРА: ${heatPct}%`;
+        this.heatFillEl.style.width = `${heatPct}%`;
+      }
+      const clueKey = `${wi.wearingMask ? 1 : 0}${wi.faceKnown ? 1 : 0}${wi.outfitKnown ? 1 : 0}${wi.vehicleFlagged ? 1 : 0}|${wi.cctvFootageCount}|${wi.armedExposed ? 1 : 0}${wi.squadExposed ? 1 : 0}|${wi.activeCrimeZones}`;
+      if (dc.heatClues !== clueKey) {
+        dc.heatClues = clueKey;
+        const chips: string[] = [];
+        if (wi.wearingMask) chips.push('<span class="clue-chip safe">🎭 МАСКА</span>');
+        if (wi.faceKnown) chips.push('<span class="clue-chip hot">👤 ЛИЦО</span>');
+        if (wi.outfitKnown) chips.push('<span class="clue-chip hot">👔 ОДЕЖДА</span>');
+        if (wi.vehicleFlagged) chips.push('<span class="clue-chip hot">🚗 АВТО</span>');
+        if (wi.cctvFootageCount > 0) chips.push(`<span class="clue-chip hot">📹 CCTV×${wi.cctvFootageCount}</span>`);
+        if (wi.armedExposed) chips.push('<span class="clue-chip warn">🔫 СТВОЛ</span>');
+        if (wi.squadExposed) chips.push('<span class="clue-chip warn">👥 ГРУППА</span>');
+        if (wi.activeCrimeZones > 0) chips.push(`<span class="clue-chip warn">⚠ ЗОНЫ×${wi.activeCrimeZones}</span>`);
+        this.heatCluesEl.innerHTML = chips.join('');
+      }
+    } else if (dc.heatVis !== '0') {
+      dc.heatVis = '0';
       this.heatPanelEl.classList.add('hidden');
     }
 
-    // Live Russian Police Radio Dispatch ticker
-    if (wi && wi.dispatchTimer > 0 && wi.dispatchText) {
-      this.policeDispatchEl.classList.remove('hidden');
-      this.policeDispatchCodeEl.textContent = `📻 ${wi.dispatchCode}`;
-      this.policeDispatchTextEl.textContent = wi.dispatchText;
-    } else {
-      this.policeDispatchEl.classList.add('hidden');
+    // Live Russian Police Radio Dispatch ticker (dirty-cached)
+    const dispatchKey = wi && wi.dispatchTimer > 0 && wi.dispatchText ? `${wi.dispatchCode}|${wi.dispatchText}` : '';
+    if (dc.dispatchKey !== dispatchKey) {
+      dc.dispatchKey = dispatchKey;
+      if (dispatchKey && wi) {
+        this.policeDispatchEl.classList.remove('hidden');
+        this.policeDispatchCodeEl.textContent = `📻 ${wi.dispatchCode}`;
+        this.policeDispatchTextEl.textContent = wi.dispatchText;
+      } else {
+        this.policeDispatchEl.classList.add('hidden');
+      }
     }
 
     if (data.timePhaseLabel !== this.domCache.phase) {
@@ -1816,9 +1870,21 @@ export class HudManager {
       this.districtEl.style.color = data.districtAccent;
     }
 
-    this.hpFillEl.style.width = `${Math.max(0, Math.min(100, (data.hp / data.maxHp) * 100))}%`;
-    this.armorFillEl.style.width = `${Math.max(0, Math.min(100, (data.armor / data.maxArmor) * 100))}%`;
-    this.specialFillEl.style.width = `${Math.max(0, Math.min(100, data.specialMeter))}%`;
+    const hpPct = `${Math.round(Math.max(0, Math.min(100, (data.hp / data.maxHp) * 100)))}`;
+    if (dc.hpPct !== hpPct) {
+      dc.hpPct = hpPct;
+      this.hpFillEl.style.width = `${hpPct}%`;
+    }
+    const armorPct = `${Math.round(Math.max(0, Math.min(100, (data.armor / data.maxArmor) * 100)))}`;
+    if (dc.armorPct !== armorPct) {
+      dc.armorPct = armorPct;
+      this.armorFillEl.style.width = `${armorPct}%`;
+    }
+    const specPct = `${Math.round(Math.max(0, Math.min(100, data.specialMeter)))}`;
+    if (dc.specPct !== specPct) {
+      dc.specPct = specPct;
+      this.specialFillEl.style.width = `${specPct}%`;
+    }
 
     const hero = PROTAGONISTS[data.protagonist];
     const unlockedSet = data.unlockedProtagonists ?? new Set<ProtagonistId>(['mateo', 'viki', 'danny']);
@@ -1844,8 +1910,12 @@ export class HudManager {
       });
     }
 
-    this.abilityVignetteEl.style.opacity = data.specialActive ? '0.65' : '0';
-    this.abilityVignetteEl.style.boxShadow = data.specialActive ? `inset 0 0 90px ${hero.accent}` : 'none';
+    const abilKey = data.specialActive ? hero.accent : '0';
+    if (dc.abilKey !== abilKey) {
+      dc.abilKey = abilKey;
+      this.abilityVignetteEl.style.opacity = data.specialActive ? '0.65' : '0';
+      this.abilityVignetteEl.style.boxShadow = data.specialActive ? `inset 0 0 90px ${hero.accent}` : 'none';
+    }
 
     const ammoStr = data.weapon === 'fists' ? '∞' : `${data.ammo[data.weapon] ?? 0}`;
     const weaponKey = `${data.weapon}|${ammoStr}|${data.unlockedWeapons.size}`;
@@ -1865,21 +1935,51 @@ export class HudManager {
       this.weaponSlotsEl.innerHTML = slotsHtml;
     }
 
-    this.crosshairEl.classList.toggle('visible', data.showCrosshair);
-    this.damageVignetteEl.style.opacity = `${Math.min(0.75, data.damageFlash * 1.4)}`;
+    const chKey = data.showCrosshair ? '1' : '0';
+    if (dc.crosshair !== chKey) {
+      dc.crosshair = chKey;
+      this.crosshairEl.classList.toggle('visible', data.showCrosshair);
+    }
+    const dmgOp = `${Math.round(Math.min(0.75, data.damageFlash * 1.4) * 50) / 50}`;
+    if (dc.dmgOp !== dmgOp) {
+      dc.dmgOp = dmgOp;
+      this.damageVignetteEl.style.opacity = dmgOp;
+    }
 
-    this.vehiclePanelEl.classList.toggle('hidden', !data.inVehicle);
+    const inVehKey = data.inVehicle ? '1' : '0';
+    if (dc.inVeh !== inVehKey) {
+      dc.inVeh = inVehKey;
+      this.vehiclePanelEl.classList.toggle('hidden', !data.inVehicle);
+    }
     if (data.inVehicle) {
-      this.speedValEl.textContent = `${Math.round(data.speedKmh)}`;
-      this.vehicleNameEl.textContent = data.vehicleName;
-      this.nitroFillEl.style.width = `${Math.max(0, Math.min(100, data.nitro))}%`;
-      this.radioBannerEl.textContent = `♫ ${data.radioStationName}`;
-      this.radioBannerEl.style.borderColor = data.radioAccent;
-      if (data.vehicleExtraHint) {
-        this.vehicleExtraEl.textContent = data.vehicleExtraHint;
-        this.vehicleExtraEl.classList.remove('hidden');
-      } else {
-        this.vehicleExtraEl.classList.add('hidden');
+      const spdStr = `${Math.round(data.speedKmh)}`;
+      if (dc.spd !== spdStr) {
+        dc.spd = spdStr;
+        this.speedValEl.textContent = spdStr;
+      }
+      if (dc.vehName !== data.vehicleName) {
+        dc.vehName = data.vehicleName;
+        this.vehicleNameEl.textContent = data.vehicleName;
+      }
+      const nitroPct = `${Math.round(Math.max(0, Math.min(100, data.nitro)))}`;
+      if (dc.nitroPct !== nitroPct) {
+        dc.nitroPct = nitroPct;
+        this.nitroFillEl.style.width = `${nitroPct}%`;
+      }
+      const radioKey = `${data.radioStationName}|${data.radioAccent}`;
+      if (dc.radioKey !== radioKey) {
+        dc.radioKey = radioKey;
+        this.radioBannerEl.textContent = `♫ ${data.radioStationName}`;
+        this.radioBannerEl.style.borderColor = data.radioAccent;
+      }
+      if (dc.vehExtra !== data.vehicleExtraHint) {
+        dc.vehExtra = data.vehicleExtraHint;
+        if (data.vehicleExtraHint) {
+          this.vehicleExtraEl.textContent = data.vehicleExtraHint;
+          this.vehicleExtraEl.classList.remove('hidden');
+        } else {
+          this.vehicleExtraEl.classList.add('hidden');
+        }
       }
     }
 
@@ -1893,47 +1993,63 @@ export class HudManager {
       }
     }
 
+    let nextObjMain = '';
+    let nextObjSub = '';
+    let nextTimer: number | null = null;
     if (data.missionHud.activeMission) {
-      this.objectiveBoxEl.classList.remove('hidden');
-      this.objectiveMainEl.textContent = data.missionHud.objectiveText;
-      this.objectiveSubEl.textContent = data.missionHud.subText;
-      this.renderTimer(data.missionHud.timerSeconds);
+      nextObjMain = data.missionHud.objectiveText;
+      nextObjSub = data.missionHud.subText;
+      nextTimer = data.missionHud.timerSeconds;
     } else if (data.sideActivityText) {
-      this.objectiveBoxEl.classList.remove('hidden');
-      this.objectiveMainEl.textContent = data.sideActivityText;
-      this.objectiveSubEl.textContent = data.sideActivitySub;
-      this.renderTimer(data.sideTimer);
+      nextObjMain = data.sideActivityText;
+      nextObjSub = data.sideActivitySub;
+      nextTimer = data.sideTimer;
     } else {
       const next = MISSIONS.find((m) => !data.completedMissions.has(m.id));
       if (next) {
-        this.objectiveBoxEl.classList.remove('hidden');
-        this.timerEl.classList.add('hidden');
-        this.objectiveMainEl.textContent = `${next.act} • Миссия ${next.id}: «${next.title}»`;
-        this.objectiveSubEl.textContent = 'Езжай к жёлтому маркеру, исследуй город [E] или открой Смартфон [Tab]';
+        nextObjMain = `${next.act} • Миссия ${next.id}: «${next.title}»`;
+        nextObjSub = 'Езжай к жёлтому маркеру, исследуй город [E] или открой Смартфон [Tab]';
       } else {
         const nextSide = POST_STORY_MISSIONS.find((s) => !data.completedSideMissions.has(s.id));
-        this.objectiveBoxEl.classList.remove('hidden');
-        this.timerEl.classList.add('hidden');
         if (nextSide) {
-          this.objectiveMainEl.textContent = `⭐ ПОСТ-СЮЖЕТ • ${nextSide.code}: «${nextSide.title}»`;
-          this.objectiveSubEl.textContent = `Открой Смартфон [Tab] → Миссии или доберись до «${nextSide.district}» • Кейсы: ${data.collectedBriefcases.size}/${HIDDEN_BRIEFCASES.length}`;
+          nextObjMain = `⭐ ПОСТ-СЮЖЕТ • ${nextSide.code}: «${nextSide.title}»`;
+          nextObjSub = `Открой Смартфон [Tab] → Миссии или доберись до «${nextSide.district}» • Кейсы: ${data.collectedBriefcases.size}/${HIDDEN_BRIEFCASES.length}`;
         } else {
-          this.objectiveMainEl.textContent = `👑 ЛЕГЕНДА САНТА-ВЕРЫ • Все контракты выполнены!`;
-          this.objectiveSubEl.textContent = `Золотые кейсы: ${data.collectedBriefcases.size}/${HIDDEN_BRIEFCASES.length} • Такси [H], таксофоны и весь город открыты!`;
+          nextObjMain = `👑 ЛЕГЕНДА САНТА-ВЕРЫ • Все контракты выполнены!`;
+          nextObjSub = `Золотые кейсы: ${data.collectedBriefcases.size}/${HIDDEN_BRIEFCASES.length} • Такси [H], таксофоны и весь город открыты!`;
         }
       }
     }
+    const objKey = `${nextObjMain}|${nextObjSub}`;
+    if (dc.objKey !== objKey) {
+      dc.objKey = objKey;
+      this.objectiveBoxEl.classList.remove('hidden');
+      this.objectiveMainEl.textContent = nextObjMain;
+      this.objectiveSubEl.textContent = nextObjSub;
+    }
+    this.renderTimer(nextTimer);
 
-    if (data.missionHud.bossName && data.missionHud.bossHpRatio !== null) {
-      this.bossBarBoxEl.classList.remove('hidden');
-      this.bossNameEl.textContent = data.missionHud.bossName;
-      this.bossFillEl.style.width = `${Math.max(0, Math.min(100, data.missionHud.bossHpRatio * 100))}%`;
-    } else {
-      this.bossBarBoxEl.classList.add('hidden');
+    const bossKey =
+      data.missionHud.bossName && data.missionHud.bossHpRatio !== null
+        ? `${data.missionHud.bossName}|${Math.round(Math.max(0, Math.min(100, data.missionHud.bossHpRatio * 100)))}`
+        : '';
+    if (dc.bossKey !== bossKey) {
+      dc.bossKey = bossKey;
+      if (bossKey && data.missionHud.bossName && data.missionHud.bossHpRatio !== null) {
+        this.bossBarBoxEl.classList.remove('hidden');
+        this.bossNameEl.textContent = data.missionHud.bossName;
+        this.bossFillEl.style.width = `${Math.round(Math.max(0, Math.min(100, data.missionHud.bossHpRatio * 100)))}%`;
+      } else {
+        this.bossBarBoxEl.classList.add('hidden');
+      }
     }
   }
 
   private renderTimer(timerSeconds: number | null): void {
+    const dc = this.domCache as Record<string, string>;
+    const key = timerSeconds !== null ? `${Math.max(0, Math.ceil(timerSeconds))}` : '';
+    if (dc.timerKey === key) return;
+    dc.timerKey = key;
     if (timerSeconds !== null) {
       const secs = Math.max(0, Math.ceil(timerSeconds));
       const mm = Math.floor(secs / 60).toString().padStart(2, '0');

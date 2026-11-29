@@ -15,7 +15,7 @@ function createStreamlinedChassisGeometry(
   hoodSlope = 0.08
 ): THREE.BufferGeometry {
   const r = Math.min(radius, w * 0.24, h * 0.42, l * 0.14);
-  const geo = new RoundedBoxGeometry(w, h, l, 3, r);
+  const geo = new RoundedBoxGeometry(w, h, l, 2, r);
   const pos = geo.attributes.position;
   const halfH = h * 0.5;
   const halfL = l * 0.5;
@@ -56,7 +56,7 @@ function createStreamlinedCabinGeometry(
   rearRake = 0.22
 ): THREE.BufferGeometry {
   const r = Math.min(radius, w * 0.22, h * 0.38, l * 0.18);
-  const geo = new RoundedBoxGeometry(w, h, l, 3, r);
+  const geo = new RoundedBoxGeometry(w, h, l, 2, r);
   const pos = geo.attributes.position;
   const halfH = h * 0.5;
   const halfL = l * 0.5;
@@ -818,37 +818,55 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
     appearance === 'syndicate' ||
     appearance === 'bodyguard';
   const hasHolster = appearance === 'player' || appearance === 'mateo' || appearance === 'viki' || appearance === 'danny' || appearance === 'police' || appearance === 'gromov' || appearance === 'swat' || appearance === 'syndicate' || appearance === 'boss' || appearance === 'bodyguard';
+  const isProtag = appearance === 'player' || appearance === 'mateo' || appearance === 'viki' || appearance === 'danny';
+  const isCrowd =
+    appearance === 'civilian' ||
+    appearance === 'beach' ||
+    appearance === 'skater' ||
+    appearance === 'tourist' ||
+    appearance === 'suit' ||
+    appearance === 'clubber' ||
+    appearance === 'vendor';
+  const isStoryNpc = isProtag || appearance === 'elena' || appearance === 'dima' || appearance === 'gromov' || appearance === 'boss';
+
+  // Adaptive geometry LOD: crisp high-detail protagonists & story heroes, lean high-FPS crowds!
+  const sphW = isProtag ? 14 : 9;
+  const sphH = isProtag ? 10 : 7;
+  const cylSeg = isProtag ? 14 : 9;
+  const headW = isProtag ? 16 : 11;
+  const headH = isProtag ? 12 : 8;
+  const rbSeg = isProtag ? 2 : 1;
 
   // === SMOOTH SCULPTED ARTICULATED LEGS (WITH REAL KNEE JOINTS!) ===
   const buildLeg = (side: -1 | 1): { leg: THREE.Group; kneeGroup: THREE.Group } => {
     const leg = new THREE.Group();
     leg.position.set(side * (isFemale ? 0.12 : 0.135), 0.79, 0);
 
-    const hipCap = new THREE.Mesh(new THREE.SphereGeometry(0.104, 14, 12), pantsMat);
+    const hipCap = new THREE.Mesh(new THREE.SphereGeometry(0.104, sphW, sphH), pantsMat);
     hipCap.position.y = -0.02;
 
-    const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.102, 0.084, 0.35, 16), pantsMat);
+    const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.102, 0.084, 0.35, cylSeg), pantsMat);
     thigh.position.y = -0.2;
     thigh.castShadow = true;
 
     const kneeGroup = new THREE.Group();
     kneeGroup.position.set(0, -0.37, 0);
 
-    const knee = new THREE.Mesh(new THREE.SphereGeometry(0.083, 14, 12), pantsMat);
+    const knee = new THREE.Mesh(new THREE.SphereGeometry(0.083, sphW, sphH), pantsMat);
     knee.position.y = 0;
 
-    const calf = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.062, 0.34, 16), pantsMat);
+    const calf = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.062, 0.34, cylSeg), pantsMat);
     calf.position.y = -0.17;
     calf.castShadow = true;
 
     // Smooth sculpted sneaker/boot with beveled upper, rounded toe cap & sole
-    const shoeUpper = new THREE.Mesh(new RoundedBoxGeometry(0.155, 0.1, 0.27, 3, 0.032), shoeMat);
+    const shoeUpper = new THREE.Mesh(new RoundedBoxGeometry(0.155, 0.1, 0.27, rbSeg, 0.032), shoeMat);
     shoeUpper.position.set(0, -0.345, 0.04);
-    const shoeToe = new THREE.Mesh(new THREE.SphereGeometry(0.076, 14, 10), shoeMat);
+    const shoeToe = new THREE.Mesh(new THREE.SphereGeometry(0.076, sphW, sphH), shoeMat);
     shoeToe.scale.set(1.0, 0.65, 1.12);
     shoeToe.position.set(0, -0.355, 0.16);
     const shoeSole = new THREE.Mesh(
-      new RoundedBoxGeometry(0.165, 0.036, 0.31, 2, 0.012),
+      new RoundedBoxGeometry(0.165, 0.036, 0.31, 1, 0.012),
       isSuited || appearance === 'swat' ? leatherMat : soleMat
     );
     shoeSole.position.set(0, -0.398, 0.055);
@@ -856,7 +874,7 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
     kneeGroup.add(knee, calf, shoeUpper, shoeToe, shoeSole);
 
     if (appearance === 'swat') {
-      const kneePad = new THREE.Mesh(new RoundedBoxGeometry(0.13, 0.12, 0.09, 2, 0.025), leatherMat);
+      const kneePad = new THREE.Mesh(new RoundedBoxGeometry(0.13, 0.12, 0.09, 1, 0.025), leatherMat);
       kneePad.position.set(0, 0, 0.07);
       kneeGroup.add(kneePad);
     } else if (appearance === 'skater') {
@@ -868,7 +886,7 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
         roughness: 0.35,
       });
       for (const wz of [-0.04, 0.14]) {
-        const wMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.19, 12), wheelMat);
+        const wMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.19, 8), wheelMat);
         wMesh.rotation.z = Math.PI / 2;
         wMesh.position.set(0, -0.43, wz);
         kneeGroup.add(wMesh);
@@ -883,20 +901,20 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
   const { leg: rightLeg, kneeGroup: rightKnee } = buildLeg(1);
 
   // === SMOOTH SCULPTED ANATOMICAL TORSO, TAILORED JACKET, COLLAR & BELT ===
-  const pelvis = new THREE.Mesh(new THREE.CylinderGeometry(isFemale ? 0.21 : 0.22, isFemale ? 0.2 : 0.21, 0.16, 18), pantsMat);
+  const pelvis = new THREE.Mesh(new THREE.CylinderGeometry(isFemale ? 0.21 : 0.22, isFemale ? 0.2 : 0.21, 0.16, cylSeg), pantsMat);
   pelvis.scale.set(1.08, 1, 0.66);
   pelvis.position.y = 0.81;
 
   const chestW = isFemale ? 0.23 : 0.265;
   const waistW = isFemale ? 0.175 : 0.21;
-  const chestCore = new THREE.Mesh(new THREE.CylinderGeometry(chestW, waistW, 0.54, 20), torsoMat);
+  const chestCore = new THREE.Mesh(new THREE.CylinderGeometry(chestW, waistW, 0.54, cylSeg), torsoMat);
   chestCore.scale.set(1.08, 1, 0.64);
   chestCore.position.y = 1.15;
   chestCore.castShadow = true;
 
   // Smooth rounded upper trapezius / shoulder bridge (capsule instead of boxy brick!)
   const shoulderBridge = new THREE.Mesh(
-    new THREE.CapsuleGeometry(0.105, isFemale ? 0.3 : 0.36, 8, 16),
+    new THREE.CapsuleGeometry(0.105, isFemale ? 0.3 : 0.36, isProtag ? 6 : 4, cylSeg),
     torsoMat
   );
   shoulderBridge.rotation.z = Math.PI / 2;
@@ -904,58 +922,61 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
   shoulderBridge.position.y = 1.38;
 
   // Sculpted V-neck Shirt / Inner Chest + Smooth Jacket Lapels!
-  const innerShirt = new THREE.Mesh(new THREE.CylinderGeometry(chestW * 0.64, waistW * 0.58, 0.52, 16), accentMat);
+  const innerShirt = new THREE.Mesh(new THREE.CylinderGeometry(chestW * 0.64, waistW * 0.58, 0.52, cylSeg), accentMat);
   innerShirt.scale.set(0.95, 1, 0.72);
   innerShirt.position.set(0, 1.16, 0.045);
 
-  const lapelL = new THREE.Mesh(new RoundedBoxGeometry(0.11, 0.44, 0.06, 2, 0.02), torsoMat);
+  const lapelL = new THREE.Mesh(new RoundedBoxGeometry(0.11, 0.44, 0.06, 1, 0.02), torsoMat);
   lapelL.position.set(-0.12, 1.17, 0.155);
   lapelL.rotation.z = -0.16;
-  const lapelR = new THREE.Mesh(new RoundedBoxGeometry(0.11, 0.44, 0.06, 2, 0.02), torsoMat);
+  const lapelR = new THREE.Mesh(new RoundedBoxGeometry(0.11, 0.44, 0.06, 1, 0.02), torsoMat);
   lapelR.position.set(0.12, 1.17, 0.155);
   lapelR.rotation.z = 0.16;
 
   // Upturned jacket collar framing the cylindrical neck
-  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.14, 0.095, 18, 1, true, Math.PI * 0.18, Math.PI * 1.64), torsoMat);
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.14, 0.095, cylSeg, 1, true, Math.PI * 0.18, Math.PI * 1.64), torsoMat);
   collar.position.set(0, 1.44, -0.01);
   collar.rotation.y = Math.PI;
 
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.088, 0.15, 16), skinMat);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.088, 0.15, cylSeg), skinMat);
   neck.position.y = 1.47;
 
   // Leather belt + metallic buckle + optional hip holster
-  const belt = new THREE.Mesh(new THREE.CylinderGeometry(waistW * 1.04, waistW * 1.05, 0.075, 18), leatherMat);
+  const belt = new THREE.Mesh(new THREE.CylinderGeometry(waistW * 1.04, waistW * 1.05, 0.075, cylSeg), leatherMat);
   belt.scale.set(1.08, 1, 0.68);
   belt.position.y = 0.87;
   const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.065, 0.04), goldMat);
   buckle.position.set(0, 0.87, waistW * 0.72);
 
-  // === DYNAMIC 3D BELLY (GROWS WHEN OVEREATING FASTFOOD!) ===
+  // === DYNAMIC 3D BELLY & MUSCLE BULK (ONLY BUILT FOR PLAYABLE PROTAGONISTS — SAVES 50x NPC GEOMETRY!) ===
   const bellyGroup = new THREE.Group();
   bellyGroup.position.set(0, 0.99, 0.07);
-  const bellyMain = new THREE.Mesh(new THREE.SphereGeometry(0.24, 18, 14), accentMat);
-  bellyMain.scale.set(1.12, 0.96, 1.05);
-  const bellyJacketWrap = new THREE.Mesh(
-    new THREE.SphereGeometry(0.245, 18, 14, Math.PI * 0.16, Math.PI * 1.68),
-    torsoMat
-  );
-  bellyJacketWrap.rotation.y = Math.PI;
-  bellyJacketWrap.scale.set(1.14, 0.98, 1.02);
-  bellyGroup.add(bellyMain, bellyJacketWrap);
+  if (isProtag) {
+    const bellyMain = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 10), accentMat);
+    bellyMain.scale.set(1.12, 0.96, 1.05);
+    const bellyJacketWrap = new THREE.Mesh(
+      new THREE.SphereGeometry(0.245, 14, 10, Math.PI * 0.16, Math.PI * 1.68),
+      torsoMat
+    );
+    bellyJacketWrap.rotation.y = Math.PI;
+    bellyJacketWrap.scale.set(1.14, 0.98, 1.02);
+    bellyGroup.add(bellyMain, bellyJacketWrap);
+  }
   bellyGroup.visible = false;
 
-  // === DYNAMIC 3D MUSCLE BULK (CHEST PECS & DELTOIDS — GROWS IN THE GYM!) ===
   const muscleGroup = new THREE.Group();
-  const pecL = new THREE.Mesh(new THREE.SphereGeometry(0.145, 14, 12), torsoMat);
-  pecL.scale.set(1.1, 0.85, 0.82);
-  pecL.position.set(-0.125, 1.24, 0.12);
-  const pecR = pecL.clone();
-  pecR.position.x = 0.125;
-  const deltL = new THREE.Mesh(new THREE.SphereGeometry(0.118, 14, 12), torsoMat);
-  deltL.position.set(-0.34, 1.38, 0.01);
-  const deltR = deltL.clone();
-  deltR.position.x = 0.34;
-  muscleGroup.add(pecL, pecR, deltL, deltR);
+  if (isProtag) {
+    const pecL = new THREE.Mesh(new THREE.SphereGeometry(0.145, 12, 10), torsoMat);
+    pecL.scale.set(1.1, 0.85, 0.82);
+    pecL.position.set(-0.125, 1.24, 0.12);
+    const pecR = pecL.clone();
+    pecR.position.x = 0.125;
+    const deltL = new THREE.Mesh(new THREE.SphereGeometry(0.118, 12, 10), torsoMat);
+    deltL.position.set(-0.34, 1.38, 0.01);
+    const deltR = deltL.clone();
+    deltR.position.x = 0.34;
+    muscleGroup.add(pecL, pecR, deltL, deltR);
+  }
   muscleGroup.visible = false;
 
   body.add(pelvis, chestCore, shoulderBridge, innerShirt, lapelL, lapelR, collar, neck, belt, buckle, bellyGroup, muscleGroup);
@@ -1030,23 +1051,23 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
   const head = new THREE.Group();
   head.position.set(0, 1.63, 0);
 
-  const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.158, 22, 16), skinMat);
+  const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.158, headW, headH), skinMat);
   cranium.scale.set(0.95, 1.05, 1.02);
   cranium.position.y = 0.03;
   cranium.castShadow = true;
 
-  const jaw = new THREE.Mesh(new THREE.CylinderGeometry(0.128, 0.088, 0.135, 18), skinMat);
+  const jaw = new THREE.Mesh(new THREE.CylinderGeometry(0.128, 0.088, 0.135, cylSeg), skinMat);
   jaw.scale.set(0.96, 1, 0.98);
   jaw.position.set(0, -0.055, 0.015);
 
-  const earGeo = new THREE.SphereGeometry(0.036, 10, 10);
+  const earGeo = new THREE.SphereGeometry(0.036, 7, 6);
   const earL = new THREE.Mesh(earGeo, skinMat);
   earL.scale.set(0.55, 1.25, 0.8);
   earL.position.set(-0.148, 0.0, -0.01);
   const earR = earL.clone();
   earR.position.x = 0.148;
 
-  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.024, 0.066, 10), skinMat);
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.024, 0.066, 6), skinMat);
   nose.rotation.x = Math.PI * 0.32;
   nose.position.set(0, -0.005, 0.16);
 
@@ -1058,19 +1079,19 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
     roughness: 0.8,
   });
   for (const ex of [-0.055, 0.055]) {
-    const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.024, 12, 10), eyeWhiteMat);
+    const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.024, isProtag ? 10 : 7, isProtag ? 8 : 6), eyeWhiteMat);
     sclera.scale.set(1.15, 0.78, 0.6);
     sclera.position.set(ex, 0.028, 0.144);
-    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.013, 10, 8), pupilMat);
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.013, 6, 5), pupilMat);
     pupil.position.set(ex, 0.028, 0.155);
-    const brow = new THREE.Mesh(new RoundedBoxGeometry(0.055, 0.014, 0.02, 2, 0.005), browMat);
+    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.014, 0.02), browMat);
     brow.position.set(ex, 0.062, 0.148);
     brow.rotation.z = ex < 0 ? 0.08 : -0.08;
     head.add(sclera, pupil, brow);
   }
 
   const mouth = new THREE.Mesh(
-    new RoundedBoxGeometry(0.062, 0.012, 0.018, 2, 0.005),
+    new THREE.BoxGeometry(0.062, 0.012, 0.018),
     new THREE.MeshStandardMaterial({ color: isFemale ? 0xbe185d : 0x9a5b4a, roughness: 0.48 })
   );
   mouth.position.set(0, -0.068, 0.132);
@@ -1201,23 +1222,25 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
 
   // === TACTICAL 3D STEALTH BALACLAVA / MASK (toggleable [X] for realistic wanted/heat evasion!) ===
   const maskGroup = new THREE.Group();
-  const maskMat = new THREE.MeshStandardMaterial({ color: 0x0b0f19, roughness: 0.78, metalness: 0.15 });
-  const maskWrap = new THREE.Mesh(new THREE.SphereGeometry(0.167, 18, 14), maskMat);
-  maskWrap.scale.set(0.97, 1.07, 1.05);
-  maskWrap.position.set(0, 0.025, 0.004);
-  const maskNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.132, 0.105, 0.155, 16), maskMat);
-  maskNeck.position.set(0, -0.068, 0.015);
-  const maskAccent = new THREE.Mesh(
-    new RoundedBoxGeometry(0.16, 0.045, 0.032, 2, 0.01),
-    new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0x7f1d1d, emissiveIntensity: 0.45, roughness: 0.35 })
-  );
-  maskAccent.position.set(0, -0.042, 0.156);
-  const maskSlit = new THREE.Mesh(
-    new RoundedBoxGeometry(0.185, 0.048, 0.032, 2, 0.012),
-    new THREE.MeshStandardMaterial({ color: 0x05d9e8, emissive: 0x0284c7, emissiveIntensity: 0.75, roughness: 0.15, metalness: 0.85 })
-  );
-  maskSlit.position.set(0, 0.032, 0.156);
-  maskGroup.add(maskWrap, maskNeck, maskAccent, maskSlit);
+  if (isProtag) {
+    const maskMat = new THREE.MeshStandardMaterial({ color: 0x0b0f19, roughness: 0.78, metalness: 0.15 });
+    const maskWrap = new THREE.Mesh(new THREE.SphereGeometry(0.167, 14, 10), maskMat);
+    maskWrap.scale.set(0.97, 1.07, 1.05);
+    maskWrap.position.set(0, 0.025, 0.004);
+    const maskNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.132, 0.105, 0.155, 12), maskMat);
+    maskNeck.position.set(0, -0.068, 0.015);
+    const maskAccent = new THREE.Mesh(
+      new THREE.BoxGeometry(0.16, 0.045, 0.032),
+      new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0x7f1d1d, emissiveIntensity: 0.45, roughness: 0.35 })
+    );
+    maskAccent.position.set(0, -0.042, 0.156);
+    const maskSlit = new THREE.Mesh(
+      new THREE.BoxGeometry(0.185, 0.048, 0.032),
+      new THREE.MeshStandardMaterial({ color: 0x05d9e8, emissive: 0x0284c7, emissiveIntensity: 0.75, roughness: 0.15, metalness: 0.85 })
+    );
+    maskSlit.position.set(0, 0.032, 0.156);
+    maskGroup.add(maskWrap, maskNeck, maskAccent, maskSlit);
+  }
   maskGroup.visible = false;
   head.add(maskGroup);
 
@@ -1226,26 +1249,26 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
     const arm = new THREE.Group();
     arm.position.set(side * (isFemale ? 0.3 : 0.335), 1.38, 0);
 
-    const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.094, 14, 12), torsoMat);
-    const upperArm = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.068, 0.27, 16), torsoMat);
+    const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.094, sphW, sphH), torsoMat);
+    const upperArm = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.068, 0.27, cylSeg), torsoMat);
     upperArm.position.y = -0.14;
     upperArm.castShadow = true;
 
     const elbowGroup = new THREE.Group();
     elbowGroup.position.set(0, -0.275, 0);
 
-    const elbow = new THREE.Mesh(new THREE.SphereGeometry(0.067, 12, 10), torsoMat);
+    const elbow = new THREE.Mesh(new THREE.SphereGeometry(0.067, sphW, sphH), torsoMat);
     elbow.position.y = 0;
 
     const forearmMat = appearance === 'dima' || appearance === 'beach' ? skinMat : torsoMat;
-    const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.066, 0.052, 0.25, 16), forearmMat);
+    const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.066, 0.052, 0.25, cylSeg), forearmMat);
     forearm.position.y = -0.125;
     forearm.castShadow = true;
 
-    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.054, 0.04, 14), side === -1 ? goldMat : accentMat);
+    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.054, 0.04, cylSeg), side === -1 ? goldMat : accentMat);
     cuff.position.y = -0.235;
 
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.064, 12, 10), skinMat);
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.064, sphW, sphH), skinMat);
     hand.scale.set(0.88, 1.12, 0.78);
     hand.position.y = -0.29;
 
@@ -1261,7 +1284,7 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
   weaponMount.position.set(0, -0.285, 0.07);
   rightElbow.add(weaponMount);
 
-  const weaponMeshes = makeWeaponMeshes();
+  const weaponMeshes: Partial<Record<WeaponId, THREE.Group>> = isCrowd ? {} : makeWeaponMeshes();
   for (const wMesh of Object.values(weaponMeshes)) {
     if (wMesh) {
       wMesh.visible = false;
@@ -1269,69 +1292,76 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
     }
   }
 
-  // === CINEMATIC HAND PROPS FOR CUTSCENES (Phone, Holo-Tablet, Cocktail Glass) ===
+  // === CINEMATIC HAND PROPS FOR CUTSCENES (ONLY BUILT FOR STORY/PLAYABLE CHARACTERS!) ===
   const propPhone = new THREE.Group();
-  const phoneBody = new THREE.Mesh(
-    new THREE.BoxGeometry(0.06, 0.125, 0.015),
-    new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.25, metalness: 0.75 })
-  );
-  const phoneScreen = new THREE.Mesh(
-    new THREE.BoxGeometry(0.05, 0.105, 0.017),
-    new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
-  );
-  propPhone.add(phoneBody, phoneScreen);
-  propPhone.position.set(0.02, -0.285, 0.06);
-  propPhone.rotation.set(0.3, -0.4, 0.1);
-  propPhone.visible = false;
-  rightElbow.add(propPhone);
-
   const propTablet = new THREE.Group();
-  const tabBody = new THREE.Mesh(
-    new THREE.BoxGeometry(0.28, 0.018, 0.2),
-    new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.3, metalness: 0.7 })
-  );
-  const tabScreen = new THREE.Mesh(
-    new THREE.BoxGeometry(0.24, 0.022, 0.165),
-    new THREE.MeshBasicMaterial({ color: 0x05d9e8 })
-  );
-  const tabHolo = new THREE.Mesh(
-    new THREE.ConeGeometry(0.14, 0.22, 8, 1, true),
-    new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.26, side: THREE.DoubleSide })
-  );
-  tabHolo.position.y = 0.12;
-  tabHolo.rotation.x = Math.PI;
-  propTablet.add(tabBody, tabScreen, tabHolo);
-  propTablet.position.set(0.06, -0.285, 0.14);
-  propTablet.rotation.set(0.55, 0.25, 0.05);
-  propTablet.visible = false;
-  leftElbow.add(propTablet);
-
   const propDrink = new THREE.Group();
-  const glassStem = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.014, 0.036, 0.09, 8),
-    new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.12, metalness: 0.3 })
-  );
-  const glassCup = new THREE.Mesh(
-    new THREE.ConeGeometry(0.072, 0.1, 10),
-    new THREE.MeshStandardMaterial({
-      color: 0xff2a6d,
-      emissive: 0xff2a6d,
-      emissiveIntensity: 0.6,
-      roughness: 0.18,
-    })
-  );
-  glassCup.rotation.x = Math.PI;
-  glassCup.position.y = 0.085;
-  const straw = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.006, 0.006, 0.11, 6),
-    new THREE.MeshBasicMaterial({ color: 0xfef08a })
-  );
-  straw.position.set(0.025, 0.12, 0);
-  straw.rotation.z = -0.35;
-  propDrink.add(glassStem, glassCup, straw);
-  propDrink.position.set(0, -0.295, 0.07);
-  propDrink.rotation.x = Math.PI * 0.48;
-  propDrink.visible = false;
+  let tabHolo: THREE.Mesh | null = null;
+  if (isStoryNpc) {
+    const phoneBody = new THREE.Mesh(
+      new THREE.BoxGeometry(0.06, 0.125, 0.015),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.25, metalness: 0.75 })
+    );
+    const phoneScreen = new THREE.Mesh(
+      new THREE.BoxGeometry(0.05, 0.105, 0.017),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+    );
+    propPhone.add(phoneBody, phoneScreen);
+    propPhone.position.set(0.02, -0.285, 0.06);
+    propPhone.rotation.set(0.3, -0.4, 0.1);
+    propPhone.visible = false;
+    rightElbow.add(propPhone);
+
+    const tabBody = new THREE.Mesh(
+      new THREE.BoxGeometry(0.28, 0.018, 0.2),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.3, metalness: 0.7 })
+    );
+    const tabScreen = new THREE.Mesh(
+      new THREE.BoxGeometry(0.24, 0.022, 0.165),
+      new THREE.MeshBasicMaterial({ color: 0x05d9e8 })
+    );
+    tabHolo = new THREE.Mesh(
+      new THREE.ConeGeometry(0.14, 0.22, 8, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.26, side: THREE.DoubleSide })
+    );
+    tabHolo.position.y = 0.12;
+    tabHolo.rotation.x = Math.PI;
+    propTablet.add(tabBody, tabScreen, tabHolo);
+    propTablet.position.set(0.06, -0.285, 0.14);
+    propTablet.rotation.set(0.55, 0.25, 0.05);
+    propTablet.visible = false;
+    leftElbow.add(propTablet);
+
+    const glassStem = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.014, 0.036, 0.09, 8),
+      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.12, metalness: 0.3 })
+    );
+    const glassCup = new THREE.Mesh(
+      new THREE.ConeGeometry(0.072, 0.1, 10),
+      new THREE.MeshStandardMaterial({
+        color: 0xff2a6d,
+        emissive: 0xff2a6d,
+        emissiveIntensity: 0.6,
+        roughness: 0.18,
+      })
+    );
+    glassCup.rotation.x = Math.PI;
+    glassCup.position.y = 0.085;
+    const straw = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.006, 0.006, 0.11, 6),
+      new THREE.MeshBasicMaterial({ color: 0xfef08a })
+    );
+    straw.position.set(0.025, 0.12, 0);
+    straw.rotation.z = -0.35;
+    propDrink.add(glassStem, glassCup, straw);
+    propDrink.position.set(0, -0.295, 0.07);
+    propDrink.rotation.x = Math.PI * 0.48;
+    propDrink.visible = false;
+  } else {
+    propPhone.visible = false;
+    propTablet.visible = false;
+    propDrink.visible = false;
+  }
   rightElbow.add(propDrink);
 
   body.add(leftLeg, rightLeg, head, leftArm, rightArm);
@@ -1366,7 +1396,7 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
     propPhone.visible = idlePose === 'phone_call' && speed <= 0.25;
     propTablet.visible = (idlePose === 'hack_tablet' || idlePose === 'inspect_map') && speed <= 0.25;
     propDrink.visible = idlePose === 'toast_drink' && speed <= 0.25;
-    if (propTablet.visible) {
+    if (propTablet.visible && tabHolo) {
       tabHolo.rotation.y += dt * 2.2;
     }
 
@@ -2036,20 +2066,25 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
     rightLeg.scale.set(legThick, 1.0, legThick);
   };
 
-  // Optimize articulated character draw calls (~55 meshes -> ~13 meshes) while keeping ALL joints & outfit materials live!
-  if (appearance === 'civilian') {
+  // Optimize articulated character draw calls (~78 meshes -> ~10-14 meshes) while keeping ALL joints & outfit materials live!
+  if (isCrowd) {
     root.traverse((o) => {
       if (o instanceof THREE.Mesh) o.castShadow = false;
     });
   }
-  const charDynMats = new Set<THREE.Material>([torsoMat, accentMat, pantsMat]);
+  // Only playable protagonists dynamically swap outfits at runtime — NPCs can vertex-color merge their clothes too!
+  const charDynMats = isProtag ? new Set<THREE.Material>([torsoMat, accentMat, pantsMat]) : new Set<THREE.Material>();
   const bodySkip = new Set<THREE.Object3D>([head, leftArm, rightArm, leftLeg, rightLeg, bellyGroup, muscleGroup]);
   mergeGroupMeshesByMaterial(body, bodySkip, charDynMats);
   mergeGroupMeshesByMaterial(head, new Set<THREE.Object3D>([maskGroup]), charDynMats);
   mergeGroupMeshesByMaterial(leftArm, new Set<THREE.Object3D>([leftElbow]), charDynMats);
+  mergeGroupMeshesByMaterial(leftElbow, new Set<THREE.Object3D>([propTablet]), charDynMats);
   mergeGroupMeshesByMaterial(rightArm, new Set<THREE.Object3D>([rightElbow]), charDynMats);
+  mergeGroupMeshesByMaterial(rightElbow, new Set<THREE.Object3D>([weaponMount, propPhone, propDrink]), charDynMats);
   mergeGroupMeshesByMaterial(leftLeg, new Set<THREE.Object3D>([leftKnee]), charDynMats);
+  mergeGroupMeshesByMaterial(leftKnee, undefined, charDynMats);
   mergeGroupMeshesByMaterial(rightLeg, new Set<THREE.Object3D>([rightKnee]), charDynMats);
+  mergeGroupMeshesByMaterial(rightKnee, undefined, charDynMats);
   for (const wMesh of Object.values(weaponMeshes)) {
     if (wMesh) {
       const wasVis = wMesh.visible;
@@ -3015,6 +3050,9 @@ export function createVehicleMesh(type: VehicleType, colorHex?: number, isTaxi =
   vehSkip.add(coneGroup);
   vehSkip.add(flareGroup);
   mergeGroupMeshesByMaterial(bodyGroup, vehSkip, vehDynMats);
+  if (driverDoorPivot) {
+    mergeGroupMeshesByMaterial(driverDoorPivot, undefined, vehDynMats);
+  }
   for (const wh of wheels) {
     mergeGroupMeshesByMaterial(wh, undefined, vehDynMats);
   }
