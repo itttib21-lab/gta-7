@@ -30,6 +30,7 @@ export class AudioSystem {
   private brownNoiseBuffer: AudioBuffer | null = null;
 
   private muted = false;
+  private platformPaused = false;
   private masterVolume = 0.78;
   private sfxVolume = 0.8;
   private musicVolume = 0.58;
@@ -289,10 +290,32 @@ export class AudioSystem {
     }
   }
 
+  public setPlatformPaused(paused: boolean): void {
+    if (this.platformPaused === paused) return;
+    this.platformPaused = paused;
+    if (paused) {
+      this.stopVoice();
+      if (this.masterGain && this.ctx) {
+        this.masterGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.015);
+      }
+      if (this.ctx && this.ctx.state === 'running') {
+        void this.ctx.suspend().catch(() => {});
+      }
+    } else {
+      if (this.ctx && this.ctx.state === 'suspended') {
+        void this.ctx.resume().catch(() => {});
+      }
+      if (this.masterGain && this.ctx) {
+        this.masterGain.gain.setTargetAtTime(this.muted ? 0 : this.masterVolume, this.ctx.currentTime, 0.04);
+      }
+    }
+  }
+
   public setMuted(muted: boolean): void {
     this.muted = muted;
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(muted ? 0 : this.masterVolume, this.ctx.currentTime, 0.04);
+      const target = muted || this.platformPaused ? 0 : this.masterVolume;
+      this.masterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.04);
     }
     if (muted) {
       this.stopVoice();
@@ -305,7 +328,7 @@ export class AudioSystem {
 
   public setVolume(v: number): void {
     this.masterVolume = Math.max(0, Math.min(1, v));
-    if (this.masterGain && this.ctx && !this.muted) {
+    if (this.masterGain && this.ctx && !this.muted && !this.platformPaused) {
       this.masterGain.gain.setTargetAtTime(this.masterVolume, this.ctx.currentTime, 0.04);
     }
   }
@@ -1149,7 +1172,7 @@ export class AudioSystem {
     speakerKey = 'mateo',
     opts?: { isPhone?: boolean; onEnd?: () => void; seed?: number }
   ): void {
-    if (this.muted || this.masterVolume <= 0.02) return;
+    if (this.muted || this.platformPaused || this.masterVolume <= 0.02) return;
     const clean = this.cleanTextForSpeech(text);
     if (!clean) return;
 

@@ -64,6 +64,13 @@ export interface HudCallbacks {
   onBuyBusiness: (businessId: string) => void;
   onAdoptDog: () => void;
   onToggleFreeRoamSquad: () => void;
+  onWatchRewardedBonus: () => void;
+  onTouchMove: (x: number, y: number) => void;
+  onTouchLook: (dx: number, dy: number) => void;
+  onTouchFire: (down: boolean) => void;
+  onTouchJump: () => void;
+  onTouchCycleWeapon: () => void;
+  onTouchNitro: (down: boolean) => void;
   onStartStreetRace: () => void;
   onStartTaxiJob: () => void;
   onCasinoBet: (bet: 'red' | 'black' | 'zero', stake: number) => string;
@@ -228,6 +235,9 @@ export class HudManager {
   private phoneModalEl!: HTMLElement;
   private phoneBodyEl!: HTMLElement;
   private bannerOverlayEl!: HTMLElement;
+  private mobileControlsEl!: HTMLElement;
+  private touchControlsEnabled = false;
+  private currentMode: GameMode = 'menu';
   private fpsBadgeEl!: HTMLElement;
   private hudKeyHintsEl!: HTMLElement;
   private minimapShellEl!: HTMLElement;
@@ -641,6 +651,22 @@ export class HudManager {
 
       <!-- CINEMATIC BANNERS -->
       <div id="banner-overlay" class="banner-overlay hidden"></div>
+
+      <!-- YANDEX GAMES MOBILE / TABLET TOUCH CONTROLS -->
+      <div id="mobile-controls" class="hidden">
+        <div class="mob-joy-zone" id="mob-joy-zone">
+          <div class="mob-joy-knob" id="mob-joy-knob"></div>
+        </div>
+        <div class="mob-look-zone" id="mob-look-zone"></div>
+        <div class="mob-actions">
+          <button class="mob-btn" id="mob-btn-crew" title="Друзья">👥<span style="font-size:9px">Отряд</span></button>
+          <button class="mob-btn" id="mob-btn-weap" title="Оружие">🔫<span style="font-size:9px">Оруж</span></button>
+          <button class="mob-btn" id="mob-btn-phone" title="Смартфон">📱<span style="font-size:9px">Меню</span></button>
+          <button class="mob-btn mob-btn-jump" id="mob-btn-jump" title="Прыжок / Нитро">⚡<span style="font-size:9px">Прыж/N</span></button>
+          <button class="mob-btn mob-btn-use" id="mob-btn-use" title="Вход / Авто">🚪<span style="font-size:9px">Авто/E</span></button>
+          <button class="mob-btn mob-btn-fire" id="mob-btn-fire" title="Огонь">🔥<span style="font-size:9px">Огонь</span></button>
+        </div>
+      </div>
     `;
 
     this.minimapCanvas = this.root.querySelector('#minimap-canvas')!;
@@ -711,6 +737,8 @@ export class HudManager {
     this.phoneModalEl = this.root.querySelector('#phone-modal')!;
     this.phoneBodyEl = this.root.querySelector('#phone-body')!;
     this.bannerOverlayEl = this.root.querySelector('#banner-overlay')!;
+    this.mobileControlsEl = this.root.querySelector('#mobile-controls')!;
+    this.bindMobileTouchControls();
     this.fpsBadgeEl = this.root.querySelector('#fps-counter')!;
     this.hudKeyHintsEl = this.root.querySelector('#hud-key-hints')!;
     this.minimapShellEl = this.root.querySelector('.minimap-shell')!;
@@ -833,13 +861,119 @@ export class HudManager {
     this.continueBtnEl.classList.toggle('hidden', !hasSave);
   }
 
+  public setTouchControlsEnabled(enabled: boolean): void {
+    this.touchControlsEnabled = enabled;
+    this.mobileControlsEl.classList.toggle('hidden', !enabled || this.currentMode !== 'playing');
+  }
+
+  public setYandexPlatformMode(isYandex: boolean): void {
+    if (isYandex) {
+      this.mpHudBtnEl.classList.add('hidden');
+      const menuMpBtn = this.root.querySelector('#btn-menu-mp');
+      if (menuMpBtn) menuMpBtn.classList.add('hidden');
+    }
+  }
+
+  private bindMobileTouchControls(): void {
+    const joyZone = this.root.querySelector('#mob-joy-zone') as HTMLElement | null;
+    const joyKnob = this.root.querySelector('#mob-joy-knob') as HTMLElement | null;
+    const lookZone = this.root.querySelector('#mob-look-zone') as HTMLElement | null;
+    if (joyZone && joyKnob) {
+      let joyPointerId: number | null = null;
+      const maxR = 46;
+      const updateJoy = (clientX: number, clientY: number) => {
+        const rect = joyZone.getBoundingClientRect();
+        const cx = rect.left + rect.width * 0.5;
+        const cy = rect.top + rect.height * 0.5;
+        let dx = clientX - cx;
+        let dy = clientY - cy;
+        const dist = Math.hypot(dx, dy);
+        if (dist > maxR) {
+          dx = (dx / dist) * maxR;
+          dy = (dy / dist) * maxR;
+        }
+        joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+        this.cb.onTouchMove(dx / maxR, dy / maxR);
+      };
+      const resetJoy = () => {
+        joyPointerId = null;
+        joyKnob.style.transform = 'translate(0px, 0px)';
+        this.cb.onTouchMove(0, 0);
+      };
+      joyZone.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        joyPointerId = e.pointerId;
+        try { joyZone.setPointerCapture(e.pointerId); } catch {}
+        updateJoy(e.clientX, e.clientY);
+      });
+      joyZone.addEventListener('pointermove', (e) => {
+        if (e.pointerId !== joyPointerId) return;
+        e.preventDefault();
+        updateJoy(e.clientX, e.clientY);
+      });
+      joyZone.addEventListener('pointerup', (e) => { if (e.pointerId === joyPointerId) resetJoy(); });
+      joyZone.addEventListener('pointercancel', (e) => { if (e.pointerId === joyPointerId) resetJoy(); });
+    }
+
+    if (lookZone) {
+      let lookPointerId: number | null = null;
+      let lastX = 0;
+      let lastY = 0;
+      lookZone.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        lookPointerId = e.pointerId;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        try { lookZone.setPointerCapture(e.pointerId); } catch {}
+      });
+      lookZone.addEventListener('pointermove', (e) => {
+        if (e.pointerId !== lookPointerId) return;
+        e.preventDefault();
+        this.cb.onTouchLook(e.clientX - lastX, e.clientY - lastY);
+        lastX = e.clientX;
+        lastY = e.clientY;
+      });
+      const endLook = (e: PointerEvent) => { if (e.pointerId === lookPointerId) lookPointerId = null; };
+      lookZone.addEventListener('pointerup', endLook);
+      lookZone.addEventListener('pointercancel', endLook);
+    }
+
+    const bindHoldBtn = (sel: string, onChange: (down: boolean) => void) => {
+      const btn = this.root.querySelector(sel) as HTMLElement | null;
+      if (!btn) return;
+      const down = (e: Event) => { e.preventDefault(); btn.classList.add('pressed'); onChange(true); };
+      const up = (e: Event) => { e.preventDefault(); btn.classList.remove('pressed'); onChange(false); };
+      btn.addEventListener('pointerdown', down);
+      btn.addEventListener('pointerup', up);
+      btn.addEventListener('pointercancel', up);
+      btn.addEventListener('pointerleave', up);
+    };
+    const bindTapBtn = (sel: string, onTap: () => void) => {
+      const btn = this.root.querySelector(sel) as HTMLElement | null;
+      if (!btn) return;
+      btn.addEventListener('pointerdown', (e) => { e.preventDefault(); onTap(); });
+    };
+
+    bindHoldBtn('#mob-btn-fire', (d) => this.cb.onTouchFire(d));
+    bindHoldBtn('#mob-btn-jump', (d) => {
+      this.cb.onTouchNitro(d);
+      if (d) this.cb.onTouchJump();
+    });
+    bindTapBtn('#mob-btn-use', () => this.cb.onInteractButtonClick());
+    bindTapBtn('#mob-btn-weap', () => this.cb.onTouchCycleWeapon());
+    bindTapBtn('#mob-btn-crew', () => this.cb.onToggleFreeRoamSquad());
+    bindTapBtn('#mob-btn-phone', () => this.cb.onOpenPhone());
+  }
+
   public setMode(mode: GameMode): void {
+    this.currentMode = mode;
     this.mainMenuEl.classList.toggle('hidden', mode !== 'menu');
     this.pauseMenuEl.classList.toggle('hidden', mode !== 'paused');
     this.phoneModalEl.classList.toggle('hidden', mode !== 'phone');
     this.cutsceneLayerEl.classList.toggle('hidden', mode !== 'cutscene');
     this.interiorModalEl.classList.toggle('hidden', mode !== 'interior');
     this.hudLayer.classList.toggle('hidden', mode === 'menu' || mode === 'cutscene');
+    this.mobileControlsEl.classList.toggle('hidden', !this.touchControlsEnabled || mode !== 'playing');
 
     if (mode === 'phone') {
       this.renderPhoneContent();
@@ -1745,6 +1879,15 @@ export class HudManager {
 
         <div class="city-label">Отряд Друзей, Питомец и Уличные Активности</div>
         <div class="phone-list" style="margin-bottom:14px">
+          <div class="shop-row" style="border-color:rgba(250,204,21,0.45)">
+            <div>
+              <div class="shop-name">📺 Бонус за рекламу (+$2,500 + 100% HP и Броня)</div>
+              <div class="shop-desc">Мгновенная финансовая и боевая поддержка в Санта-Вере!</div>
+            </div>
+            <button class="btn-mini btn-accent" style="background:linear-gradient(135deg,#f59e0b,#ea580c)" id="btn-rewarded-ad">
+              Получить
+            </button>
+          </div>
           <div class="shop-row">
             <div>
               <div class="shop-name">👥 Отряд друзей (Вики + Дэнни + Дима + Елена) [G]</div>
@@ -1809,6 +1952,9 @@ export class HudManager {
         </div>
       `;
 
+      this.phoneBodyEl.querySelector('#btn-rewarded-ad')?.addEventListener('click', () => {
+        this.cb.onWatchRewardedBonus();
+      });
       this.phoneBodyEl.querySelector('#btn-toggle-squad')?.addEventListener('click', () => {
         this.cb.onToggleFreeRoamSquad();
         setTimeout(() => this.renderPhoneContent(), 40);

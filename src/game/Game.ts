@@ -91,6 +91,7 @@ import {
 } from './types';
 import { normalizeAngle, Vehicle, VehicleRole } from './vehicles';
 import { CityWorld } from './world';
+import { yandexSdk } from './yandexSdk';
 
 const SAVE_KEY = 'vera_noir_santa_vera_save_v3';
 const SETTINGS_KEY = 'vera_noir_settings_v1';
@@ -287,6 +288,12 @@ export class Game {
   private lootedBuildings: Set<string> = new Set();
   private combatVoiceCooldown = 0;
   private tvNewsIndex = 0;
+
+  // Yandex Games SDK & Mobile Touch Controls state
+  private platformPaused = false;
+  private touchMoveX = 0;
+  private touchMoveY = 0;
+  private touchNitro = false;
 
   // Difficulty & Achievements state
   private unlockedAchievements: Set<AchievementId> = new Set();
@@ -492,6 +499,39 @@ export class Game {
       onBuyBusiness: (bizId) => this.handleBuyBusiness(bizId),
       onAdoptDog: () => this.handleAdoptDog(),
       onToggleFreeRoamSquad: () => this.toggleFreeRoamSquad(),
+      onWatchRewardedBonus: () => this.triggerRewardedBonusAd(),
+      onTouchMove: (x, y) => {
+        this.touchMoveX = x;
+        this.touchMoveY = y;
+      },
+      onTouchLook: (dx, dy) => {
+        if (this.mode !== 'playing') return;
+        const sens = 0.0055 * this.settings.mouseSensitivity;
+        this.camYaw -= dx * sens;
+        this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * sens * 0.65, -0.35, 0.72);
+      },
+      onTouchFire: (down) => {
+        this.audio.unlock();
+        this.mouseDown = down;
+      },
+      onTouchJump: () => {
+        if (this.mode !== 'playing') return;
+        if (!this.player.vehicle && !this.mpPassenger && !this.carjackState && this.player.alive) {
+          if (this.sittingBench) this.standUpFromBench();
+          else this.triggerOnFootJumpOrRoll(false);
+        }
+      },
+      onTouchCycleWeapon: () => {
+        if (this.mode !== 'playing') return;
+        const order: WeaponId[] = ['fists', 'pistol', 'smg', 'rifle', 'grenade'];
+        const owned = order.filter((w) => this.player.unlockedWeapons.has(w));
+        if (owned.length <= 1) return;
+        const idx = owned.indexOf(this.player.weapon);
+        this.trySelectWeapon(owned[(idx + 1) % owned.length]);
+      },
+      onTouchNitro: (down) => {
+        this.touchNitro = down;
+      },
       onStartStreetRace: () => this.startStreetRace(),
       onStartTaxiJob: () => this.startTaxiJobFromPhone(),
       onCasinoBet: (bet, stake) => this.handleCasinoBet(bet, stake),
@@ -579,6 +619,7 @@ export class Game {
     this.populateOpenWorld();
     this.bindInputs();
     this.setMode('menu');
+    this.initYandexPlatform();
 
     // Auto-join multiplayer room if opened via an invite link (?room=CODE)
     try {
@@ -1965,12 +2006,117 @@ export class Game {
     );
   }
 
+  private setPlatformPaused(paused: boolean): void {
+    this.platformPaused = paused;
+    this.audio.setPlatformPaused(paused);
+    if (paused) {
+      this.keys.clear();
+      this.mouseDown = false;
+      this.touchMoveX = 0;
+      this.touchMoveY = 0;
+      this.touchNitro = false;
+      this.isDraggingCamera = false;
+      yandexSdk.setGameplayActive(false);
+    } else {
+      this.lastFrameTime = performance.now();
+      yandexSdk.setGameplayActive(this.mode === 'playing');
+    }
+  }
+
+  private initYandexPlatform(): void {
+    // Mandatory tab visibility & focus audio/physics pause compliance for Yandex Games moderation!
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        this.setPlatformPaused(true);
+      } else if (!yandexSdk.isAdShowing()) {
+        this.setPlatformPaused(false);
+      }
+    });
+    window.addEventListener('blur', () => {
+      this.setPlatformPaused(true);
+    });
+    window.addEventListener('focus', () => {
+      if (!document.hidden && !yandexSdk.isAdShowing()) {
+        this.setPlatformPaused(false);
+      }
+    });
+    window.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    void yandexSdk
+      .init({
+        onPauseRequired: () => this.setPlatformPaused(true),
+        onResumeAllowed: () => {
+          if (!document.hidden) this.setPlatformPaused(false);
+        },
+      })
+      .then(async () => {
+        this.hud.setTouchControlsEnabled(yandexSdk.isMobileOrTablet);
+        this.hud.setYandexPlatformMode(yandexSdk.isYandexPlatform);
+
+        // Merge cloud save if it has more progress than localStorage
+        const cloud = await yandexSdk.loadCloudSave();
+        if (cloud) {
+          const cloudMissions = Array.isArray(cloud.completedMissions) ? cloud.completedMissions.length : 0;
+          const cloudSide = Array.isArray(cloud.completedSideMissions) ? cloud.completedSideMissions.length : 0;
+          const localScore =
+            this.missions.completedMissions.size * 100 + this.completedSideMissions.size * 50 + this.cash * 0.001;
+          const cloudScore = cloudMissions * 100 + cloudSide * 50 + (cloud.cash ?? 0) * 0.001;
+          if (cloudScore > localScore) {
+            try {
+              localStorage.setItem(SAVE_KEY, JSON.stringify(cloud));
+              this.loadProgress();
+              this.hud.setHasSave(true);
+            } catch {
+              // ignore storage write error
+            }
+          }
+        }
+        // Signal LoadingAPI.ready() strictly once game & cloud sync are ready!
+        yandexSdk.signalGameReady();
+      })
+      .catch(() => {
+        yandexSdk.signalGameReady();
+      });
+  }
+
+  private triggerRewardedBonusAd(): void {
+    this.audio.unlock();
+    yandexSdk.showRewardedAd(
+      () => {
+        this.cash += 2500;
+        this.player.hp = this.player.maxHp;
+        this.player.armor = this.player.maxArmor;
+        this.player.specialMeter = 100;
+        for (const wid of this.player.unlockedWeapons) {
+          if (wid !== 'fists') {
+            this.player.ammo[wid] = Math.max(this.player.ammo[wid] ?? 0, wid === 'grenade' ? 8 : 120);
+          }
+        }
+        this.saveProgress(true);
+        this.audio.playMissionComplete();
+        this.hud.showToast('📺 БОНУС ПОЛУЧЕН! +$2,500, 100% HP, 100% Броня и патроны!', '#fde047');
+        if (this.mode === 'phone') {
+          this.hud.setMode('phone');
+        }
+      },
+      (rewarded) => {
+        if (!rewarded) {
+          this.hud.showToast('Досмотрите видео до конца, чтобы получить бонус!', '#f59e0b');
+        }
+      }
+    );
+  }
+
   private setMode(newMode: GameMode): void {
     this.mode = newMode;
     this.hud.setMode(newMode);
+    yandexSdk.setGameplayActive(newMode === 'playing' && !this.platformPaused);
     if (newMode !== 'playing') {
       this.keys.clear();
       this.mouseDown = false;
+      this.touchMoveX = 0;
+      this.touchMoveY = 0;
+      this.touchNitro = false;
       this.isDraggingCamera = false;
       this.exitPointerLock();
     }
@@ -2846,7 +2992,11 @@ export class Game {
     if (def.id === 'squad_grand_finale') {
       this.playCutscene('side_s10_outro', () => {
         this.setMode('playing');
+        void yandexSdk.maybeRequestReview();
       });
+    } else {
+      yandexSdk.showFullscreenAd();
+      void yandexSdk.maybeRequestReview();
     }
   }
 
@@ -3584,6 +3734,14 @@ export class Game {
 
     window.addEventListener('keydown', (e) => {
       const code = e.code;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      const typingInInput = tag === 'INPUT' || tag === 'TEXTAREA';
+      if (
+        !typingInInput &&
+        (code === 'ArrowUp' || code === 'ArrowDown' || code === 'ArrowLeft' || code === 'ArrowRight' || code === 'Space')
+      ) {
+        e.preventDefault();
+      }
 
       // Cutscene skip / advance controls
       if (this.mode === 'cutscene') {
@@ -4718,6 +4876,7 @@ export class Game {
     }
     this.carjackState = null;
     this.mode = 'wasted';
+    yandexSdk.setGameplayActive(false);
     this.bannerTimer = 3.8;
     this.audio.playWasted();
     this.exitPointerLock();
@@ -4732,6 +4891,7 @@ export class Game {
     if (this.mode !== 'playing') return;
     this.carjackState = null;
     this.mode = 'busted';
+    yandexSdk.setGameplayActive(false);
     this.bannerTimer = 3.8;
     this.arrestTimer = 0;
     this.audio.playBusted();
@@ -4883,6 +5043,10 @@ export class Game {
 
   private loop(now: number): void {
     requestAnimationFrame((t) => this.loop(t));
+    if (this.platformPaused) {
+      this.lastFrameTime = now;
+      return;
+    }
     const rawDt = (now - this.lastFrameTime) / 1000;
     this.lastFrameTime = now;
     const dt = Math.min(0.05, Math.max(0.001, rawDt));
@@ -4986,6 +5150,7 @@ export class Game {
       }
 
       if (this.bannerTimer <= 0) {
+        const prevBannerMode = this.mode;
         if (this.mode === 'wasted') {
           this.player.respawnAt(LANDMARKS.hospitalRespawn.x, LANDMARKS.hospitalRespawn.z);
         } else if (this.mode === 'busted') {
@@ -4994,6 +5159,12 @@ export class Game {
         }
         this.hud.hideBanner();
         this.setMode('playing');
+        if (prevBannerMode === 'wasted' || prevBannerMode === 'busted' || prevBannerMode === 'mission_complete') {
+          yandexSdk.showFullscreenAd();
+          if (prevBannerMode === 'mission_complete' && this.missions.completedMissions.size >= 3) {
+            void yandexSdk.maybeRequestReview();
+          }
+        }
       }
       this.renderFrame();
       return;
@@ -5363,8 +5534,14 @@ export class Game {
     if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) forward -= 1;
     if (this.keys.has('KeyA')) strafe += 1;
     if (this.keys.has('KeyD')) strafe -= 1;
+    if (Math.abs(this.touchMoveY) > 0.12) forward -= this.touchMoveY;
+    if (Math.abs(this.touchMoveX) > 0.12) strafe -= this.touchMoveX;
 
-    const sprinting = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    const sprinting =
+      this.keys.has('ShiftLeft') ||
+      this.keys.has('ShiftRight') ||
+      this.touchNitro ||
+      Math.hypot(this.touchMoveX, this.touchMoveY) > 0.86;
     const jumpBoost = this.player.jumpTimer > 0.08 ? 1.12 : 1.0;
     const moveSpd = (insideRoom ? (sprinting ? 6.6 : 4.5) : sprinting ? 9.8 : 5.7) * jumpBoost;
 
@@ -5484,9 +5661,11 @@ export class Game {
     if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) throttle -= 1;
     if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) steer += 1;
     if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) steer -= 1;
+    if (Math.abs(this.touchMoveY) > 0.12) throttle = THREE.MathUtils.clamp(throttle - this.touchMoveY, -1, 1);
+    if (Math.abs(this.touchMoveX) > 0.12) steer = THREE.MathUtils.clamp(steer - this.touchMoveX, -1, 1);
 
     const handbrake = this.keys.has('Space');
-    const nitro = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    const nitro = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touchNitro;
 
     let verticalInput = 0;
     if (v.spec.canFly || v.spec.isAquatic) {
@@ -8223,6 +8402,13 @@ export class Game {
         },
       };
       localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+      yandexSdk.saveCloudSave(data, force);
+      const lbScore =
+        Math.floor(this.cash) +
+        this.missions.completedMissions.size * 5000 +
+        this.completedSideMissions.size * 3000 +
+        this.collectedBriefcases.size * 1000;
+      yandexSdk.submitLeaderboardScore(lbScore);
     } catch {
       // ignore storage errors
     }

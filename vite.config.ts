@@ -5,6 +5,13 @@ function veraNoirMultiplayerPlugin(): Plugin {
   return {
     name: 'vera-noir-multiplayer-ws',
     configureServer(server) {
+      // Dev-only stub for Yandex Games /sdk.js so local preview has zero 404 console noise.
+      // Never bundled into dist/ — Yandex Games serves the real /sdk.js in production.
+      server.middlewares.use('/sdk.js', (_req, res) => {
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+        res.end('/* Local dev stub for Yandex Games /sdk.js */');
+      });
       if (server.httpServer) {
         const mp = attachMultiplayerWebSocket(server.httpServer, '/mp-ws');
         server.middlewares.use('/mp-health', (_req, res) => {
@@ -14,6 +21,11 @@ function veraNoirMultiplayerPlugin(): Plugin {
       }
     },
     configurePreviewServer(server) {
+      server.middlewares.use('/sdk.js', (_req, res) => {
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+        res.end('/* Local preview stub for Yandex Games /sdk.js */');
+      });
       if (server.httpServer) {
         attachMultiplayerWebSocket(server.httpServer, '/mp-ws');
       }
