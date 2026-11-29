@@ -1,4 +1,9 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { AudioSystem } from './audio';
 import {
   BUSINESSES,
@@ -25,6 +30,7 @@ import {
   CivilianActivity,
   ExplosiveProp,
   getRandomSidewalkSpawn,
+  getSmartCrowdSpawnNear,
   GrenadeProjectile,
   PetCompanion,
   PickupKind,
@@ -91,6 +97,10 @@ const BARTENDER_RUMORS = [
 
 export class Game {
   private renderer: THREE.WebGLRenderer;
+  private composer!: EffectComposer;
+  private bloomPass!: UnrealBloomPass;
+  private bloomEnabled = true;
+  private crowdStreamAccum = 0;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
 
@@ -287,13 +297,32 @@ export class Game {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.65));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 1.16;
     this.mountEl.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.25, 1480);
+    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.25, 1650);
+
+    // Vice City Definitive IBL Reflections (glossy car clearcoat, chrome trim & glass skyscraper reflections!)
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environment = envTex;
+    this.scene.environmentIntensity = 0.56;
+    pmrem.dispose();
+
+    // Vice City Post-Processing Pipeline: Selective Neon & Sunset Bloom + Filmic Output!
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(window.innerWidth, window.innerHeight),
+      0.32,
+      0.55,
+      0.86
+    );
+    this.composer.addPass(this.bloomPass);
+    this.composer.addPass(new OutputPass());
 
     const textures = createTextureLibrary();
     this.world = new CityWorld(this.scene, textures);
@@ -584,19 +613,34 @@ export class Game {
     // Plus a Cyberbike & Muscle parked right in Central Santa Vera for instant discovery!
     this.spawnVehicle('moto', LANDMARKS.garageSpawn.x + 18, LANDMARKS.garageSpawn.z + 12, Math.PI / 2, 'parked', 0x22c55e);
 
-    // 40 Ambient smart traffic cars (including Muscle V8s, Hypercars, Cyberbikes, Taxis, Vans & Cruisers!)
-    const trafficTypes: VehicleType[] = ['sedan', 'muscle', 'suv', 'sports', 'moto', 'van', 'supercar', 'sedan'];
-    for (let i = 0; i < 40; i++) {
+    // === 13–16. VICE CITY GRAND EXPANSION PARKED EXOTICS & MARINA SUB ===
+    // 13. Starfish Mansion Courtyard Supercar & South Starfish Yacht Pier Submarine «Нептун-7»!
+    this.spawnVehicle('supercar', 508, 376, 0, 'parked', 0xff2a6d);
+    this.spawnVehicle('sports', 588, 415, -Math.PI / 2, 'parked', 0xf8fafc);
+    this.spawnVehicle('sub', 556, 496, Math.PI, 'parked', 0xfacc15);
+    // 14. Little Havana Cuban Classic Muscle & Tropicana Cruiser!
+    this.spawnVehicle('muscle', -454, 415, Math.PI / 2, 'parked', 0xf97316);
+    this.spawnVehicle('hovercar', -596, 415, Math.PI / 2, 'parked', 0x2dd4bf);
+    // 15. Vice Point North: Ocean View Hotel Sports Coupe & Vice Point Mall Hypercar!
+    this.spawnVehicle('sports', 575, -455, 0, 'parked', 0xff2a6d);
+    this.spawnVehicle('supercar', 454, -396, Math.PI / 2, 'parked', 0x05d9e8);
+    // 16. Vera InterGlobal Movie Studios: Stunt Cyberbike & Classic Film Hero Car!
+    this.spawnVehicle('hovercar', -540, -536, Math.PI / 2, 'parked', 0xe879f9);
+    this.spawnVehicle('moto', -580, -536, 0, 'parked', 0xfacc15);
+
+    // 44 Ambient smart core-city traffic cars (Muscle V8s, Hypercars, Cyberbikes, Taxis, Vans & Calm Cruisers!)
+    const trafficTypes: VehicleType[] = ['sedan', 'muscle', 'suv', 'sports', 'moto', 'van', 'supercar', 'hovercar', 'sedan'];
+    for (let i = 0; i < 44; i++) {
       const axis: 'x' | 'z' = i % 2 === 0 ? 'x' : 'z';
       const roadIdx = (i % (ROAD_COORDS.length - 2)) + 1;
       const dir: 1 | -1 = i % 3 === 0 ? -1 : 1;
       const roadC = ROAD_COORDS[roadIdx];
-      const along = -220 + ((i * 41) % 440);
+      const along = -225 + ((i * 39) % 450);
       const x = axis === 'x' ? along : roadC + (dir > 0 ? -LANE_OFFSET : LANE_OFFSET);
       const z = axis === 'z' ? along : roadC + (dir > 0 ? LANE_OFFSET : -LANE_OFFSET);
       const yaw = axis === 'x' ? (dir > 0 ? Math.PI / 2 : -Math.PI / 2) : dir > 0 ? 0 : Math.PI;
-      const isTaxi = i % 6 === 1;
-      const isCalmPatrol = i % 12 === 11;
+      const isTaxi = i % 5 === 1;
+      const isCalmPatrol = i % 11 === 10;
       const vType: VehicleType = isCalmPatrol ? 'police' : isTaxi ? 'sedan' : trafficTypes[i % trafficTypes.length];
       const v = this.spawnVehicle(vType, x, z, yaw, 'traffic', isCalmPatrol ? 0x0f172a : undefined, isTaxi);
       v.sirenActive = false;
@@ -605,101 +649,242 @@ export class Game {
       v.aiDir = dir;
     }
 
-    // 62 Living Citizens across Sol-Beach, Pier, Club Mirage, Downtown & Sidewalks!
-    // 14 Beachgoers, Volleyball players & Boardwalk joggers strictly on dry Sol-Beach & Sunset Pier (zero NPCs on Golden Bridge!)
-    const beachSpots: [number, number, CivilianActivity][] = [
-      [274, -176, 'jog'],
-      [274, -108, 'jog'],
-      [274, -40, 'jog'],
-      [274, 30, 'jog'],
-      [274, 115, 'jog'],
-      [306, -42, 'beach_chill'], // Playing volleyball on North Sol-Beach Court!
-      [306, -34, 'beach_chill'], // Playing volleyball across the net!
-      [295, -80, 'beach_chill'],
-      [305, -22, 'beach_chill'],
-      [292, 55, 'beach_chill'],
-      [310, 125, 'beach_chill'],
-      [330, 0, 'walk'], // Walking along Grand Sunset Pier!
-      [360, -2, 'beach_chill'], // Watching the ocean on Sunset Pier!
-      [272, -62, 'beach_chill'], // Outside Beach Cafe
+    // 28 Regional Highway & Island Loop Traffic Vehicles (Grand Coastal Ring, Starfish Bridges, Little Havana, Vice Point & Highway-66!)
+    const regionalLoops: { type: VehicleType; taxi?: boolean; color?: number; pts: { x: number; z: number }[] }[] = [
+      // Grand Eastern Coastal & Island Loop: Palma Keys <-> Vice Point North <-> Starfish Island!
+      {
+        type: 'sports',
+        color: 0xff2a6d,
+        pts: [
+          { x: 565, z: -535 }, { x: 565, z: -352 }, { x: 565, z: -215 }, { x: 632, z: -215 },
+          { x: 632, z: 25 }, { x: 612, z: 180 }, { x: 612, z: 415 }, { x: 464, z: 415 },
+          { x: 464, z: 312 }, { x: 612, z: 312 }, { x: 612, z: 180 }, { x: 632, z: -140 },
+          { x: 505, z: -140 }, { x: 505, z: -215 }, { x: 565, z: -260 },
+        ],
+      },
+      // Golden Bridge <-> Palma Keys Resort Express
+      {
+        type: 'supercar',
+        color: 0x05d9e8,
+        pts: [
+          { x: 245, z: -140 }, { x: 485, z: -140 }, { x: 632, z: -140 },
+          { x: 632, z: 25 }, { x: 505, z: 25 }, { x: 505, z: -140 },
+        ],
+      },
+      // Southern Harbor & Starfish Bridge Loop: Little Havana <-> Fort Vera <-> Starfish Island!
+      {
+        type: 'muscle',
+        color: 0xf97316,
+        pts: [
+          { x: -615, z: 415 }, { x: -444, z: 415 }, { x: -140, z: 415 }, { x: 120, z: 415 },
+          { x: 345, z: 415 }, { x: 585, z: 415 }, { x: 585, z: 312 }, { x: 464, z: 312 },
+          { x: 464, z: 415 }, { x: 120, z: 415 }, { x: -350, z: 415 }, { x: -444, z: 488 }, { x: -615, z: 488 },
+        ],
+      },
+      // Northern Highway-66 Scenic Express: Vera Studios <-> San Valley <-> Vice Point Mall!
+      {
+        type: 'hovercar',
+        color: 0xfacc15,
+        pts: [
+          { x: -610, z: -545 }, { x: -245, z: -545 }, { x: 35, z: -545 }, { x: 340, z: -545 },
+          { x: 565, z: -545 }, { x: 565, z: -352 }, { x: 245, z: -352 }, { x: 245, z: -545 },
+          { x: -245, z: -545 }, { x: -575, z: -545 },
+        ],
+      },
+      // Western Industrial & Little Havana Loop: Steel City <-> Little Havana <-> Vera-Ring!
+      {
+        type: 'suv',
+        color: 0x38bdf8,
+        pts: [
+          { x: -574, z: -220 }, { x: -574, z: 165 }, { x: -574, z: 415 },
+          { x: -444, z: 415 }, { x: -444, z: 202 }, { x: -444, z: 314 }, { x: -574, z: 248 },
+        ],
+      },
     ];
-    for (const [bx, bz, act] of beachSpots) {
-      const safe = this.world.resolveCircleCollision(bx, bz, 0.7);
-      this.spawnActor('civilian', safe.x, safe.z, 'fists', 45, undefined, act, 'beach');
+    for (let li = 0; li < regionalLoops.length; li++) {
+      const loop = regionalLoops[li];
+      const carsOnLoop = li === 0 || li === 2 || li === 3 ? 6 : 5;
+      for (let k = 0; k < carsOnLoop; k++) {
+        const startIdx = Math.floor((k / carsOnLoop) * loop.pts.length) % loop.pts.length;
+        const p0 = loop.pts[startIdx];
+        const p1 = loop.pts[(startIdx + 1) % loop.pts.length];
+        const yaw = Math.atan2(p1.x - p0.x, p1.z - p0.z);
+        const isTaxi = (li + k) % 4 === 1;
+        const vType: VehicleType = isTaxi
+          ? 'sedan'
+          : k === 0
+          ? loop.type
+          : trafficTypes[(li * 3 + k) % trafficTypes.length];
+        const rv = this.spawnVehicle(vType, p0.x, p0.z, yaw, 'traffic', k === 0 ? loop.color : undefined, isTaxi);
+        rv.waypoints = loop.pts;
+        rv.waypointIdx = (startIdx + 1) % loop.pts.length;
+      }
     }
 
-    // Living NPCs across the 4 New Districts (Palma Keys Resort, Steel City, San Valley & Fort Vera)!
+    // 185+ Living Citizens across ALL 25 Districts (Sol-Beach, Starfish Island, Little Havana, Vice Point, Vera Studios, Downtown & Sidewalks!)
+    // 22 Beachgoers, Roller-Skaters, Tourists, Volleyball players & Boardwalk joggers strictly on dry Sol-Beach & Sunset Pier!
+    const beachSpots: [number, number, CivilianActivity, CharacterAppearance][] = [
+      [274, -176, 'roller_cruise', 'skater'],
+      [274, -108, 'jog', 'beach'],
+      [274, -40, 'roller_cruise', 'skater'],
+      [274, 30, 'jog', 'beach'],
+      [274, 115, 'roller_cruise', 'skater'],
+      [306, -42, 'beach_chill', 'beach'], // Playing volleyball on North Sol-Beach Court!
+      [306, -34, 'beach_chill', 'beach'], // Playing volleyball across the net!
+      [306, 68, 'beach_chill', 'beach'],  // Playing volleyball on South Court!
+      [306, 76, 'beach_chill', 'beach'],
+      [295, -80, 'beach_chill', 'beach'],
+      [305, -22, 'tourist_photo', 'tourist'],
+      [292, 55, 'beach_chill', 'beach'],
+      [310, 125, 'tourist_photo', 'tourist'],
+      [330, 0, 'walk', 'tourist'], // Walking along Grand Sunset Pier!
+      [360, -2, 'tourist_photo', 'tourist'], // Sightseeing on Sunset Pier!
+      [388, 2, 'beach_chill', 'beach'], // Near Ferris Wheel on Sunset Pier!
+      [272, -62, 'chat', 'beach'], // Outside Beach Cafe
+      [266, -74, 'phone_call', 'tourist'],
+      [266, 18, 'chat', 'skater'],
+      [266, 82, 'walk', 'beach'],
+      [300, -185, 'beach_chill', 'tourist'],
+      [304, 12, 'beach_chill', 'beach'],
+    ];
+    for (const [bx, bz, act, app] of beachSpots) {
+      const safe = this.world.resolveCircleCollision(bx, bz, 0.7);
+      this.spawnActor('civilian', safe.x, safe.z, 'fists', 45, undefined, act, app);
+    }
+
+    // Living NPCs across Expansion Districts (Palma Keys, Steel City, San Valley, Fort Vera, Chinatown, Bayside, Vista, Canyon + 4 NEW Vice City Districts!)
     const newDistrictNpcs: [number, number, CivilianActivity, CharacterAppearance][] = [
+      // Palma Keys, Steel City, San Valley & Fort Vera
       [568, -68, 'beach_chill', 'beach'],
       [608, -162, 'walk', 'suit'],
       [530, -34, 'walk', 'clubber'],
-      [584, -158, 'beach_chill', 'beach'],
+      [584, -158, 'tourist_photo', 'tourist'],
+      [554, -96, 'roller_cruise', 'skater'],
       [-544, 128, 'walk', 'vendor'],
       [-554, -92, 'walk', 'civilian'],
       [-146, -526, 'walk', 'civilian'],
       [118, -518, 'walk', 'vendor'],
       [62, 430, 'walk', 'civilian'],
       [-125, 428, 'walk', 'vendor'],
-      // Neon-Chinatown, Bayside Marina, Vista Heights & Canyon Speedway citizens!
+      // Neon-Chinatown, Bayside Marina, Vista Heights & Canyon Speedway
       [LANDMARKS.chinatownArch.x - 10, LANDMARKS.chinatownArch.z + 10, 'chat', 'vendor'],
       [LANDMARKS.chinatownArch.x + 12, LANDMARKS.chinatownArch.z - 10, 'walk', 'clubber'],
-      [296, 195, 'beach_chill', 'beach'], // Relaxing on Bayside Marina wooden promenade!
-      [320, 199, 'walk', 'suit'], // Strolling down Bayside Marina Yacht Pier!
-      [LANDMARKS.vistaLookout.x - 6, LANDMARKS.vistaLookout.z + 6, 'chat', 'suit'],
+      [LANDMARKS.chinatownArch.x - 18, LANDMARKS.chinatownArch.z - 12, 'phone_call', 'tourist'],
+      [296, 195, 'beach_chill', 'beach'],
+      [320, 199, 'tourist_photo', 'tourist'],
+      [332, 196, 'walk', 'suit'],
+      [LANDMARKS.vistaLookout.x - 6, LANDMARKS.vistaLookout.z + 6, 'tourist_photo', 'tourist'],
+      [LANDMARKS.vistaLookout.x + 8, LANDMARKS.vistaLookout.z + 4, 'chat', 'suit'],
       [LANDMARKS.canyonSpeedway.x + 12, LANDMARKS.canyonSpeedway.z - 64, 'dance', 'clubber'],
+      // === NEW DISTRICT #22: STARFISH ISLAND (Mansion Bodyguards, Millionaires & Yacht Guests!) ===
+      [498, 366, 'guard', 'bodyguard'],
+      [518, 366, 'guard', 'bodyguard'],
+      [536, 396, 'chat', 'suit'],
+      [552, 396, 'phone_call', 'suit'],
+      [544, 486, 'tourist_photo', 'tourist'],
+      [544, 502, 'beach_chill', 'beach'],
+      [482, 426, 'walk', 'suit'],
+      [588, 378, 'jog', 'skater'],
+      [512, 318, 'beach_chill', 'beach'], // Poolside behind Starfish Mansion!
+      // === NEW DISTRICT #23: LITTLE HAVANA & PLAZA TROPICANA (Cuban Dance Party, Market Vendors & Cruisers!) ===
+      [-436, 394, 'dance', 'clubber'],
+      [-444, 394, 'dance', 'clubber'],
+      [-456, 396, 'chat', 'clubber'],
+      [-515, 364, 'chat', 'vendor'],
+      [-528, 364, 'chat', 'vendor'],
+      [-502, 384, 'dance', 'tourist'],
+      [-526, 384, 'dance', 'civilian'],
+      [-520, 434, 'phone_call', 'vendor'],
+      [-488, 412, 'walk', 'civilian'],
+      [-560, 412, 'walk', 'tourist'],
+      [-472, 486, 'jog', 'civilian'],
+      // === NEW DISTRICT #24: VICE POINT NORTH RIVIERA (Mall Shoppers, Ocean View Tourists & North Beach Skaters!) ===
+      [446, -412, 'chat', 'tourist'],
+      [462, -412, 'phone_call', 'suit'],
+      [454, -402, 'walk', 'clubber'],
+      [584, -455, 'tourist_photo', 'tourist'],
+      [584, -445, 'chat', 'suit'],
+      [636, -455, 'roller_cruise', 'skater'],
+      [636, -395, 'roller_cruise', 'skater'],
+      [646, -420, 'beach_chill', 'beach'],
+      [646, -485, 'beach_chill', 'beach'],
+      [448, -334, 'chat', 'clubber'],
+      [462, -334, 'dance', 'clubber'],
+      // === NEW DISTRICT #25: VERA INTERGLOBAL MOVIE STUDIOS (Film Crew, Stars & Security!) ===
+      [-544, -534, 'guard', 'bodyguard'],
+      [-566, -558, 'chat', 'suit'],
+      [-574, -558, 'phone_call', 'clubber'],
+      [-618, -558, 'walk', 'vendor'],
+      [-514, -558, 'tourist_photo', 'tourist'],
+      [-520, -522, 'walk', 'suit'],
     ];
     for (const [nx, nz, act, app] of newDistrictNpcs) {
       const safe = this.world.resolveCircleCollision(nx, nz, 0.7);
       this.spawnActor('civilian', safe.x, safe.z, 'fists', 45, undefined, act, app);
     }
 
-    // 8 Nightlife Clubbers & Casino Guests socializing & dancing outside Club Mirage & Casino Palace!
+    // 14 Nightlife Clubbers & Casino Guests socializing & dancing outside Club Mirage, Casino Palace & Boutique!
     const nightlifeSpots: [number, number, CivilianActivity][] = [
       [66, -42, 'dance'],
       [74, -42, 'dance'],
       [69, -40, 'chat'],
       [73, -44, 'chat'],
+      [63, -44, 'dance'],
+      [77, -44, 'phone_call'],
       [205, 22, 'chat'],
       [215, 22, 'chat'],
+      [202, 16, 'tourist_photo'],
+      [218, 16, 'guard'],
       [136, -46, 'chat'],
       [144, -46, 'chat'],
+      [140, -40, 'phone_call'],
+      [132, -52, 'walk'],
     ];
     for (const [nx, nz, act] of nightlifeSpots) {
       const safe = this.world.resolveCircleCollision(nx, nz, 0.7);
-      this.spawnActor('civilian', safe.x, safe.z, 'fists', 45, undefined, act, 'clubber');
+      this.spawnActor('civilian', safe.x, safe.z, 'fists', 45, undefined, act, act === 'guard' ? 'bodyguard' : 'clubber');
     }
 
-    // 10 Downtown Commuters & Business Suits around Torre Veritas, Central Plaza & Federal Bank
-    const downtownSpots: [number, number][] = [
-      [-10, 14],
-      [12, 14],
-      [-14, -12],
-      [14, -12],
-      [-64, -116],
-      [-76, -116],
-      [14, -55],
-      [-18, -58],
-      [-26, 26],
-      [26, 26],
+    // 16 Downtown Commuters & Business Suits around Torre Veritas, Central Plaza & Federal Bank
+    const downtownSpots: [number, number, CivilianActivity][] = [
+      [-10, 14, 'walk'],
+      [12, 14, 'phone_call'],
+      [-14, -12, 'chat'],
+      [14, -12, 'walk'],
+      [-64, -116, 'walk'],
+      [-76, -116, 'phone_call'],
+      [14, -55, 'walk'],
+      [-18, -58, 'chat'],
+      [-26, 26, 'jog'],
+      [26, 26, 'walk'],
+      [0, -24, 'tourist_photo'],
+      [-22, 0, 'walk'],
+      [22, 0, 'phone_call'],
+      [-46, 82, 'chat'],
+      [-62, 86, 'walk'],
+      [82, 46, 'walk'],
     ];
-    for (const [dx, dz] of downtownSpots) {
+    for (const [dx, dz, act] of downtownSpots) {
       const safe = this.world.resolveCircleCollision(dx, dz, 0.7);
-      this.spawnActor('civilian', safe.x, safe.z, 'fists', 45, undefined, 'walk', 'suit');
+      this.spawnActor('civilian', safe.x, safe.z, 'fists', 45, undefined, act, 'suit');
     }
 
-    // 30 Sidewalk Walkers, Joggers & Chatting Citizens across the 49 blocks
-    for (let i = 0; i < 30; i++) {
+    // 82 Roaming Sidewalk Walkers, Joggers, Roller-Skaters, Tourists & Phone-Callers that stream dynamically across ALL 25 districts!
+    for (let i = 0; i < 82; i++) {
       const p = getRandomSidewalkSpawn();
       const safe = this.world.resolveCircleCollision(p.x, p.z, 0.7);
-      this.spawnActor('civilian', safe.x, safe.z, 'fists', 45);
+      const a = this.spawnActor('civilian', safe.x, safe.z, 'fists', 45);
+      a.isRoamingCrowd = true;
     }
 
-    // 4 Calm Beat-Patrol Police Officers guarding key Santa Vera landmarks (join pursuit on crime!)
+    // 6 Calm Beat-Patrol Police Officers guarding key Santa Vera landmarks (join pursuit on crime!)
     const beatPatrolSpots: [number, number][] = [
       [-64, 32],   // Police HQ Entrance
       [-66, -114], // Federal Bank
       [14, 18],    // Central Plaza
       [266, -24],  // Sol-Beach Boardwalk
+      [464, -404], // Vice Point Mall Security
+      [-462, 412], // Little Havana Patrol
     ];
     for (const [px, pz] of beatPatrolSpots) {
       const safe = this.world.resolveCircleCollision(px, pz, 0.7);
@@ -2253,14 +2438,18 @@ export class Game {
     this.audio.playUiClick();
 
     const district = getDistrictAt(this.player.x, this.player.z);
+    const rolePool = NPC_STREET_LINES[npc.appearance] ?? NPC_STREET_LINES.civilian;
     const allLines = Object.values(NPC_STREET_LINES).flat();
-    let line = allLines[Math.floor(Math.random() * allLines.length)] ?? 'Хороший день в Санта-Вере!';
-    if (this.missions.completedMissions.size >= MISSIONS.length && Math.random() < 0.45) {
+    let line =
+      (Math.random() < 0.72 && rolePool?.length
+        ? rolePool[Math.floor(Math.random() * rolePool.length)]
+        : allLines[Math.floor(Math.random() * allLines.length)]) ?? 'Хороший день в Санта-Вере!';
+    if (this.missions.completedMissions.size >= MISSIONS.length && Math.random() < 0.4) {
       const heroLines = [
         'Эй, это же вы поставили точку в деле Красса! Весь город говорит о вас!',
-        'После вашей зачистки в доках на набережной стало намного спокойнее. Уважаю!',
-        'Слышал, на острове Пальма-Кис и в Форт-Вере появились жирные контракты — глянь в Смартфон!',
-        'По всем 17 районам спрятаны 12 золотых кейсов — говорят, за них платят по $1,500!',
+        'На Острове Звёзд открыли ваш роскошный особняк «Старфиш-Пэлас» — настоящая легенда!',
+        'В Северной Ривьере открылся Мега-Молл «Вайс-Пойнт Плаза» и отель «Оушен-Вью»!',
+        `По всем 25 районам спрятано ${HIDDEN_BRIEFCASES.length} золотых кейсов — за каждый платят по $1,500!`,
       ];
       line = heroLines[Math.floor(Math.random() * heroLines.length)];
     }
@@ -2484,6 +2673,12 @@ export class Game {
       this.camera.aspect = window.innerWidth / window.innerHeight;
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(window.innerWidth, window.innerHeight);
+      if (this.composer) {
+        this.composer.setSize(window.innerWidth, window.innerHeight);
+      }
+      if (this.bloomPass) {
+        this.bloomPass.setSize(window.innerWidth, window.innerHeight);
+      }
     });
 
     window.addEventListener('keydown', (e) => {
@@ -3717,6 +3912,21 @@ export class Game {
   // MAIN SIMULATION LOOP
   // ==========================================
 
+  private renderFrame(): void {
+    if (this.bloomEnabled && this.composer && this.bloomPass) {
+      // Dynamic Vice City Neon & Golden-Sunset Bloom curve!
+      const h = this.world.timeOfDay;
+      const sunsetBoost = Math.max(0, 1 - Math.abs(h - 18.6) / 2.2) * 0.22;
+      const nightBoost = this.world.nightFactor * 0.28;
+      const stormBoost = this.world.weather === 'storm' ? 0.14 : this.world.weather === 'rain' ? 0.08 : 0;
+      this.bloomPass.strength = 0.2 + sunsetBoost + nightBoost + stormBoost;
+      this.bloomPass.threshold = THREE.MathUtils.lerp(0.88, 0.72, Math.min(1, this.world.nightFactor + sunsetBoost * 1.5));
+      this.composer.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
+  }
+
   private loop(now: number): void {
     requestAnimationFrame((t) => this.loop(t));
     const rawDt = (now - this.lastFrameTime) / 1000;
@@ -3768,7 +3978,7 @@ export class Game {
       this.world.update(dt, this.elapsed, 40, -10);
       this.updateTrafficOnly(dt);
       this.audio.update(dt, false, 0, false, false, 0, true);
-      this.renderer.render(this.scene, this.camera);
+      this.renderFrame();
       return;
     }
 
@@ -3778,7 +3988,7 @@ export class Game {
       this.updateTrafficOnly(dt);
       this.particles.update(dt, this.elapsed);
       this.audio.update(dt, false, 0, false, false, 0, true);
-      this.renderer.render(this.scene, this.camera);
+      this.renderFrame();
       return;
     }
 
@@ -3795,7 +4005,7 @@ export class Game {
       }
       this.world.update(dt * 0.15, this.elapsed, this.player.x, this.player.z);
       this.audio.update(dt, false, 0, false, false, 0, true);
-      this.renderer.render(this.scene, this.camera);
+      this.renderFrame();
       return;
     }
 
@@ -3821,12 +4031,12 @@ export class Game {
         this.hud.hideBanner();
         this.setMode('playing');
       }
-      this.renderer.render(this.scene, this.camera);
+      this.renderFrame();
       return;
     }
 
     this.updateGameplay(dt);
-    this.renderer.render(this.scene, this.camera);
+    this.renderFrame();
   }
 
   private updateMenuOrbit(dt: number): void {
@@ -4027,29 +4237,33 @@ export class Game {
 
     this.livingEventTimer -= dt;
     if (this.livingEventTimer > 0) return;
-    this.livingEventTimer = 42 + Math.random() * 24;
+    this.livingEventTimer = 28 + Math.random() * 18;
 
     const roll = Math.random();
     if (this.world.nightFactor > 0.35 && roll < 0.45) {
       this.fireworkBurstsLeft = 6;
       this.fireworkTimer = 0.1;
-      this.hud.showToast('🎆 Над Гранд-Пирсом Сол-Бич начался праздничный салют!', '#f472b6');
-    } else if (roll < 0.75) {
-      // Spawn a passing bonus Armored Cash Pickup near Central Plaza / Sol-Beach!
+      this.hud.showToast('🎆 Над Гранд-Пирсом Сол-Бич и Островом Звёзд начался праздничный салют!', '#f472b6');
+    } else if (roll < 0.72) {
+      // Spawn a passing bonus Armored Cash Pickup near major vibrant hubs!
       const spots = [
         { x: 35, z: -35, label: 'Центральном проспекте' },
         { x: 245, z: -20, label: 'Набережной Сол-Бич' },
-        { x: -35, z: 35, label: 'Проспекте Веритас' },
+        { x: 544, z: 415, label: 'Бульваре Острова Звёзд' },
+        { x: -490, z: 415, label: 'Плазе Маленькой Гаваны' },
+        { x: 565, z: -455, label: 'Проспекте Вайс-Пойнт' },
       ];
       const spot = spots[Math.floor(Math.random() * spots.length)];
       this.spawnPickup('cash', spot.x + 8, spot.z + 8, 950);
       this.hud.showToast(`💼 Уличное событие: инкассатор уронил кейс ($950) на ${spot.label}!`, '#facc15');
     } else {
-      // Ambient street life pulse
+      // Ambient Vice City street life pulse
       const flavors = [
-        '🚁 Новостной вертолёт Санта-Веры ведёт съёмку над Torre Veritas!',
-        '🌴 На пляже Сол-Бич кипит волейбольный матч и работает пляжное кафе [E]!',
-        '🚕 На проспектах час пик — такси «Санта-Вера» и патрули дежурят на перекрёстках.',
+        '✈️ Над Сол-Бич и Островом Звёзд пролетает рекламный самолёт с баннером «VICE VERA 1986»!',
+        '🌴 На Плазе Тропикана в Маленькой Гаване кипит уличная дискотека и открыт клуб «Тропикана» [E]!',
+        '🛍️ В Северной Ривьере открылся Мега-Молл «Вайс-Пойнт Плаза» и автокинотеатр «Сансет Драйв-Ин»!',
+        '🏛️ По мосту из Форт-Веры теперь можно проехать прямо к Особняку «Старфиш-Пэлас» на Острове Звёзд!',
+        '🎬 На Киностудии «Вера Интерглобал» на северо-западе идут съёмки боевика!',
       ];
       this.hud.showToast(flavors[Math.floor(Math.random() * flavors.length)], '#38bdf8');
     }
@@ -4589,6 +4803,33 @@ export class Game {
     const actorCullSq = this.actorCullDist * this.actorCullDist;
     const actorLodSq = (this.actorCullDist * 0.62) * (this.actorCullDist * 0.62);
     const guestMirror = this.mp.isGuestMirrorMode();
+
+    // Dynamic Living Crowd Streaming: recycle far-away (>158m) roaming pedestrians onto bustling sidewalks/promenades around the player across ALL 25 districts!
+    this.crowdStreamAccum += dt;
+    if (!guestMirror && !this.interiors.isInside() && this.crowdStreamAccum >= 0.85) {
+      this.crowdStreamAccum = 0;
+      let recycled = 0;
+      const recycleDistSq = 158 * 158;
+      for (let i = 0; i < this.actors.length && recycled < 5; i++) {
+        const a = this.actors[i];
+        if (!a.isRoamingCrowd || !a.alive || a.role !== 'civilian' || a.missionTag) continue;
+        const dSq = (a.x - this.player.x) * (a.x - this.player.x) + (a.z - this.player.z) * (a.z - this.player.z);
+        if (dSq > recycleDistSq) {
+          const spot = getSmartCrowdSpawnNear(this.player.x, this.player.z, this.world);
+          if (spot) {
+            a.x = spot.x;
+            a.z = spot.z;
+            a.panicTimer = 0;
+            a.tumbleTimer = 0;
+            a.walkDirX = Math.random() > 0.5 ? 1 : -1;
+            a.walkDirZ = Math.random() > 0.5 ? 0 : Math.random() > 0.5 ? 1 : -1;
+            if (a.walkDirZ !== 0) a.walkDirX = 0;
+            a.rig.root.position.set(a.x, 0, a.z);
+            recycled++;
+          }
+        }
+      }
+    }
 
     for (let i = this.actors.length - 1; i >= 0; i--) {
       const a = this.actors[i];
@@ -5813,6 +6054,13 @@ export class Game {
     const dpr = Math.max(0.55, this.getBaseTargetDpr() * scale);
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(window.innerWidth, window.innerHeight);
+    if (this.composer) {
+      this.composer.setPixelRatio(dpr);
+      this.composer.setSize(window.innerWidth, window.innerHeight);
+    }
+    if (this.bloomPass) {
+      this.bloomPass.setSize(window.innerWidth, window.innerHeight);
+    }
   }
 
   private applySettings(rerenderUi = false): void {
@@ -5825,9 +6073,10 @@ export class Game {
       muted: this.settings.muted,
     });
 
-    // 2. Renderer quality, shadows, entity culling distances, particle budget & draw distance
+    // 2. Renderer quality, Vice City Bloom, shadows, entity culling distances, particle budget & draw distance
     const q = this.settings.graphicsQuality;
     if (!this.settings.autoFps) this.dynamicDprScale = 1.0;
+    this.bloomEnabled = q === 'high' || q === 'medium';
     this.applyEffectivePixelRatio();
 
     const shadowsOn = q === 'medium' || q === 'high';
@@ -5837,11 +6086,11 @@ export class Game {
     }
     this.world.setGraphicsProfile(q);
 
-    this.actorCullDist = q === 'ultra_fps' ? 75 : q === 'low' ? 94 : q === 'medium' ? 115 : 135;
-    this.vehCullDist = q === 'ultra_fps' ? 130 : q === 'low' ? 155 : q === 'medium' ? 185 : 220;
-    this.particles.setMaxParticles(q === 'ultra_fps' ? 65 : q === 'low' ? 95 : q === 'medium' ? 140 : 180);
+    this.actorCullDist = q === 'ultra_fps' ? 88 : q === 'low' ? 110 : q === 'medium' ? 132 : 155;
+    this.vehCullDist = q === 'ultra_fps' ? 140 : q === 'low' ? 170 : q === 'medium' ? 205 : 245;
+    this.particles.setMaxParticles(q === 'ultra_fps' ? 75 : q === 'low' ? 110 : q === 'medium' ? 160 : 210);
 
-    this.camera.far = q === 'ultra_fps' ? 660 : q === 'low' ? 880 : q === 'medium' ? 1180 : 1480;
+    this.camera.far = q === 'ultra_fps' ? 740 : q === 'low' ? 980 : q === 'medium' ? 1320 : 1650;
     this.camera.fov = this.settings.fov;
     this.camera.updateProjectionMatrix();
 

@@ -20,6 +20,9 @@ export type CharacterAppearance =
   | 'vendor'
   | 'clubber'
   | 'medic'
+  | 'tourist'
+  | 'skater'
+  | 'bodyguard'
   | 'civilian';
 
 export type IdlePose =
@@ -373,6 +376,30 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
     torsoColor = 0xf8fafc;
     pantsColor = 0x0284c7;
     accentColor = 0xef4444;
+  } else if (appearance === 'tourist') {
+    // Classic 80s Vice City Hawaiian tourist!
+    const hawaiiShirts = [0x06b6d4, 0xfb7185, 0xfacc15, 0x34d399, 0xf472b6, 0x38bdf8];
+    const touristShorts = [0xfef3c7, 0xdbeafe, 0xfde68a, 0xe2e8f0];
+    torsoColor = hawaiiShirts[seed % hawaiiShirts.length];
+    pantsColor = touristShorts[(seed * 3) % touristShorts.length];
+    accentColor = 0xff2a6d;
+    hasShades = true;
+    hasHat = seed % 2 === 0;
+    hatColor = 0xfde68a;
+  } else if (appearance === 'skater') {
+    // Iconic Ocean Beach neon roller-skater!
+    const neonTops = [0xff2a6d, 0x05d9e8, 0xa855f7, 0xfef08a, 0x22d3ee];
+    torsoColor = neonTops[seed % neonTops.length];
+    pantsColor = seed % 2 === 0 ? 0xf8fafc : 0x1e1b4b;
+    accentColor = 0xfde047;
+    hasShades = true;
+  } else if (appearance === 'bodyguard') {
+    // White pastel Vice City mansion suit (Lance Vance / Starfish Estate guard!)
+    torsoColor = seed % 2 === 0 ? 0xf8fafc : 0xe2e8f0;
+    pantsColor = 0xf1f5f9;
+    accentColor = seed % 2 === 0 ? 0x06b6d4 : 0xf43f5e;
+    hasShades = true;
+    scale = 1.06;
   } else {
     torsoColor = CIV_SHIRTS[seed % CIV_SHIRTS.length];
     pantsColor = CIV_PANTS[(seed * 3) % CIV_PANTS.length];
@@ -381,18 +408,29 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
 
   root.scale.setScalar(scale);
 
-  const torsoMat = new THREE.MeshStandardMaterial({ color: torsoColor, roughness: 0.58, metalness: 0.12 });
-  const pantsMat = new THREE.MeshStandardMaterial({ color: pantsColor, roughness: 0.72, metalness: 0.06 });
-  const skinMat = new THREE.MeshStandardMaterial({ color: skinColor, roughness: 0.55 });
-  const accentMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.42, metalness: 0.1 });
+  const torsoMat = new THREE.MeshStandardMaterial({ color: torsoColor, roughness: 0.54, metalness: 0.14 });
+  const pantsMat = new THREE.MeshStandardMaterial({ color: pantsColor, roughness: 0.68, metalness: 0.08 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: skinColor, roughness: 0.52 });
+  const accentMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.4, metalness: 0.12 });
   const shoeMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.55, metalness: 0.18 });
   const soleMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.75 });
   const leatherMat = new THREE.MeshStandardMaterial({ color: 0x111318, roughness: 0.45, metalness: 0.25 });
   const goldMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.88, roughness: 0.22 });
 
-  const isFemale = appearance === 'viki' || appearance === 'elena' || (appearance === 'civilian' && seed % 3 === 1) || (appearance === 'clubber' && seed % 2 === 1);
-  const isSuited = appearance === 'danny' || appearance === 'boss' || appearance === 'suit' || appearance === 'syndicate';
-  const hasHolster = appearance === 'player' || appearance === 'mateo' || appearance === 'viki' || appearance === 'danny' || appearance === 'police' || appearance === 'gromov' || appearance === 'swat' || appearance === 'syndicate' || appearance === 'boss';
+  const isFemale =
+    appearance === 'viki' ||
+    appearance === 'elena' ||
+    (appearance === 'civilian' && seed % 3 === 1) ||
+    (appearance === 'clubber' && seed % 2 === 1) ||
+    (appearance === 'skater' && seed % 2 === 0) ||
+    (appearance === 'tourist' && seed % 2 === 1);
+  const isSuited =
+    appearance === 'danny' ||
+    appearance === 'boss' ||
+    appearance === 'suit' ||
+    appearance === 'syndicate' ||
+    appearance === 'bodyguard';
+  const hasHolster = appearance === 'player' || appearance === 'mateo' || appearance === 'viki' || appearance === 'danny' || appearance === 'police' || appearance === 'gromov' || appearance === 'swat' || appearance === 'syndicate' || appearance === 'boss' || appearance === 'bodyguard';
 
   // === SCULPTED ARTICULATED LEGS (Tapered Thighs, Knee Caps, Calves & Styled Shoes) ===
   const buildLeg = (side: -1 | 1): THREE.Group => {
@@ -428,6 +466,19 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
       const kneePad = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.12, 0.09), leatherMat);
       kneePad.position.set(0, -0.37, 0.07);
       leg.add(kneePad);
+    } else if (appearance === 'skater') {
+      // Glowing neon quad-roller wheels under each shoe!
+      const wheelMat = new THREE.MeshStandardMaterial({
+        color: 0xff2a6d,
+        emissive: 0xff2a6d,
+        emissiveIntensity: 0.6,
+        roughness: 0.35,
+      });
+      for (const wz of [-0.04, 0.14]) {
+        const wMesh = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.05, 0.06), wheelMat);
+        wMesh.position.set(0, -0.8, wz);
+        leg.add(wMesh);
+      }
     }
     return leg;
   };
@@ -1298,29 +1349,38 @@ export function createVehicleMesh(type: VehicleType, colorHex?: number, isTaxi =
   const bodyGroup = new THREE.Group();
   root.add(bodyGroup);
 
+  const isGlossy =
+    type === 'sports' ||
+    type === 'supercar' ||
+    type === 'boss' ||
+    type === 'moto' ||
+    type === 'muscle' ||
+    type === 'hovercar';
   const paintMat = new THREE.MeshStandardMaterial({
     color,
-    roughness: type === 'sports' || type === 'supercar' || type === 'boss' || type === 'moto' ? 0.2 : 0.35,
-    metalness: type === 'sports' || type === 'supercar' || type === 'boss' || type === 'moto' ? 0.68 : 0.45,
+    roughness: isGlossy ? 0.14 : 0.24,
+    metalness: isGlossy ? 0.72 : 0.48,
+    envMapIntensity: 1.45,
   });
   const paintMaterials = [paintMat];
 
-  const trimMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.7, metalness: 0.25 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.58, metalness: 0.32 });
   const glassMat = new THREE.MeshStandardMaterial({
-    color: type === 'boss' ? 0x050810 : 0x1a2838,
-    roughness: 0.12,
-    metalness: 0.85,
+    color: type === 'boss' ? 0x050810 : 0x13263a,
+    roughness: 0.06,
+    metalness: 0.94,
+    envMapIntensity: 1.75,
   });
   const headlightMat = new THREE.MeshStandardMaterial({
     color: 0xfff8dc,
-    emissive: 0xffeeb0,
-    emissiveIntensity: 1.5,
+    emissive: 0xffe4a0,
+    emissiveIntensity: 1.9,
   });
   const headlights = [headlightMat];
   const brakeLightMat = new THREE.MeshStandardMaterial({
     color: 0xdc2626,
-    emissive: 0xef4444,
-    emissiveIntensity: 0.7,
+    emissive: 0xff2a4b,
+    emissiveIntensity: 1.05,
   });
   const brakeLights = [brakeLightMat];
 

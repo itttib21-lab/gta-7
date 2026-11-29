@@ -171,6 +171,8 @@ export class Vehicle {
   public repairAndRepaint(newColorHex?: number): void {
     this.hp = this.maxHp;
     this.destroyed = false;
+    this.waterlogged = false;
+    this.waterSubmergeTimer = 0;
     this.burningTimer = 0;
     this.nitro = 100;
     const color =
@@ -507,6 +509,101 @@ export class Vehicle {
     this.aiHornCooldown = Math.max(0, this.aiHornCooldown - dt);
     this.aiPanicTimer = Math.max(0, this.aiPanicTimer - dt);
     this.aiOvertakeTimer = Math.max(0, this.aiOvertakeTimer - dt);
+
+    // 0. Regional Highway / Island Loop Traffic Mode (bridges, Starfish Island, Palma Keys, Vice Point, Little Havana, Highway-66!)
+    if (this.waypoints.length >= 2) {
+      if (this.aiRecoverTimer > 0) {
+        this.aiRecoverTimer -= dt;
+        this.driveWithControls(dt, -0.55, this.aiUnstickSign * 0.85, false, false, world, particles);
+        if (this.aiRecoverTimer <= 0) {
+          this.aiStuckTimer = 0;
+          this.aiUnstickSign = this.aiUnstickSign > 0 ? -1 : 1;
+        }
+        return;
+      }
+
+      const wp = this.waypoints[this.waypointIdx % this.waypoints.length];
+      const dx = wp.x - this.x;
+      const dz = wp.z - this.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 11.5) {
+        this.waypointIdx = (this.waypointIdx + 1) % this.waypoints.length;
+      }
+      const nextWp = this.waypoints[this.waypointIdx % this.waypoints.length];
+      const ndx = nextWp.x - this.x;
+      const ndz = nextWp.z - this.z;
+      const desiredYaw = Math.atan2(ndx, ndz);
+      const diff = normalizeAngle(desiredYaw - this.yaw);
+      const steer = THREE.MathUtils.clamp(diff * 2.1, -1, 1);
+
+      const fwdX = Math.sin(this.yaw);
+      const fwdZ = Math.cos(this.yaw);
+      const rightX = Math.cos(this.yaw);
+      const rightZ = -Math.sin(this.yaw);
+
+      // Polite obstacle & pedestrian check along highway route
+      let blocked = false;
+      let slowDown = false;
+      for (let i = 0; i < allVehicles.length; i++) {
+        const other = allVehicles[i];
+        if (other === this) continue;
+        const odx = other.x - this.x;
+        const odz = other.z - this.z;
+        const along = odx * fwdX + odz * fwdZ;
+        if (along > 0.5 && along < 21) {
+          const lat = Math.abs(odx * rightX + odz * rightZ);
+          if (lat < 3.4) {
+            if (along < 11) blocked = true;
+            else slowDown = true;
+          }
+        }
+      }
+      const pdx = playerX - this.x;
+      const pdz = playerZ - this.z;
+      const pAlong = pdx * fwdX + pdz * fwdZ;
+      if (pAlong > 0.4 && pAlong < 15 && Math.abs(pdx * rightX + pdz * rightZ) < 3.4) {
+        blocked = true;
+      }
+      if (!blocked && pedestrians) {
+        for (let i = 0; i < pedestrians.length; i++) {
+          const ped = pedestrians[i];
+          if (!ped.alive) continue;
+          const adx = ped.x - this.x;
+          const adz = ped.z - this.z;
+          const aAlong = adx * fwdX + adz * fwdZ;
+          if (aAlong > 0.4 && aAlong < 11 && Math.abs(adx * rightX + adz * rightZ) < 2.6) {
+            blocked = true;
+            break;
+          }
+        }
+      }
+
+      if (blocked) {
+        if (this.aiHornCooldown <= 0 && onHonk) {
+          onHonk(this);
+          this.aiHornCooldown = 3.5 + Math.random() * 2.5;
+        }
+        this.aiStuckTimer = Math.max(0, this.aiStuckTimer - dt);
+        this.driveWithControls(dt, 0, steer * 0.4, true, false, world, particles);
+        return;
+      }
+
+      if (Math.abs(this.speed) < 1.2) {
+        this.aiStuckTimer += dt;
+        if (this.aiStuckTimer > 2.2) {
+          this.aiRecoverTimer = 1.0;
+          return;
+        }
+      } else {
+        this.aiStuckTimer = Math.max(0, this.aiStuckTimer - dt * 2);
+      }
+
+      const cruise = this.type === 'sports' || this.type === 'supercar' ? 19.5 : 15.5;
+      const targetSpd = slowDown ? cruise * 0.45 : Math.abs(diff) > 0.65 ? cruise * 0.52 : cruise;
+      const throttle = this.speed < targetSpd ? 0.68 : 0.08;
+      this.driveWithControls(dt, throttle, steer, this.speed > targetSpd + 3.5, false, world, particles);
+      return;
+    }
 
     // 1. Auto-snap to nearest real road if knocked far off-lane by a collision
     const curRoadCoord = ROAD_COORDS[this.aiRoadIndex] ?? 35;

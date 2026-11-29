@@ -24,17 +24,17 @@ export const BLOCK_SIZE = 54;
 export const LANE_OFFSET = 3.8;
 
 export const WORLD_BOUNDS = {
-  minX: -670,
-  maxX: 675,
-  minZ: -640,
-  maxZ: 530,
+  minX: -685,
+  maxX: 690,
+  minZ: -650,
+  maxZ: 540,
 };
 
 export const OCEAN_BOUNDS = {
-  minX: -690,
-  maxX: 840,
-  minZ: -660,
-  maxZ: 740,
+  minX: -710,
+  maxX: 860,
+  minZ: -670,
+  maxZ: 760,
 };
 
 export const LANDMARKS = {
@@ -101,6 +101,19 @@ export const LANDMARKS = {
   vistaVilla: { x: 265, z: -395 },
   canyonSpeedway: { x: -575, z: -365 },
   dannyBunker: { x: -535, z: -315 },
+  // === 4 NEW VICE CITY GRAND EXPANSION DISTRICTS (25 DISTRICTS TOTAL!) ===
+  starfishMansion: { x: 508, z: 368 },
+  starfishPlaza: { x: 544, z: 415 },
+  starfishPier: { x: 544, z: 496 },
+  littleHavanaPlaza: { x: -515, z: 396 },
+  clubTropicana: { x: -448, z: 398 },
+  havanaCafe: { x: -520, z: 432 },
+  havanaCustoms: { x: -606, z: 432 },
+  vicePointMall: { x: 454, z: -412 },
+  oceanViewHotel: { x: 602, z: -455 },
+  sunsetDriveIn: { x: 448, z: -328 },
+  veraStudiosGate: { x: -540, z: -535 },
+  veraStudiosLot: { x: -575, z: -568 },
 } as const;
 
 export const INTERACTIVE_BUILDINGS: InteractiveBuildingDef[] = [
@@ -355,6 +368,72 @@ export const INTERACTIVE_BUILDINGS: InteractiveBuildingDef[] = [
     colorHex: 0xfb923c,
     icon: '🍔',
   },
+  // === VICE CITY GRAND EXPANSION INTERIORS ===
+  {
+    id: 'starfish_mansion',
+    type: 'safehouse',
+    name: 'Особняк «Старфиш-Пэлас»',
+    subtitle: 'Люкс-резиденция • Сон • Гардероб • Сохранение',
+    district: 'Остров Звёзд',
+    x: LANDMARKS.starfishMansion.x,
+    z: LANDMARKS.starfishMansion.z,
+    radius: 5.2,
+    color: '#f472b6',
+    colorHex: 0xf472b6,
+    icon: '🏛️',
+  },
+  {
+    id: 'club_tropicana',
+    type: 'club',
+    name: 'Клуб «Тропикана»',
+    subtitle: 'Латинский дэнс • Бар (+HP) • Слухи Маленькой Гаваны',
+    district: 'Маленькая Гавана',
+    x: LANDMARKS.clubTropicana.x,
+    z: LANDMARKS.clubTropicana.z,
+    radius: 4.8,
+    color: '#ec4899',
+    colorHex: 0xec4899,
+    icon: '🌴',
+  },
+  {
+    id: 'havana_cafe',
+    type: 'cafe',
+    name: 'Кафе «Гавана Эспрессо»',
+    subtitle: 'Кубинский кофе (+HP) • Уличная кухня',
+    district: 'Маленькая Гавана',
+    x: LANDMARKS.havanaCafe.x,
+    z: LANDMARKS.havanaCafe.z,
+    radius: 4.6,
+    color: '#fb923c',
+    colorHex: 0xfb923c,
+    icon: '☕',
+  },
+  {
+    id: 'havana_customs',
+    type: 'tuning',
+    name: 'Мастерская «Гавана Кастомс»',
+    subtitle: 'Тюнинг • Покраска • Сброс звёзд розыска',
+    district: 'Маленькая Гавана',
+    x: LANDMARKS.havanaCustoms.x,
+    z: LANDMARKS.havanaCustoms.z,
+    radius: 5.5,
+    color: '#06b6d4',
+    colorHex: 0x06b6d4,
+    icon: '🔧',
+  },
+  {
+    id: 'vice_point_mall',
+    type: 'boutique',
+    name: 'ТЦ «Вайс-Пойнт Плаза»',
+    subtitle: 'Курортная мода 80-х • Костюмы и аксессуары',
+    district: 'Северная Ривьера Вайс-Пойнт',
+    x: LANDMARKS.vicePointMall.x,
+    z: LANDMARKS.vicePointMall.z,
+    radius: 5.2,
+    color: '#2dd4bf',
+    colorHex: 0x2dd4bf,
+    icon: '🛍️',
+  },
 ];
 
 export const OUTFIT_STYLES: Record<OutfitStyleId, OutfitStyleDef> = {
@@ -493,6 +572,10 @@ export const BUSINESSES: BusinessDef[] = [
 ];
 
 export const DISTRICTS: District[] = [
+  { id: 'starfish_island', name: 'Остров Звёзд (Резиденции)', minX: 410, maxX: 690, minZ: 275, maxZ: 530, accent: '#f472b6' },
+  { id: 'little_havana', name: 'Маленькая Гавана и Плаза Тропикана', minX: -685, maxX: -355, minZ: 338, maxZ: 535, accent: '#fb923c' },
+  { id: 'vice_point_north', name: 'Северная Ривьера «Вайс-Пойнт»', minX: 345, maxX: 690, minZ: -610, maxZ: -268, accent: '#2dd4bf' },
+  { id: 'vera_studios', name: 'Киностудия «Вера Интерглобал»', minX: -685, maxX: -435, minZ: -630, maxZ: -465, accent: '#e879f9' },
   { id: 'canyon_speedway', name: 'Каньон-Спидвей и Склад-13', minX: -690, maxX: -485, minZ: -465, maxZ: -268, accent: '#facc15' },
   { id: 'vista_heights', name: 'Виста-Хайтс (Виллы на холме)', minX: 105, maxX: 365, minZ: -465, maxZ: -268, accent: '#a855f7' },
   { id: 'neon_chinatown', name: 'Неон-Чайнатаун', minX: -268, maxX: -105, minZ: -268, maxZ: -105, accent: '#f43f5e' },
@@ -1194,10 +1277,17 @@ export const STREET_INTERACTABLES: StreetInteractableDef[] = [
   { id: 'phone_neon', kind: 'payphone', name: 'Таксофон «Срочный заказ» (Неон)', x: 86, z: -42, yaw: -Math.PI / 2, radius: 2.8, icon: '📞', color: '#ec4899' },
   { id: 'phone_steel', kind: 'payphone', name: 'Таксофон «Срочный заказ» (Сталь-Сити)', x: -552, z: 132, yaw: Math.PI / 2, radius: 2.8, icon: '📞', color: '#f97316' },
   { id: 'phone_palma', kind: 'payphone', name: 'Таксофон «Срочный заказ» (Пальма-Кис)', x: 516, z: -130, yaw: Math.PI / 2, radius: 2.8, icon: '📞', color: '#2dd4bf' },
+  // Vice City Grand Expansion street interactables!
+  { id: 'atm_starfish', kind: 'atm', name: 'Банкомат «Старфиш»', x: 560, z: 404, yaw: 0, radius: 2.8, icon: '🏧', color: '#f472b6' },
+  { id: 'atm_vicepoint', kind: 'atm', name: 'Банкомат «Вайс-Пойнт Плаза»', x: 472, z: -404, yaw: Math.PI, radius: 2.8, icon: '🏧', color: '#2dd4bf' },
+  { id: 'vend_havana', kind: 'vending', name: 'Автомат «Vera-Cola» Гавана', x: -502, z: 404, yaw: Math.PI, radius: 2.6, icon: '🥤', color: '#fb923c' },
+  { id: 'bench_starfish', kind: 'bench', name: 'Смотровая скамейка Острова Звёзд', x: 544, z: 492, yaw: 0, radius: 3.0, icon: '🌅', color: '#f472b6', viewTarget: { x: 508, y: 14, z: 344 } },
+  { id: 'bench_vicepoint', kind: 'bench', name: 'Набережная Оушен-Вью', x: 634, z: -455, yaw: Math.PI / 2, radius: 3.0, icon: '🌴', color: '#2dd4bf', viewTarget: { x: 720, y: 12, z: -455 } },
+  { id: 'phone_havana', kind: 'payphone', name: 'Таксофон «Срочный заказ» (Гавана)', x: -475, z: 404, yaw: 0, radius: 2.8, icon: '📞', color: '#fb923c' },
 ];
 
 // ==========================================
-// 12 HIDDEN GOLD BRIEFCASES ACROSS ALL 17 DISTRICTS (+$1,500 EACH!)
+// 16 HIDDEN GOLD BRIEFCASES ACROSS ALL 25 DISTRICTS (+$1,500 EACH!)
 // ==========================================
 export const HIDDEN_BRIEFCASES: HiddenBriefcaseDef[] = [
   { id: 1, district: 'Центральный парк', x: -18, z: -18, reward: 1500 },
@@ -1212,9 +1302,17 @@ export const HIDDEN_BRIEFCASES: HiddenBriefcaseDef[] = [
   { id: 10, district: 'Остров «Пальма-Кис»', x: 576, z: -152, reward: 1500 },
   { id: 11, district: 'Пригород «Сан-Валли»', x: 255, z: -576, reward: 1500 },
   { id: 12, district: 'Причал «Форт-Вера»', x: 118, z: 468, reward: 1500 },
+  { id: 13, district: 'Особняк «Остров Звёзд»', x: 508, z: 322, reward: 1500 },
+  { id: 14, district: 'Плаза «Маленькая Гавана»', x: -515, z: 374, reward: 1500 },
+  { id: 15, district: 'Северная Ривьера «Вайс-Пойнт»', x: 632, z: -415, reward: 1500 },
+  { id: 16, district: 'Киностудия «Вера Интерглобал»', x: -618, z: -572, reward: 1500 },
 ];
 
 export const TAXI_DESTINATIONS = [
+  { name: 'Особняк «Остров Звёзд»', x: 508, z: 392 },
+  { name: 'ТЦ «Вайс-Пойнт Плаза» (Северная Ривьера)', x: 454, z: -385 },
+  { name: 'Маленькая Гавана (Клуб «Тропикана»)', x: -468, z: 415 },
+  { name: 'Киностудия «Вера Интерглобал»', x: -540, z: -545 },
   { name: 'Казино «Сол-Бич Палас»', x: 210, z: 18 },
   { name: 'Клуб «Мираж» (Неон-Драйв)', x: 70, z: -48 },
   { name: 'Аэропорт Санта-Вера (SVX)', x: -332, z: -12 },
@@ -1229,30 +1327,44 @@ export const TAXI_DESTINATIONS = [
 
 export const NPC_STREET_LINES: Record<string, string[]> = {
   beach: [
-    'Привет! Видел новый вантовый мост до острова Пальма-Кис? На закате там потрясающий вид!',
-    'Если захочешь передохнуть — сядь на скамейку в конце пирса, сразу силы возвращаются.',
-    'Говорят, где-то на Острове Маяка и на Пальма-Кис спрятаны золотые кейсы — по полторы тысячи в каждом!',
+    'Обалдеть, какой сегодня розовый закат над Сол-Бич! Настоящий Вайс-Сити!',
+    'Видел особняки на Острове Звёзд? Туда теперь ведут мосты из Форт-Веры и с Пальма-Кис!',
+    'На северном побережье открыли ТЦ «Вайс-Пойнт Плаза» и отель «Оушен-Вью» — там шикарный неон ночью!',
+    'Если захочешь передохнуть — сядь на скамейку в конце пирса или на набережной Оушен-Вью.',
+  ],
+  tourist: [
+    'Вау, сфотографируйте меня на фоне пальм и самолёта с баннером! Обожаю этот город!',
+    'Мы прилетели из Майами в Санта-Веру — отель «Оушен-Вью» и «Пальма-Кис» просто мечта!',
+    'Говорят, на Киностудии «Вера Интерглобал» сейчас снимают боевик про 80-е!',
+  ],
+  skater: [
+    'Эй, посторонииись! По набережной Сол-Бич на роликах под закат — чистый кайф!',
+    'Видел новый автокинотеатр «Сансет Драйв-Ин» в Северной Ривьере? Там крутой ретро-экран!',
+  ],
+  bodyguard: [
+    'Остров Звёзд — частный район миллионеров. Держитесь культурно возле «Старфиш-Пэлас».',
+    'Вся акватория под присмотром. У южного причала острова стоит жёлтая субмарина «Нептун-7».',
   ],
   suit: [
-    'Добрый день. После падения синдиката в центре стало заметно спокойнее — бизнес наконец-то растёт.',
-    'Банкоматы «Вера-Банк» разбросаны по всему городу — клиенты с бизнесом могут снимать там дивиденды.',
-    'Езжай по северному Шоссе-66 в Сан-Валли — тихий пригород, отличное кафе и заправка 24 часа.',
+    'После расширения мостов весь восточный берег стал единым курортным кольцом — от Ривьеры до Острова Звёзд!',
+    'Банкоматы «Вера-Банк» есть даже на Острове Звёзд и в ТЦ «Вайс-Пойнт Плаза».',
+    'На северо-западе за Шоссе-66 запустили огромную киностудию «Вера Интерглобал»!',
   ],
   clubber: [
-    'Йоу! Вечером в «Мираже» жарко, а на Пальма-Кис вообще курортная сказка!',
-    'Слышал, на трамплинах в аэропорту SVX, Сталь-Сити и Форт-Вере стритрейсеры ставят рекорды!',
-    'Заскочи в бутик на Пальма-Кис — там свежие костюмы под стать легенде города!',
+    'Йоу! Ночью в клубе «Тропикана» в Маленькой Гаване танцует весь квартал!',
+    'Обожаю этот неон в «Мираже», на «Оушен-Вью» и в «Пальма-Кис» — город реально не спит!',
+    'Заскочи в ТЦ «Вайс-Пойнт Плаза» — свежий курортный стиль 80-х!',
   ],
   vendor: [
-    'Привет, друг! Если проголодаешься или поранишься — рядом стоят красные автоматы «Vera-Cola», всего $25.',
-    'В жёлтом такси посигналь [H] — сразу подсядет пассажир, за поездку через мост платят шикарно!',
-    'Видишь красный уличный таксофон? Подними трубку [E] — вечно кто-то подкидывает быструю халтуру.',
+    'Свежий кубинский кофе в «Гавана Эспрессо»! Подходи, угощайся!',
+    'В жёлтом такси посигналь [H] — пассажиры готовы платить огромные чаевые за поездки на Остров Звёзд!',
+    'Видишь красный уличный таксофон? Подними трубку [E] — всегда есть срочный заказ.',
   ],
   civilian: [
-    'Здорово! В городе открыли проезд в Сталь-Сити, Сан-Валли и глубоководный порт Форт-Вера.',
-    'Если фары мешают или хочешь включить неон на машине — просто нажми [L] за рулём!',
-    'У нас по всем районам раскиданы 12 золотых кейсов — самые хитрые лежат на ранчо и в доках Форт-Веры.',
-    'Хорошего дня в Санта-Вере! Не забудь заскочить в кафе «Шоссе-66» на севере — лучший кофе.',
+    'Город вырос просто невероятно! Остров Звёзд, Маленькая Гавана, Северная Ривьера и Киностудия!',
+    'Если хочешь включить неоновую подсветку под днищем и фары — просто нажми [L] за рулём!',
+    'По 25 районам города теперь спрятано 16 золотых кейсов — по $1,500 в каждом!',
+    'Взгляни на небо — над пляжем кружит самолёт с баннером, дирижабль и чайки!',
   ],
 };
 

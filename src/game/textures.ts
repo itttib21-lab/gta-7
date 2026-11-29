@@ -25,6 +25,8 @@ export interface TextureLibrary {
   concrete: THREE.CanvasTexture;
   helipad: THREE.CanvasTexture;
   roofTile: THREE.CanvasTexture;
+  surfaceBump: THREE.CanvasTexture;
+  lampHalo: THREE.CanvasTexture;
   billboards: THREE.CanvasTexture[];
   facades: Record<FacadeStyle, FacadeTexturePair>;
   createSignTexture: (text: string, subtext: string, bg: string, fg: string, border: string) => THREE.CanvasTexture;
@@ -535,6 +537,43 @@ function createBillboardTexture(
   return configureTex(c);
 }
 
+function createSurfaceBumpTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(256, 256);
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, 256, 256);
+  let seed = 4242;
+  const rnd = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  for (let i = 0; i < 6500; i++) {
+    const x = rnd() * 256;
+    const y = rnd() * 256;
+    const v = Math.floor(85 + rnd() * 90);
+    ctx.fillStyle = `rgb(${v},${v},${v})`;
+    ctx.fillRect(x, y, rnd() > 0.6 ? 3 : 2, rnd() > 0.6 ? 3 : 2);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(6, 6);
+  return tex;
+}
+
+function createLampHaloTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(128, 128);
+  const grad = ctx.createRadialGradient(64, 64, 2, 64, 64, 62);
+  grad.addColorStop(0.0, 'rgba(255, 250, 224, 1.0)');
+  grad.addColorStop(0.22, 'rgba(255, 214, 140, 0.72)');
+  grad.addColorStop(0.55, 'rgba(255, 130, 180, 0.22)');
+  grad.addColorStop(1.0, 'rgba(255, 90, 160, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export function createTextureLibrary(): TextureLibrary {
   const createSignTexture = (
     text: string,
@@ -578,20 +617,24 @@ export function createTextureLibrary(): TextureLibrary {
     concrete: createConcreteTexture(),
     helipad: createHelipadTexture(),
     roofTile: createRoofTileTexture(),
+    surfaceBump: createSurfaceBumpTexture(),
+    lampHalo: createLampHaloTexture(),
     billboards: [
-      createBillboardTexture('SOL-BEACH', 'КУРОРТ • КАЗИНО • ЯХТЫ 24/7', '#0c4a6e', '#be185d', '#fbbf24'),
-      createBillboardTexture('ВЕРА-АЭРО X1', 'БУДУЩЕЕ УЖЕ В НЕБЕ САНТА-ВЕРЫ', '#0f172a', '#164e63', '#05d9e8'),
+      createBillboardTexture('SOL-BEACH 86', 'ОУШЕН-ВЬЮ • КАЗИНО • ЯХТЫ 24/7', '#0c4a6e', '#db2777', '#fde047'),
+      createBillboardTexture('ОСТРОВ ЗВЁЗД', 'ЭЛИТНЫЕ ВИЛЛЫ • МОСТ ОТ ФОРТ-ВЕРЫ', '#1e1b4b', '#be185d', '#38bdf8'),
       createBillboardTexture('КЛУБ «МИРАЖ»', 'НЕОН-ДРАЙВ • VIP ВХОД [E]', '#2e1065', '#831843', '#ff2a6d'),
-      createBillboardTexture('АРСЕНАЛ-7', 'ЛУЧШАЯ ЗАЩИТА В САНТА-ВЕРЕ', '#18181b', '#7f1d1d', '#f59e0b'),
+      createBillboardTexture('ВАЙС-ПОЙНТ', 'МЕГА-МОЛЛ • АВТОКИНОТЕАТР', '#134e4a', '#701a75', '#2dd4bf'),
+      createBillboardTexture('КЛУБ «ТРОПИКАНА»', 'МАЛЕНЬКАЯ ГАВАНА • ЖИВАЯ МУЗЫКА', '#7c2d12', '#be123c', '#facc15'),
+      createBillboardTexture('VERA STUDIOS', 'КИНОСТУДИЯ • ПАВИЛЬОНЫ 1–3', '#1e1b4b', '#4c1d95', '#f472b6'),
     ],
     facades: {
       glass: createRichFacade({
-        wallBase: '#24354c',
-        wallSecondary: '#3b577a',
-        frameColor: '#121b28',
-        darkGlass: '#1a2d44',
-        litColors: ['#fef3c7', '#bae6fd', '#fde68a', '#e0f2fe'],
-        litChance: 0.44,
+        wallBase: '#223854',
+        wallSecondary: '#3b648f',
+        frameColor: '#101a28',
+        darkGlass: '#162f4a',
+        litColors: ['#fef3c7', '#7dd3fc', '#fde68a', '#f9a8d4'],
+        litChance: 0.48,
         cols: 6,
         rows: 11,
         pattern: 'curtain',
@@ -599,12 +642,12 @@ export function createTextureLibrary(): TextureLibrary {
         seedOffset: 1,
       }),
       glassGold: createRichFacade({
-        wallBase: '#423626',
-        wallSecondary: '#6b5539',
+        wallBase: '#4a3b26',
+        wallSecondary: '#7a613b',
         frameColor: '#1f1912',
         darkGlass: '#262018',
         litColors: ['#fef08a', '#fed7aa', '#fffbeb'],
-        litChance: 0.48,
+        litChance: 0.52,
         cols: 5,
         rows: 10,
         pattern: 'curtain',
@@ -612,25 +655,25 @@ export function createTextureLibrary(): TextureLibrary {
         seedOffset: 2,
       }),
       neon: createRichFacade({
-        wallBase: '#1b1432',
-        wallSecondary: '#2d1b54',
+        wallBase: '#21143d',
+        wallSecondary: '#3b1c6e',
         frameColor: '#0e091c',
-        darkGlass: '#140f29',
-        litColors: ['#ff6b9d', '#38e8ff', '#c084fc', '#fde047'],
-        litChance: 0.56,
+        darkGlass: '#160e2e',
+        litColors: ['#ff5ca8', '#22e6ff', '#d946ef', '#fde047'],
+        litChance: 0.62,
         cols: 4,
         rows: 8,
         pattern: 'neon',
-        accentLine: '#05d9e8',
+        accentLine: '#ff2a6d',
         seedOffset: 3,
       }),
       deco: createRichFacade({
-        wallBase: '#e8c4b4',
-        wallSecondary: '#f5dcd0',
-        frameColor: '#475569',
-        darkGlass: '#26384d',
-        litColors: ['#fff4cc', '#ffd1a9', '#e0f7ff'],
-        litChance: 0.46,
+        wallBase: '#f4c6bc',
+        wallSecondary: '#ffe0d4',
+        frameColor: '#334155',
+        darkGlass: '#1e3a52',
+        litColors: ['#fff4cc', '#ffb4c8', '#a5f3fc'],
+        litChance: 0.52,
         cols: 4,
         rows: 7,
         pattern: 'deco',
@@ -638,16 +681,16 @@ export function createTextureLibrary(): TextureLibrary {
         seedOffset: 4,
       }),
       mediterranean: createRichFacade({
-        wallBase: '#e8cfa6',
-        wallSecondary: '#f6e4c4',
-        frameColor: '#6b3a22',
+        wallBase: '#f2d4a7',
+        wallSecondary: '#fce7c5',
+        frameColor: '#7c3f23',
         darkGlass: '#29221d',
-        litColors: ['#ffdf91', '#ffd07b', '#fff5d6'],
-        litChance: 0.44,
+        litColors: ['#ffe294', '#ffd07b', '#fff5d6'],
+        litChance: 0.48,
         cols: 4,
         rows: 6,
         pattern: 'mediterranean',
-        accentLine: '#c2410c',
+        accentLine: '#f97316',
         seedOffset: 5,
       }),
       brick: createRichFacade({

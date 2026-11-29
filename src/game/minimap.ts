@@ -47,10 +47,52 @@ export class MinimapRenderer {
     const toX = (wx: number) => (wx - playerX) * scale;
     const toY = (wz: number) => (wz - playerZ) * scale;
 
-    // Expanded Western & Northern Green Landmass (Steel City, Airport, Raceway, Serra-Alta & San Valley!)
+    // Expanded Western & Northern Green Landmass (Steel City, Airport, Raceway, Serra-Alta, San Valley & Vera Studios!)
     ctx.fillStyle = '#1c3b2c';
     ctx.fillRect(toX(-675), toY(-645), 1080 * scale, 380 * scale);
     ctx.fillRect(toX(-675), toY(-268), 410 * scale, 615 * scale);
+
+    // Vice Point North Riviera (Northeast expansion: x: 342..668, z: -585..-270) + Northern Beach + Link Bridge to Palma Keys!
+    ctx.fillStyle = '#1f4232';
+    ctx.fillRect(toX(342), toY(-585), 288 * scale, 315 * scale);
+    ctx.fillStyle = '#b59a64';
+    ctx.fillRect(toX(624), toY(-582), 46 * scale, 310 * scale);
+    ctx.fillStyle = '#384152';
+    ctx.fillRect(toX(340), toY(-554), 292 * scale, 18 * scale);
+    ctx.fillRect(toX(340), toY(-360), 292 * scale, 16 * scale);
+    ctx.fillRect(toX(556), toY(-554), 18 * scale, 310 * scale);
+
+    // Vera InterGlobal Movie Studios Lot (Northwest: x: -668..-438, z: -610..-470)
+    ctx.fillStyle = '#2d3442';
+    ctx.fillRect(toX(-668), toY(-610), 230 * scale, 140 * scale);
+    ctx.fillStyle = '#384152';
+    ctx.fillRect(toX(-650), toY(-554), 220 * scale, 18 * scale);
+    ctx.fillRect(toX(-583), toY(-554), 16 * scale, 130 * scale);
+
+    // Little Havana Southwest Expansion (x: -668..-355, z: 342..512)
+    ctx.fillStyle = '#2b2a34';
+    ctx.fillRect(toX(-668), toY(342), 314 * scale, 170 * scale);
+    ctx.fillStyle = '#384152';
+    ctx.fillRect(toX(-640), toY(407), 300 * scale, 16 * scale);
+    ctx.fillRect(toX(-640), toY(481), 270 * scale, 14 * scale);
+    ctx.fillRect(toX(-452), toY(318), 16 * scale, 174 * scale);
+    ctx.fillRect(toX(-582), toY(294), 16 * scale, 198 * scale);
+
+    // Starfish Island Luxury Mansion Island (x: 420..668, z: 286..482) + 2 Bridges + South Yacht Pier!
+    ctx.fillStyle = '#b59a64';
+    ctx.fillRect(toX(420), toY(286), 248 * scale, 196 * scale);
+    ctx.fillStyle = '#224a36';
+    ctx.fillRect(toX(432), toY(298), 224 * scale, 172 * scale);
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(toX(262), toY(406), 168 * scale, 18 * scale); // West Starfish Bridge from Fort Vera
+    ctx.fillRect(toX(603), toY(76), 18 * scale, 218 * scale);  // North Causeway from Palma Keys
+    ctx.fillStyle = '#384152';
+    ctx.fillRect(toX(426), toY(407), 212 * scale, 16 * scale);
+    ctx.fillRect(toX(604), toY(289), 16 * scale, 162 * scale);
+    ctx.fillRect(toX(466), toY(305), 148 * scale, 14 * scale);
+    ctx.fillRect(toX(457), toY(309), 14 * scale, 114 * scale);
+    ctx.fillStyle = '#855836';
+    ctx.fillRect(toX(538), toY(478), 12 * scale, 36 * scale);  // South Starfish Yacht Pier
 
     // Steel City Industrial Concrete & Boulevard (West of Airport, x: -662..-488)
     ctx.fillStyle = '#2b323d';

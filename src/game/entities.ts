@@ -7,11 +7,22 @@ import { Vehicle } from './vehicles';
 import { CityWorld } from './world';
 
 export type ActorRole = 'civilian' | 'police' | 'syndicate' | 'boss';
-export type CivilianActivity = 'walk' | 'jog' | 'chat' | 'dance' | 'beach_chill';
+export type CivilianActivity =
+  | 'walk'
+  | 'jog'
+  | 'chat'
+  | 'dance'
+  | 'beach_chill'
+  | 'phone_call'
+  | 'tourist_photo'
+  | 'roller_cruise'
+  | 'guard';
 
 export class Actor {
   public id: number;
   public role: ActorRole;
+  public appearance: CharacterAppearance;
+  public isRoamingCrowd = false;
   public rig: CharacterRig;
   public x: number;
   public z: number;
@@ -69,8 +80,8 @@ export class Actor {
     this.weapon = weapon;
     this.missionTag = missionTag;
 
-    // Auto-select rich district-themed outfit for civilians!
-    let appearance: CharacterAppearance =
+    // Auto-select rich Vice City district-themed outfit for civilians!
+    const appearance: CharacterAppearance =
       appearanceOverride ??
       (role === 'police'
         ? 'police'
@@ -78,25 +89,52 @@ export class Actor {
         ? 'syndicate'
         : role === 'boss'
         ? 'boss'
+        : x > 415 && z > 275
+        ? seed % 3 === 0
+          ? 'bodyguard'
+          : seed % 3 === 1
+          ? 'suit'
+          : 'tourist'
         : x > 240
-        ? 'beach'
+        ? seed % 4 === 0
+          ? 'tourist'
+          : seed % 4 === 1
+          ? 'skater'
+          : 'beach'
+        : x < -355 && z > 338
+        ? seed % 3 === 0
+          ? 'clubber'
+          : seed % 3 === 1
+          ? 'vendor'
+          : 'tourist'
         : x > 35 && z < -30 && z > -150
         ? seed % 2 === 0
           ? 'clubber'
           : 'civilian'
         : x > -90 && x < 75 && z > -140 && z < 45 && seed % 2 === 0
         ? 'suit'
+        : seed % 6 === 0
+        ? 'tourist'
         : 'civilian');
+    this.appearance = appearance;
 
     if (role === 'civilian') {
       if (activityOverride) {
         this.activity = activityOverride;
+      } else if (appearance === 'skater') {
+        this.activity = 'roller_cruise';
+      } else if (appearance === 'bodyguard') {
+        this.activity = 'guard';
+      } else if (appearance === 'tourist' && seed % 2 === 0) {
+        this.activity = 'tourist_photo';
       } else if (x > 258 && seed % 3 === 0) {
         this.activity = 'jog';
       } else if (x > 272 && seed % 3 === 1) {
         this.activity = 'beach_chill';
       } else if (seed % 5 === 0) {
         this.activity = 'chat';
+      } else if (seed % 6 === 0) {
+        this.activity = 'phone_call';
       } else if (seed % 7 === 0) {
         this.activity = 'jog';
       }
@@ -384,13 +422,18 @@ export class Actor {
         moveZ = awayZ * 6.2;
         this.yaw = Math.atan2(awayX, awayZ);
         speed = 6.2;
-      } else if (this.activity === 'dance' || this.activity === 'beach_chill') {
-        // Stay vibing at the club entrance, beach volleyball, or boardwalk!
+      } else if (
+        this.activity === 'dance' ||
+        this.activity === 'beach_chill' ||
+        this.activity === 'tourist_photo' ||
+        this.activity === 'guard'
+      ) {
+        // Stay vibing at the club entrance, beach volleyball, mansion gate, or sightseeing spot!
         speed = 0;
-        if (dist < 6.5) {
+        if (dist < 7.5 && this.activity !== 'guard') {
           this.yaw = Math.atan2(dx, dz);
         }
-      } else if (this.activity === 'chat') {
+      } else if (this.activity === 'chat' || this.activity === 'phone_call') {
         this.activityTimer -= dt;
         speed = 0;
         // Don't stand chatting in the middle of live asphalt lanes — step onto sidewalk!
@@ -407,7 +450,8 @@ export class Actor {
           this.activityTimer = 7 + Math.random() * 8;
         }
       } else {
-        const walkSpd = this.activity === 'jog' ? 4.35 : 2.2;
+        const walkSpd =
+          this.activity === 'roller_cruise' ? 4.9 : this.activity === 'jog' ? 4.35 : 2.35;
         let stepX = this.walkDirX;
         let stepZ = this.walkDirZ;
 
@@ -470,8 +514,8 @@ export class Actor {
 
         this.activityTimer -= dt;
         if (this.activity === 'walk' && this.activityTimer <= 0 && minDx > 6.4 && minDz > 6.4) {
-          this.activity = 'chat';
-          this.activityTimer = 3.5 + Math.random() * 4;
+          this.activity = Math.random() < 0.45 ? 'phone_call' : 'chat';
+          this.activityTimer = 3.5 + Math.random() * 4.5;
         }
 
         // Occasional turn at corners (only on sidewalks, never spinning randomly in mid-road!)
@@ -507,8 +551,11 @@ export class Actor {
     if (this.role === 'civilian') {
       if (this.panicTimer > 0) idlePose = 'panic';
       else if (this.activity === 'dance') idlePose = 'dance';
-      else if (this.activity === 'beach_chill') idlePose = dist < 9 ? 'wave' : 'talk';
-      else if (this.activity === 'chat') idlePose = 'talk';
+      else if (this.activity === 'phone_call') idlePose = 'phone_call';
+      else if (this.activity === 'tourist_photo') idlePose = dist < 10 ? 'wave' : this.id % 2 === 0 ? 'point' : 'celebrate';
+      else if (this.activity === 'guard') idlePose = this.id % 2 === 0 ? 'cross_arms' : 'lean_cool';
+      else if (this.activity === 'beach_chill') idlePose = dist < 9 ? 'wave' : this.id % 2 === 0 ? 'talk_emphatic' : 'lean_cool';
+      else if (this.activity === 'chat') idlePose = this.id % 2 === 0 ? 'talk_emphatic' : 'talk';
     }
 
     this.rig.root.position.set(this.x, 0, this.z);
@@ -1045,4 +1092,54 @@ export function getRandomSidewalkSpawn(): { x: number; z: number } {
     return { x: rx + offset, z: rz + (Math.random() - 0.5) * 40 };
   }
   return { x: rx + (Math.random() - 0.5) * 40, z: rz + offset };
+}
+
+/**
+ * Finds a lively dry-land sidewalk/promenade spot 52..118m around the player
+ * across ALL 25 districts so streets feel bustling everywhere on the mega-map!
+ */
+export function getSmartCrowdSpawnNear(
+  px: number,
+  pz: number,
+  world: CityWorld
+): { x: number; z: number } | null {
+  for (let attempt = 0; attempt < 18; attempt++) {
+    const ang = Math.random() * Math.PI * 2;
+    const dist = 52 + Math.random() * 68;
+    let tx = px + Math.cos(ang) * dist;
+    let tz = pz + Math.sin(ang) * dist;
+
+    // Inside core 7x7 city grid, snap gently onto sidewalk edge (±10.2m from nearest avenue)
+    if (tx >= -260 && tx <= 260 && tz >= -260 && tz <= 260) {
+      let bestX: number = ROAD_COORDS[0];
+      let bestDx = Infinity;
+      let bestZ: number = ROAD_COORDS[0];
+      let bestDz = Infinity;
+      for (let i = 0; i < ROAD_COORDS.length; i++) {
+        const dx = Math.abs(tx - ROAD_COORDS[i]);
+        if (dx < bestDx) {
+          bestDx = dx;
+          bestX = ROAD_COORDS[i];
+        }
+        const dz = Math.abs(tz - ROAD_COORDS[i]);
+        if (dz < bestDz) {
+          bestDz = dz;
+          bestZ = ROAD_COORDS[i];
+        }
+      }
+      if (bestDx < bestDz) {
+        tx = bestX + (tx >= bestX ? 10.2 : -10.2);
+      } else {
+        tz = bestZ + (tz >= bestZ ? 10.2 : -10.2);
+      }
+    }
+
+    if (!world.isOnSolidLand(tx, tz)) continue;
+    const safe = world.resolveCircleCollision(tx, tz, 0.75);
+    if (!world.isOnSolidLand(safe.x, safe.z)) continue;
+    if (world.isInWater(safe.x + 1.5, safe.z) || world.isInWater(safe.x - 1.5, safe.z)) continue;
+    if (Math.hypot(safe.x - px, safe.z - pz) < 38) continue;
+    return { x: safe.x, z: safe.z };
+  }
+  return null;
 }

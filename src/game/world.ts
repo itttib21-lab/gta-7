@@ -48,136 +48,136 @@ interface SkyKeyframe {
 const SKY_KEYFRAMES: SkyKeyframe[] = [
   {
     hour: 0.0,
-    zenith: 0x050918,
-    horizon: 0x121c3d,
-    fog: 0x0f1733,
-    sunColor: 0x7094ff,
-    sunInt: 0.68,
-    hemiSky: 0x26356b,
-    hemiGround: 0x090d1a,
-    hemiInt: 0.58,
-    winEmissive: 1.5,
-    lampEmissive: 3.1,
+    zenith: 0x070a22,
+    horizon: 0x241545,
+    fog: 0x171438,
+    sunColor: 0x7da2ff,
+    sunInt: 0.72,
+    hemiSky: 0x383882,
+    hemiGround: 0x120d26,
+    hemiInt: 0.65,
+    winEmissive: 1.65,
+    lampEmissive: 3.4,
     starOpacity: 1.0,
     nightFactor: 1.0,
   },
   {
     hour: 4.8,
-    zenith: 0x101433,
-    horizon: 0x3b2554,
-    fog: 0x291d42,
-    sunColor: 0x9988e0,
-    sunInt: 0.62,
-    hemiSky: 0x453b75,
-    hemiGround: 0x141326,
-    hemiInt: 0.62,
-    winEmissive: 1.2,
-    lampEmissive: 2.5,
-    starOpacity: 0.65,
-    nightFactor: 0.8,
+    zenith: 0x14153d,
+    horizon: 0x5c2463,
+    fog: 0x3b1f4f,
+    sunColor: 0xb68cf0,
+    sunInt: 0.68,
+    hemiSky: 0x58428c,
+    hemiGround: 0x1c1430,
+    hemiInt: 0.66,
+    winEmissive: 1.3,
+    lampEmissive: 2.7,
+    starOpacity: 0.6,
+    nightFactor: 0.78,
   },
   {
-    hour: 6.2,
-    zenith: 0x2b5c9e,
-    horizon: 0xff925c,
-    fog: 0xd98772,
-    sunColor: 0xffab66,
-    sunInt: 1.55,
-    hemiSky: 0xffbfa3,
-    hemiGround: 0x362d42,
-    hemiInt: 0.85,
-    winEmissive: 0.45,
-    lampEmissive: 0.8,
-    starOpacity: 0.08,
-    nightFactor: 0.25,
+    hour: 6.3,
+    zenith: 0x2f6cb5,
+    horizon: 0xff8a7a,
+    fog: 0xe69788,
+    sunColor: 0xffb36e,
+    sunInt: 1.72,
+    hemiSky: 0xffc4b5,
+    hemiGround: 0x423045,
+    hemiInt: 0.9,
+    winEmissive: 0.42,
+    lampEmissive: 0.85,
+    starOpacity: 0.05,
+    nightFactor: 0.22,
   },
   {
-    hour: 8.6,
-    zenith: 0x2a86dc,
-    horizon: 0xb7e8ff,
-    fog: 0x9bd6f2,
-    sunColor: 0xfff5db,
-    sunInt: 2.1,
-    hemiSky: 0xc2ebff,
-    hemiGround: 0x4b5563,
-    hemiInt: 0.96,
-    winEmissive: 0.12,
+    hour: 8.8,
+    zenith: 0x1a82e6,
+    horizon: 0xa8e8ff,
+    fog: 0x90d9f5,
+    sunColor: 0xfff3d1,
+    sunInt: 2.25,
+    hemiSky: 0xc2f0ff,
+    hemiGround: 0x5a5763,
+    hemiInt: 1.02,
+    winEmissive: 0.14,
     lampEmissive: 0.12,
     starOpacity: 0.0,
     nightFactor: 0.0,
   },
   {
     hour: 13.5,
-    zenith: 0x1e78d4,
-    horizon: 0xa4e2ff,
-    fog: 0x95d4f5,
-    sunColor: 0xfffaf0,
-    sunInt: 2.25,
-    hemiSky: 0xd4f0ff,
-    hemiGround: 0x525d6b,
-    hemiInt: 1.0,
+    zenith: 0x1274db,
+    horizon: 0x98e6ff,
+    fog: 0x8ad8f5,
+    sunColor: 0xfff8e6,
+    sunInt: 2.38,
+    hemiSky: 0xd4f4ff,
+    hemiGround: 0x615d68,
+    hemiInt: 1.06,
     winEmissive: 0.08,
     lampEmissive: 0.08,
     starOpacity: 0.0,
     nightFactor: 0.0,
   },
   {
-    hour: 17.5,
-    zenith: 0x3564a6,
-    horizon: 0xffb16e,
-    fog: 0xd89c78,
-    sunColor: 0xffb975,
-    sunInt: 1.95,
-    hemiSky: 0xffcfa8,
-    hemiGround: 0x3f3648,
-    hemiInt: 0.92,
-    winEmissive: 0.35,
-    lampEmissive: 0.65,
+    hour: 17.4,
+    zenith: 0x3b4fa8,
+    horizon: 0xff8e63,
+    fog: 0xe38b7d,
+    sunColor: 0xffa657,
+    sunInt: 2.08,
+    hemiSky: 0xffb8a8,
+    hemiGround: 0x4a2f4d,
+    hemiInt: 0.96,
+    winEmissive: 0.48,
+    lampEmissive: 0.95,
     starOpacity: 0.0,
-    nightFactor: 0.15,
+    nightFactor: 0.2,
   },
   {
-    hour: 19.2,
-    zenith: 0x241740,
-    horizon: 0xff5a75,
-    fog: 0x5e2859,
-    sunColor: 0xff8152,
-    sunInt: 1.4,
-    hemiSky: 0xff8cb3,
-    hemiGround: 0x221936,
-    hemiInt: 0.82,
-    winEmissive: 1.0,
-    lampEmissive: 2.2,
-    starOpacity: 0.28,
-    nightFactor: 0.58,
+    hour: 19.1,
+    zenith: 0x2d1452,
+    horizon: 0xff4081,
+    fog: 0x782464,
+    sunColor: 0xff6e54,
+    sunInt: 1.48,
+    hemiSky: 0xff7eb6,
+    hemiGround: 0x2b1640,
+    hemiInt: 0.88,
+    winEmissive: 1.22,
+    lampEmissive: 2.6,
+    starOpacity: 0.3,
+    nightFactor: 0.62,
   },
   {
     hour: 21.0,
-    zenith: 0x0b1129,
-    horizon: 0x201d45,
-    fog: 0x161b3a,
-    sunColor: 0x7094ff,
-    sunInt: 0.72,
-    hemiSky: 0x2b3a72,
-    hemiGround: 0x0c1021,
-    hemiInt: 0.62,
-    winEmissive: 1.42,
-    lampEmissive: 2.9,
-    starOpacity: 0.85,
-    nightFactor: 0.92,
+    zenith: 0x0d1033,
+    horizon: 0x331b5c,
+    fog: 0x1d1845,
+    sunColor: 0x7da2ff,
+    sunInt: 0.78,
+    hemiSky: 0x3a3b82,
+    hemiGround: 0x140e29,
+    hemiInt: 0.68,
+    winEmissive: 1.58,
+    lampEmissive: 3.25,
+    starOpacity: 0.88,
+    nightFactor: 0.94,
   },
   {
     hour: 24.0,
-    zenith: 0x050918,
-    horizon: 0x121c3d,
-    fog: 0x0f1733,
-    sunColor: 0x7094ff,
-    sunInt: 0.68,
-    hemiSky: 0x26356b,
-    hemiGround: 0x090d1a,
-    hemiInt: 0.58,
-    winEmissive: 1.5,
-    lampEmissive: 3.1,
+    zenith: 0x070a22,
+    horizon: 0x241545,
+    fog: 0x171438,
+    sunColor: 0x7da2ff,
+    sunInt: 0.72,
+    hemiSky: 0x383882,
+    hemiGround: 0x120d26,
+    hemiInt: 0.65,
+    winEmissive: 1.65,
+    lampEmissive: 3.4,
     starOpacity: 1.0,
     nightFactor: 1.0,
   },
@@ -213,6 +213,8 @@ export class CityWorld {
   private wetPuddlesGroup?: THREE.Group;
   public wetness = 0;
   private lampBulbMat!: THREE.MeshStandardMaterial;
+  private lampHaloMat?: THREE.SpriteMaterial;
+  private waterMat?: THREE.ShaderMaterial;
 
   // Celestial Sky Dome + Sun + Moon + Stars
   private skyGroup!: THREE.Group;
@@ -240,9 +242,12 @@ export class CityWorld {
   private portalRings: { ring: THREE.Mesh; beacon: THREE.Mesh }[] = [];
   public briefcaseMeshes: Map<number, THREE.Group> = new Map();
 
-  // Living World Ambience (Helicopter, Neon Blimp, Seagulls, Sailing Boats, Traffic Lights, Beach Volleyball)
+  // Living World Ambience (Helicopter, Neon Blimp, Banner Plane, Sky Jet, Fountains, Seagulls, Sailing Boats, Traffic Lights, Beach Volleyball)
   private patrolHeli?: { group: THREE.Group; rotor: THREE.Group; strobe: THREE.Mesh; beam: THREE.Mesh };
   private blimpGroup?: THREE.Group;
+  private bannerPlane?: { group: THREE.Group; prop: THREE.Mesh; banner: THREE.Mesh };
+  private skyJet?: { group: THREE.Group; strobeL: THREE.Mesh; strobeR: THREE.Mesh };
+  private fountainJets: { mesh: THREE.Mesh; baseY: number; phase: number }[] = [];
   private seagulls: { group: THREE.Group; wingL: THREE.Mesh; wingR: THREE.Mesh; cx: number; cz: number; r: number; h: number; speed: number; phase: number }[] = [];
   private sailingBoats: { group: THREE.Group; baseX: number; minZ: number; maxZ: number; speed: number; dir: 1 | -1; phase: number }[] = [];
   private trafficLightMatsX: { red: THREE.MeshBasicMaterial; yellow: THREE.MeshBasicMaterial; green: THREE.MeshBasicMaterial }[] = [];
@@ -324,9 +329,12 @@ export class CityWorld {
     addRoot(this.atcRadar);
     addRoot(this.patrolHeli?.group);
     addRoot(this.blimpGroup);
+    addRoot(this.bannerPlane?.group);
+    addRoot(this.skyJet?.group);
     addRoot(this.beachVolleyball);
     addRoot(this.rainLines);
     addRoot(this.wetPuddlesGroup);
+    for (const fj of this.fountainJets) addRoot(fj.mesh);
     for (const y of this.yachts) addRoot(y.group);
     for (const p of this.portalRings) {
       addRoot(p.ring);
@@ -345,6 +353,8 @@ export class CityWorld {
     if (this.stormBeaconMat) dynamicMaterials.add(this.stormBeaconMat);
     if (this.wetPuddleMat) dynamicMaterials.add(this.wetPuddleMat);
     if (this.lampBulbMat) dynamicMaterials.add(this.lampBulbMat);
+    if (this.lampHaloMat) dynamicMaterials.add(this.lampHaloMat);
+    if (this.waterMat) dynamicMaterials.add(this.waterMat);
     for (const mx of this.trafficLightMatsX) {
       dynamicMaterials.add(mx.red);
       dynamicMaterials.add(mx.yellow);
@@ -363,14 +373,14 @@ export class CityWorld {
   public setGraphicsProfile(quality: GraphicsQuality): void {
     const shadowsEnabled = quality === 'medium' || quality === 'high';
     this.sunLight.castShadow = shadowsEnabled;
-    const shadowExtent = quality === 'high' ? 112 : 84;
+    const shadowExtent = quality === 'high' ? 128 : 90;
     this.sunLight.shadow.camera.left = -shadowExtent;
     this.sunLight.shadow.camera.right = shadowExtent;
     this.sunLight.shadow.camera.top = shadowExtent;
     this.sunLight.shadow.camera.bottom = -shadowExtent;
     this.sunLight.shadow.camera.updateProjectionMatrix();
 
-    const targetSize = quality === 'high' ? 1024 : 512;
+    const targetSize = quality === 'high' ? 2048 : 1024;
     if (this.sunLight.shadow.mapSize.width !== targetSize) {
       this.sunLight.shadow.mapSize.width = targetSize;
       this.sunLight.shadow.mapSize.height = targetSize;
@@ -382,28 +392,29 @@ export class CityWorld {
   }
 
   private setupLightingAndSky(): void {
-    this.scene.background = new THREE.Color(0x2a86dc);
-    this.scene.fog = new THREE.FogExp2(0x9bd6f2, 0.00145);
+    this.scene.background = new THREE.Color(0x1a82e6);
+    this.scene.fog = new THREE.FogExp2(0x90d9f5, 0.00125);
 
-    this.hemiLight = new THREE.HemisphereLight(0xc2ebff, 0x4b5563, 0.96);
+    this.hemiLight = new THREE.HemisphereLight(0xc2f0ff, 0x5a5763, 1.02);
     this.scene.add(this.hemiLight);
 
-    this.ambientLight = new THREE.AmbientLight(0x52607a, 0.35);
+    this.ambientLight = new THREE.AmbientLight(0x52607a, 0.32);
     this.scene.add(this.ambientLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff5db, 2.0);
+    this.sunLight = new THREE.DirectionalLight(0xfff3d1, 2.25);
     this.sunLight.position.set(140, 140, 80);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.width = 1024;
-    this.sunLight.shadow.mapSize.height = 1024;
+    this.sunLight.shadow.mapSize.width = 2048;
+    this.sunLight.shadow.mapSize.height = 2048;
     this.sunLight.shadow.camera.near = 10;
-    this.sunLight.shadow.camera.far = 380;
-    const d = 112;
+    this.sunLight.shadow.camera.far = 420;
+    const d = 128;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
-    this.sunLight.shadow.bias = -0.0008;
+    this.sunLight.shadow.bias = -0.0005;
+    this.sunLight.shadow.normalBias = 0.035;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
@@ -411,17 +422,19 @@ export class CityWorld {
     this.skyGroup = new THREE.Group();
     this.scene.add(this.skyGroup);
 
-    // Custom GLSL Procedural Sky Dome with Zenith->Horizon gradient + Solar halo
+    // Vice City GLSL Procedural Sky Dome: Zenith->Horizon tropical gradient + drifting sunlit FBM clouds + Sunset glow!
     this.skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
       fog: false,
       uniforms: {
-        uZenith: { value: new THREE.Color(0x2a86dc) },
-        uHorizon: { value: new THREE.Color(0xb7e8ff) },
+        uZenith: { value: new THREE.Color(0x1a82e6) },
+        uHorizon: { value: new THREE.Color(0xa8e8ff) },
         uSunDir: { value: new THREE.Vector3(0.4, 0.6, 0.2).normalize() },
-        uSunColor: { value: new THREE.Color(0xfff5db) },
-        uSunGlow: { value: 0.6 },
+        uSunColor: { value: new THREE.Color(0xfff3d1) },
+        uSunGlow: { value: 0.7 },
+        uTime: { value: 0.0 },
+        uNight: { value: 0.0 },
       },
       vertexShader: `
         varying vec3 vLocalPos;
@@ -436,19 +449,64 @@ export class CityWorld {
         uniform vec3 uSunDir;
         uniform vec3 uSunColor;
         uniform float uSunGlow;
+        uniform float uTime;
+        uniform float uNight;
         varying vec3 vLocalPos;
+
+        float hash21(vec2 p) {
+          p = fract(p * vec2(123.34, 456.21));
+          p += dot(p, p + 45.32);
+          return fract(p.x * p.y);
+        }
+        float vnoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          float a = hash21(i);
+          float b = hash21(i + vec2(1.0, 0.0));
+          float c = hash21(i + vec2(0.0, 1.0));
+          float d = hash21(i + vec2(1.0, 1.0));
+          return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+        }
+        float fbm(vec2 p) {
+          float v = 0.0;
+          v += 0.52 * vnoise(p); p *= 2.05;
+          v += 0.28 * vnoise(p + vec2(4.2, 1.7)); p *= 2.08;
+          v += 0.14 * vnoise(p + vec2(1.9, 6.4));
+          return v;
+        }
+
         void main() {
-          float h = clamp(vLocalPos.y, 0.0, 1.0);
-          float grad = pow(h, 0.55);
+          vec3 dir = normalize(vLocalPos);
+          float h = clamp(dir.y, 0.0, 1.0);
+          float grad = pow(h, 0.52);
           vec3 col = mix(uHorizon, uZenith, grad);
-          float sunAmt = max(dot(normalize(vLocalPos), normalize(uSunDir)), 0.0);
-          col += uSunColor * pow(sunAmt, 14.0) * (0.48 * uSunGlow);
-          col += uSunColor * pow(sunAmt, 120.0) * (0.9 * uSunGlow);
+
+          // Warm horizon Vice City neon haze band
+          float band = exp(-abs(dir.y - 0.04) * 7.5);
+          col = mix(col, uHorizon * 1.12, band * 0.35);
+
+          // Procedural drifting tropical clouds lit by sun/sunset
+          if (dir.y > 0.03) {
+            vec2 cloudUV = dir.xz / (dir.y + 0.24) * 1.35;
+            cloudUV += vec2(uTime * 0.011, uTime * 0.005);
+            float n = fbm(cloudUV);
+            float cloudMask = smoothstep(0.49, 0.78, n) * smoothstep(0.03, 0.22, dir.y) * (1.0 - smoothstep(0.75, 0.98, dir.y));
+            float sunSide = max(dot(dir, normalize(uSunDir)), 0.0);
+            vec3 cloudBase = mix(mix(vec3(0.95, 0.96, 1.0), uHorizon * 1.25, 0.42), vec3(0.18, 0.16, 0.34), uNight);
+            vec3 cloudRim = uSunColor * (0.45 + 0.55 * pow(sunSide, 3.0)) * (1.0 - uNight * 0.7);
+            vec3 cloudCol = cloudBase + cloudRim * 0.45;
+            col = mix(col, cloudCol, cloudMask * 0.62);
+          }
+
+          float sunAmt = max(dot(dir, normalize(uSunDir)), 0.0);
+          col += uSunColor * pow(sunAmt, 10.0) * (0.52 * uSunGlow);
+          col += uSunColor * pow(sunAmt, 96.0) * (1.05 * uSunGlow);
           gl_FragColor = vec4(col, 1.0);
         }
       `,
     });
-    const skyDome = new THREE.Mesh(new THREE.SphereGeometry(620, 28, 18), this.skyMat);
+    const skyDome = new THREE.Mesh(new THREE.SphereGeometry(720, 32, 20), this.skyMat);
     this.skyGroup.add(skyDome);
 
     // Visible 3D Sun & Moon discs
@@ -586,18 +644,24 @@ export class CityWorld {
 
     const roadNSMat = new THREE.MeshStandardMaterial({
       map: this.textures.roadNS,
-      roughness: 0.85,
-      metalness: 0.08,
+      bumpMap: this.textures.surfaceBump,
+      bumpScale: 0.045,
+      roughness: 0.84,
+      metalness: 0.1,
     });
     const roadEWMat = new THREE.MeshStandardMaterial({
       map: this.textures.roadEW,
-      roughness: 0.85,
-      metalness: 0.08,
+      bumpMap: this.textures.surfaceBump,
+      bumpScale: 0.045,
+      roughness: 0.84,
+      metalness: 0.1,
     });
     const interMat = new THREE.MeshStandardMaterial({
       map: this.textures.intersection,
-      roughness: 0.86,
-      metalness: 0.08,
+      bumpMap: this.textures.surfaceBump,
+      bumpScale: 0.045,
+      roughness: 0.85,
+      metalness: 0.1,
     });
     this.wetRoadMats.push(roadNSMat, roadEWMat, interMat);
 
@@ -663,16 +727,19 @@ export class CityWorld {
     emissiveMap.repeat.set(repX, repY);
 
     const isReflective = style === 'glass' || style === 'glassGold';
-    const baseRoughness = isReflective ? 0.24 : style === 'modern' ? 0.55 : 0.74;
-    const baseMetalness = isReflective ? 0.58 : style === 'industrial' ? 0.45 : 0.14;
+    const baseRoughness = isReflective ? 0.16 : style === 'modern' ? 0.48 : 0.7;
+    const baseMetalness = isReflective ? 0.68 : style === 'industrial' ? 0.48 : 0.16;
     const wallMat = new THREE.MeshStandardMaterial({
       color: tintHex,
       map,
+      bumpMap: isReflective ? null : this.textures.surfaceBump,
+      bumpScale: isReflective ? 0 : 0.035,
       emissive: new THREE.Color(0xffffff),
       emissiveMap,
-      emissiveIntensity: 0.5,
+      emissiveIntensity: 0.55,
       roughness: baseRoughness,
       metalness: baseMetalness,
+      envMapIntensity: isReflective ? 1.55 : 0.75,
     });
     this.facadeMaterialPool.set(key, wallMat);
     this.windowMaterials.push(wallMat);
@@ -2090,18 +2157,98 @@ export class CityWorld {
     southFoam.position.set(309, -0.01, 155.5);
     this.scene.add(foam, southFoam);
 
-    // 3) Vast Sparkling Turquoise Ocean (East, South & Bay around Palma Keys, Bayside Marina & Fort Vera!)
-    const waterGeo = new THREE.PlaneGeometry(2100, 2000, 20, 20);
+    // 3) Vast Sparkling Turquoise Vice-City GLSL Shader Ocean (animated ripples, Fresnel sky reflection & sun glint!)
+    const waterGeo = new THREE.PlaneGeometry(2500, 2400, 64, 64);
     waterGeo.rotateX(-Math.PI / 2);
-    const waterMat = new THREE.MeshStandardMaterial({
-      color: 0x0b6b94,
-      emissive: 0x062c44,
-      emissiveIntensity: 0.42,
-      roughness: 0.16,
-      metalness: 0.58,
+    this.waterMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uSunDir: { value: new THREE.Vector3(0.4, 0.5, 0.2).normalize() },
+        uSunColor: { value: new THREE.Color(0xfff3d1) },
+        uSkyHorizon: { value: new THREE.Color(0xa8e8ff) },
+        uSkyZenith: { value: new THREE.Color(0x1a82e6) },
+        uFogColor: { value: new THREE.Color(0x90d9f5) },
+        uFogDensity: { value: 0.00125 },
+        uNight: { value: 0.0 },
+        uStorm: { value: 0.0 },
+      },
+      vertexShader: `
+        uniform float uTime;
+        uniform float uStorm;
+        varying vec3 vWorldPos;
+        varying float vWave;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          float amp = mix(0.14, 0.52, uStorm);
+          float w1 = sin(wp.x * 0.055 + uTime * 1.45) * cos(wp.z * 0.045 + uTime * 1.1);
+          float w2 = sin((wp.x - wp.z) * 0.09 - uTime * 2.1) * 0.5;
+          float wave = (w1 + w2) * amp;
+          wp.y += wave;
+          vWave = wave;
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform vec3 uSunDir;
+        uniform vec3 uSunColor;
+        uniform vec3 uSkyHorizon;
+        uniform vec3 uSkyZenith;
+        uniform vec3 uFogColor;
+        uniform float uFogDensity;
+        uniform float uNight;
+        uniform float uStorm;
+        varying vec3 vWorldPos;
+        varying float vWave;
+
+        void main() {
+          vec3 viewVec = cameraPosition - vWorldPos;
+          float dist = length(viewVec);
+          vec3 V = viewVec / max(dist, 0.001);
+
+          // Procedural multi-scale ocean normal ripples (crisp tropical Vice City sparkle!)
+          float nx = cos(vWorldPos.x * 0.26 + uTime * 1.8) * 0.075
+                   + cos(vWorldPos.x * 0.62 - vWorldPos.z * 0.44 + uTime * 2.7) * 0.045
+                   + sin((vWorldPos.x + vWorldPos.z) * 1.15 - uTime * 3.4) * 0.025;
+          float nz = sin(vWorldPos.z * 0.24 + uTime * 1.5) * 0.075
+                   + sin(vWorldPos.z * 0.58 + vWorldPos.x * 0.36 - uTime * 2.4) * 0.045
+                   + cos((vWorldPos.x - vWorldPos.z) * 1.08 + uTime * 3.1) * 0.025;
+          float chop = mix(1.0, 2.2, uStorm);
+          vec3 N = normalize(vec3(nx * chop, 1.0, nz * chop));
+
+          // Vice City turquoise shallow-to-deep water palette
+          vec3 shallowCol = mix(vec3(0.03, 0.58, 0.68), vec3(0.02, 0.14, 0.28), uNight);
+          vec3 deepCol = mix(vec3(0.01, 0.24, 0.46), vec3(0.01, 0.06, 0.18), uNight);
+          float depthBlend = clamp(smoothstep(260.0, 740.0, vWorldPos.x) * 0.55 + smoothstep(0.0, 500.0, dist) * 0.45, 0.0, 1.0);
+          vec3 waterBase = mix(shallowCol, deepCol, depthBlend);
+
+          // Fresnel reflection of tropical sky & pink sunset
+          float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.4);
+          vec3 reflCol = mix(uSkyZenith, uSkyHorizon, 0.65);
+          vec3 col = mix(waterBase, reflCol, clamp(0.18 + fresnel * 0.72, 0.0, 0.88));
+
+          // Sparkling sun/moon glitter path across ripples
+          vec3 L = normalize(uSunDir);
+          vec3 H = normalize(L + V);
+          float specBroad = pow(max(dot(N, H), 0.0), 28.0) * 0.32;
+          float specSharp = pow(max(dot(N, H), 0.0), 220.0) * 1.45;
+          col += uSunColor * (specBroad + specSharp) * (1.0 - uStorm * 0.65);
+
+          // Subtle sunlit sea-foam shimmer on wave crests
+          float crest = smoothstep(0.09, 0.24, vWave + (nx + nz) * 0.45);
+          col = mix(col, mix(vec3(0.86, 0.96, 1.0), uSkyHorizon, 0.35), crest * (0.14 + uStorm * 0.22));
+
+          // Match scene FogExp2 seamlessly
+          float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
+          col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
+
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
     });
-    this.waterMesh = new THREE.Mesh(waterGeo, waterMat);
-    this.waterMesh.position.set(360, -0.45, 160);
+    this.waterMesh = new THREE.Mesh(waterGeo, this.waterMat);
+    this.waterMesh.position.set(220, -0.45, 60);
     this.scene.add(this.waterMesh);
 
     // 4) Grand Wooden Sunset Pier extending flush from Boardwalk out into Ocean at z = 0 (x: 271..406)
@@ -2753,7 +2900,507 @@ export class CityWorld {
     this.buildBaysideMarinaDistrict();
     this.buildVistaHeightsDistrict();
     this.buildCanyonSpeedwayDistrict();
+    // === 4 VICE CITY GRAND EXPANSION DISTRICTS (25 DISTRICTS TOTAL!) ===
+    this.buildStarfishIslandDistrict();
+    this.buildLittleHavanaDistrict();
+    this.buildVicePointNorthDistrict();
+    this.buildVeraStudiosDistrict();
     this.buildHighwayDirectionGantries();
+  }
+
+  /** Helper: Decorative animated water fountain with turquoise basin & pulsing water jet */
+  private buildAnimatedFountain(x: number, z: number, radius = 5.4, accentHex = 0x38bdf8): void {
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.55 });
+    const waterM = new THREE.MeshStandardMaterial({
+      color: 0x22d3ee,
+      emissive: 0x0891b2,
+      emissiveIntensity: 0.45,
+      roughness: 0.12,
+      metalness: 0.65,
+    });
+    const basin = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius + 0.5, 0.9, 16), stoneMat);
+    basin.position.set(x, 0.45, z);
+    const pool = new THREE.Mesh(new THREE.CylinderGeometry(radius - 0.5, radius - 0.5, 0.25, 16), waterM);
+    pool.position.set(x, 0.85, z);
+    const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 1.25, 2.8, 10), stoneMat);
+    spire.position.set(x, 1.8, z);
+    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 0.9, 0.6, 12), stoneMat);
+    bowl.position.set(x, 2.9, z);
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(radius - 0.2, 0.12, 8, 24),
+      this.getNeonTrimMaterial(accentHex)
+    );
+    ring.rotation.x = Math.PI / 2;
+    ring.position.set(x, 0.92, z);
+
+    const jet = new THREE.Mesh(
+      new THREE.ConeGeometry(1.15, 2.6, 10, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: 0xe0f2fe,
+        transparent: true,
+        opacity: 0.68,
+        side: THREE.DoubleSide,
+      })
+    );
+    jet.rotation.x = Math.PI;
+    jet.position.set(x, 4.4, z);
+    this.scene.add(basin, pool, spire, bowl, ring, jet);
+    this.fountainJets.push({ mesh: jet, baseY: 4.4, phase: (x + z) * 0.05 });
+    this.colliders.push({
+      minX: x - radius * 0.85,
+      maxX: x + radius * 0.85,
+      minZ: z - radius * 0.85,
+      maxZ: z + radius * 0.85,
+      height: 2.5,
+    });
+  }
+
+  /**
+   * VICE CITY EXPANSION #1: ОСТРОВ ЗВЁЗД (Starfish Island — Vercetti-style Estate, 2 Bridges, Villas & Yacht Pier!)
+   */
+  private buildStarfishIslandDistrict(): void {
+    const sandMat = new THREE.MeshStandardMaterial({ map: this.textures.sand, roughness: 0.92 });
+    const grassMat = new THREE.MeshStandardMaterial({ map: this.textures.grass, roughness: 0.9 });
+    const asphaltMat = new THREE.MeshStandardMaterial({
+      color: 0x2a3140,
+      bumpMap: this.textures.surfaceBump,
+      bumpScale: 0.04,
+      roughness: 0.82,
+      metalness: 0.1,
+    });
+    this.wetRoadMats.push(asphaltMat);
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.55 });
+    const railMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45, metalness: 0.4 });
+    const pinkNeon = this.getNeonTrimMaterial(0xf472b6);
+    const cyanNeon = this.getNeonTrimMaterial(0x2dd4bf);
+    const poolMat = new THREE.MeshStandardMaterial({
+      color: 0x06b6d4,
+      emissive: 0x0891b2,
+      emissiveIntensity: 0.55,
+      roughness: 0.12,
+      metalness: 0.55,
+    });
+
+    // 1. Island golden beach shelf (x: 420..668, z: 286..482) + lush manicured garden lawn
+    const islandSand = new THREE.Mesh(new THREE.BoxGeometry(248, 0.72, 196), sandMat);
+    islandSand.position.set(544, -0.2, 384);
+    islandSand.receiveShadow = true;
+    const islandLawn = new THREE.Mesh(new THREE.BoxGeometry(224, 0.24, 172), grassMat);
+    islandLawn.position.set(544, 0.14, 384);
+    islandLawn.receiveShadow = true;
+    this.scene.add(islandSand, islandLawn);
+
+    // 2. West Starfish Bridge connecting Fort Vera (x=264) -> Starfish Island (x=428) along z=415!
+    const wBridge = new THREE.Mesh(new THREE.BoxGeometry(168, 0.45, 18), asphaltMat);
+    wBridge.position.set(346, 0.36, 415);
+    wBridge.receiveShadow = true;
+    this.scene.add(wBridge);
+    for (const rz of [406.4, 423.6]) {
+      const guard = new THREE.Mesh(new THREE.BoxGeometry(166, 1.0, 0.65), railMat);
+      guard.position.set(346, 0.95, rz);
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(166, 0.18, 0.18), pinkNeon);
+      trim.position.set(346, 1.5, rz);
+      this.scene.add(guard, trim);
+    }
+    for (let px = 290; px <= 406; px += 29) {
+      const pier = new THREE.Mesh(new THREE.BoxGeometry(2.6, 5.0, 17), stoneMat);
+      pier.position.set(px, -2.1, 415);
+      this.scene.add(pier);
+    }
+
+    // 3. North Palma-Starfish Causeway Bridge connecting Palma Keys (z=78) -> Starfish Island (z=292) along x=612!
+    const nBridge = new THREE.Mesh(new THREE.BoxGeometry(18, 0.45, 218), asphaltMat);
+    nBridge.position.set(612, 0.36, 185);
+    nBridge.receiveShadow = true;
+    this.scene.add(nBridge);
+    for (const rx of [603.4, 620.6]) {
+      const guard = new THREE.Mesh(new THREE.BoxGeometry(0.65, 1.0, 216), railMat);
+      guard.position.set(rx, 0.95, 185);
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 216), cyanNeon);
+      trim.position.set(rx, 1.5, 185);
+      this.scene.add(guard, trim);
+    }
+    for (let pz = 104; pz <= 264; pz += 32) {
+      const pier = new THREE.Mesh(new THREE.BoxGeometry(17, 5.0, 2.6), stoneMat);
+      pier.position.set(612, -2.1, pz);
+      this.scene.add(pier);
+    }
+
+    // 4. Island Grand Boulevard (E-W at z=415, N-S at x=612 & loop around Mansion at z=384)
+    const mainBlvd = new THREE.Mesh(new THREE.BoxGeometry(212, 0.24, 16), asphaltMat);
+    mainBlvd.position.set(532, 0.24, 415);
+    const eastBlvd = new THREE.Mesh(new THREE.BoxGeometry(16, 0.24, 162), asphaltMat);
+    eastBlvd.position.set(612, 0.24, 370);
+    const northLoop = new THREE.Mesh(new THREE.BoxGeometry(148, 0.24, 14), asphaltMat);
+    northLoop.position.set(540, 0.24, 312);
+    const westLoop = new THREE.Mesh(new THREE.BoxGeometry(14, 0.24, 114), asphaltMat);
+    westLoop.position.set(464, 0.24, 366);
+    const pierRoad = new THREE.Mesh(new THREE.BoxGeometry(12, 0.24, 68), asphaltMat);
+    pierRoad.position.set(544, 0.24, 450);
+    this.scene.add(mainBlvd, eastBlvd, northLoop, westLoop, pierRoad);
+
+    // 5. Central Palm Fountain Plaza at (544, 415) — shifted slightly north to (544, 396) to keep z=415 traffic clear!
+    this.buildAnimatedFountain(544, 394, 5.2, 0xf472b6);
+
+    // 6. LEGENDARY STARFISH-PALACE MANSION (Vercetti Estate tribute!) at (508, 344)
+    this.addBuilding(508, 344, 34, 22, 13, 'deco', 0xffe8e4, 'starfish_mansion', 0xf472b6, {
+      pitchedRoof: true,
+      balconies: true,
+    });
+    // Twin stately marble wings flanking the courtyard
+    this.addBuilding(484, 354, 14, 20, 9.5, 'mediterranean', 0xfef3c7, 'villa', 0x2dd4bf, { pitchedRoof: true });
+    this.addBuilding(532, 354, 14, 20, 9.5, 'mediterranean', 0xfef3c7, 'villa', 0x2dd4bf, { pitchedRoof: true });
+    // Grand marble entrance columns & portico roof
+    for (const cx of [499, 504, 512, 517]) {
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.55, 7.6, 10), stoneMat);
+      col.position.set(cx, 3.8, 358);
+      this.scene.add(col);
+    }
+    const porticoRoof = new THREE.Mesh(new THREE.BoxGeometry(22, 1.1, 6.5), stoneMat);
+    porticoRoof.position.set(508, 8.0, 357);
+    this.scene.add(porticoRoof);
+    this.addSignBoard(508, 8.1, 360.5, 16, 2.6, 0, 'СТАРФИШ-ПЭЛАС', 'ОСОБНЯК • ОСТРОВ ЗВЁЗД', '#3b0764', '#f472b6', '#fde047');
+
+    // Mansion rooftop Helipad
+    const mansionPad = new THREE.Mesh(
+      new THREE.PlaneGeometry(14, 14),
+      new THREE.MeshStandardMaterial({ map: this.textures.helipad, roughness: 0.7 })
+    );
+    mansionPad.rotation.x = -Math.PI / 2;
+    mansionPad.position.set(508, 13.6, 344);
+    this.scene.add(mansionPad);
+
+    // Mansion backyard turquoise swimming pool
+    const mPool = new THREE.Mesh(new THREE.BoxGeometry(18, 0.25, 10), poolMat);
+    mPool.position.set(508, 0.28, 325);
+    this.scene.add(mPool);
+
+    // 7. Three Pastel Luxury Millionaire Villas with pools!
+    this.addBuilding(576, 348, 22, 18, 10, 'deco', 0xd1fae5, 'villa', 0x2dd4bf, { pitchedRoof: true, balconies: true });
+    this.addBuilding(486, 448, 26, 20, 11, 'deco', 0xfce7f3, 'villa', 0xf472b6, { pitchedRoof: true, balconies: true });
+    this.addBuilding(592, 448, 24, 20, 10.5, 'mediterranean', 0xfef3c7, 'villa', 0xfacc15, { pitchedRoof: true, balconies: true });
+    const vPool1 = new THREE.Mesh(new THREE.BoxGeometry(11, 0.25, 7), poolMat);
+    vPool1.position.set(486, 0.28, 466);
+    const vPool2 = vPool1.clone();
+    vPool2.position.set(592, 0.28, 466);
+    this.scene.add(vPool1, vPool2);
+
+    // 8. Private South Yacht Pier extending cleanly into deep ocean water (x: 538..550, z: 480..514) + 2 Moored Yachts!
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x7c5333, roughness: 0.85 });
+    const sPier = new THREE.Mesh(new THREE.BoxGeometry(12, 0.55, 36), woodMat);
+    sPier.position.set(544, 0.44, 496);
+    sPier.receiveShadow = true;
+    this.scene.add(sPier);
+    const pilingMat = new THREE.MeshStandardMaterial({ color: 0x452b18, roughness: 0.9 });
+    for (let pz = 484; pz <= 512; pz += 9) {
+      for (const px of [538.5, 549.5]) {
+        const pile = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.34, 3.6, 6), pilingMat);
+        pile.position.set(px, -0.8, pz);
+        this.scene.add(pile);
+      }
+    }
+    this.buildYacht(524, 508, 0.15, 0xf8fafc, 0xf472b6, 1.3);
+    this.buildYacht(566, 508, -0.18, 0xfef3c7, 0x06b6d4, 2.7);
+
+    // Lush Starfish palm avenues
+    for (let px = 442; px <= 646; px += 28) {
+      this.addPalmTree(px, 403);
+      this.addPalmTree(px, 427);
+    }
+    for (const [px, pz] of [
+      [445, 305], [445, 365], [642, 315], [642, 380], [642, 455], [442, 455],
+    ]) {
+      this.addPalmTree(px, pz);
+    }
+  }
+
+  /**
+   * VICE CITY EXPANSION #2: МАЛЕНЬКАЯ ГАВАНА И ПЛАЗА ТРОПИКАНА (Southwest Cuban Art-Deco Quarter!)
+   */
+  private buildLittleHavanaDistrict(): void {
+    const concreteMat = new THREE.MeshStandardMaterial({ map: this.textures.sidewalk, roughness: 0.88 });
+    const asphaltMat = new THREE.MeshStandardMaterial({
+      color: 0x282f3c,
+      bumpMap: this.textures.surfaceBump,
+      bumpScale: 0.04,
+      roughness: 0.84,
+      metalness: 0.1,
+    });
+    this.wetRoadMats.push(asphaltMat);
+
+    // 1. Solid urban ground slab (x: -668..-355, z: 342..512)
+    const ground = new THREE.Mesh(new THREE.BoxGeometry(314, 0.45, 170), concreteMat);
+    ground.position.set(-511, -0.05, 427);
+    ground.receiveShadow = true;
+    this.scene.add(ground);
+
+    // 2. Main Avenues connecting seamlessly to Fort Vera (east), Vera-Ring (north) & Steel City (northwest)!
+    const mainAve = new THREE.Mesh(new THREE.BoxGeometry(300, 0.22, 16), asphaltMat);
+    mainAve.position.set(-490, 0.14, 415);
+    const southProm = new THREE.Mesh(new THREE.BoxGeometry(270, 0.22, 14), asphaltMat);
+    southProm.position.set(-505, 0.14, 488);
+    const linkVeraRing = new THREE.Mesh(new THREE.BoxGeometry(16, 0.22, 174), asphaltMat);
+    linkVeraRing.position.set(-444, 0.14, 404);
+    const linkSteel = new THREE.Mesh(new THREE.BoxGeometry(16, 0.22, 198), asphaltMat);
+    linkSteel.position.set(-574, 0.14, 392);
+    this.scene.add(mainAve, southProm, linkVeraRing, linkSteel);
+
+    // 3. Vibrant Little Havana Architecture: Club Tropicana, Cafe Havana Espresso, Havana Customs & Colorful Rowhouses!
+    this.addBuilding(-414, 376, 26, 20, 12, 'neon', 0xfce7f3, 'club', 0xec4899, { balconies: true });
+    this.addSignBoard(-414, 10.6, 386.6, 18, 3.2, 0, 'КЛУБ «ТРОПИКАНА»', 'МАЛЕНЬКАЯ ГАВАНА • МУЗЫКА', '#500724', '#f472b6', '#facc15');
+
+    this.addBuilding(-520, 452, 24, 18, 9.5, 'mediterranean', 0xfed7aa, 'cafe', 0xf97316, { pitchedRoof: true, awningColor: 0xea580c });
+    this.addSignBoard(-520, 8.4, 442.4, 17, 2.8, Math.PI, 'ГАВАНА ЭСПРЕССО', 'КУБИНСКИЙ КОФЕ И КУХНЯ', '#431407', '#fb923c', '#fde047');
+
+    this.addBuilding(-618, 452, 28, 22, 10.5, 'industrial', 0xbae6fd, 'shop', 0x06b6d4, { stepped: false });
+    this.addSignBoard(-618, 9.0, 440.4, 19, 3.0, Math.PI, 'ГАВАНА КАСТОМС', 'ТЮНИНГ • ПОКРАСКА', '#083344', '#22d3ee', '#facc15');
+
+    // Colorful pastel & terracotta Havana blocks
+    const havanaBlocks: [number, number, number, number, number, number, number][] = [
+      [-618, 374, 28, 20, 11, 0xfecaca, 0xfb7185],
+      [-554, 374, 20, 18, 9.5, 0xfef08a, 0xfacc15],
+      [-478, 374, 22, 18, 10.5, 0xa7f3d0, 0x2dd4bf],
+      [-392, 452, 26, 20, 11.5, 0xfde68a, 0xf97316],
+      [-468, 452, 22, 18, 10, 0xfbcfe8, 0xec4899],
+      [-642, 415, 16, 26, 9, 0xbfdbfe, 0x38bdf8],
+    ];
+    for (const [bx, bz, bw, bd, bh, tint, neon] of havanaBlocks) {
+      this.addBuilding(bx, bz, bw, bd, bh, 'mediterranean', tint, 'havana', neon, { pitchedRoof: true, balconies: true });
+    }
+
+    // 4. Central Plaza Tropicana Fountain & Colorful Street Market Canopies at (-515, 378)!
+    this.buildAnimatedFountain(-515, 378, 4.6, 0xfb923c);
+    const stallColors = [0xf43f5e, 0xfacc15, 0x06b6d4, 0x22c55e];
+    for (let i = 0; i < 4; i++) {
+      const sx = -533 + i * 12;
+      const sz = 357;
+      const canopy = new THREE.Mesh(
+        new THREE.BoxGeometry(5.6, 0.3, 4.0),
+        new THREE.MeshStandardMaterial({ color: stallColors[i], roughness: 0.7 })
+      );
+      canopy.position.set(sx, 3.1, sz);
+      const counter = new THREE.Mesh(
+        new THREE.BoxGeometry(5.0, 1.1, 1.6),
+        new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85 })
+      );
+      counter.position.set(sx, 0.55, sz);
+      this.scene.add(canopy, counter);
+      for (const ox of [-2.4, 2.4]) {
+        const post = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.1, 0.1, 3.1, 6),
+          new THREE.MeshStandardMaterial({ color: 0x1e293b })
+        );
+        post.position.set(sx + ox, 1.55, sz);
+        this.scene.add(post);
+      }
+    }
+
+    // Palm trees along Havana Promenade
+    for (let px = -640; px <= -380; px += 32) {
+      this.addPalmTree(px, 498);
+      if (Math.abs(px - -574) > 16 && Math.abs(px - -444) > 16) this.addPalmTree(px, 403);
+    }
+  }
+
+  /**
+   * VICE CITY EXPANSION #3: СЕВЕРНАЯ РИВЬЕРА «ВАЙС-ПОЙНТ» (North Point Mall, Ocean View Hotel, Sunset Drive-In & Beach!)
+   */
+  private buildVicePointNorthDistrict(): void {
+    const grassMat = new THREE.MeshStandardMaterial({ map: this.textures.grass, roughness: 0.92 });
+    const sandMat = new THREE.MeshStandardMaterial({ map: this.textures.sand, roughness: 0.92 });
+    const asphaltMat = new THREE.MeshStandardMaterial({
+      color: 0x272e3b,
+      bumpMap: this.textures.surfaceBump,
+      bumpScale: 0.04,
+      roughness: 0.84,
+      metalness: 0.1,
+    });
+    this.wetRoadMats.push(asphaltMat);
+    const pinkNeon = this.getNeonTrimMaterial(0xff2a6d);
+    const tealNeon = this.getNeonTrimMaterial(0x2dd4bf);
+
+    // 1. Northeast Riviera landmass (x: 342..668, z: -585..-270) + golden northern beach strip!
+    const land = new THREE.Mesh(new THREE.BoxGeometry(288, 0.45, 315), grassMat);
+    land.position.set(486, -0.1, -427.5);
+    land.receiveShadow = true;
+    const northBeach = new THREE.Mesh(new THREE.BoxGeometry(46, 0.42, 310), sandMat);
+    northBeach.position.set(646, -0.08, -427.5);
+    northBeach.receiveShadow = true;
+    this.scene.add(land, northBeach);
+
+    // 2. Coastal Highways: Highway-66 East Extension (z=-545), Vice Point Blvd (x=565 -> bridge to Palma Keys!), Vista Link (z=-352)
+    const hwy66Ext = new THREE.Mesh(new THREE.BoxGeometry(295, 0.22, 18), asphaltMat);
+    hwy66Ext.position.set(485, 0.14, -545);
+    const vpBlvd = new THREE.Mesh(new THREE.BoxGeometry(18, 0.22, 310), asphaltMat);
+    vpBlvd.position.set(565, 0.16, -402);
+    const vistaExt = new THREE.Mesh(new THREE.BoxGeometry(295, 0.22, 16), asphaltMat);
+    vistaExt.position.set(485, 0.14, -352);
+    this.scene.add(hwy66Ext, vpBlvd, vistaExt);
+
+    // Short arched causeway bridge connecting Vice Point North (z=-272) directly to Palma Keys North (z=-248) at x=565!
+    const linkBridge = new THREE.Mesh(new THREE.BoxGeometry(18, 0.42, 32), asphaltMat);
+    linkBridge.position.set(565, 0.34, -260);
+    this.scene.add(linkBridge);
+    for (const rx of [556.5, 573.5]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.0, 30), new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
+      rail.position.set(rx, 0.9, -260);
+      const glow = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 30), tealNeon);
+      glow.position.set(rx, 1.45, -260);
+      this.scene.add(rail, glow);
+    }
+
+    // 3. VICE POINT PLAZA MEGA-MALL (North Point Mall tribute!) at (454, -456)
+    this.addBuilding(454, -456, 84, 52, 18, 'deco', 0xe0f2fe, 'mall', 0x2dd4bf, { stepped: true });
+    // Translucent glass skylight atrium arch on top of the mall
+    const atrium = new THREE.Mesh(
+      new THREE.CylinderGeometry(16, 16, 62, 14, 1, false, 0, Math.PI),
+      new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        emissive: 0x0ea5e9,
+        emissiveIntensity: 0.35,
+        roughness: 0.12,
+        metalness: 0.8,
+        transparent: true,
+        opacity: 0.78,
+      })
+    );
+    atrium.rotation.z = Math.PI / 2;
+    atrium.position.set(454, 18.2, -456);
+    this.scene.add(atrium);
+    this.addSignBoard(454, 14.5, -429.2, 34, 4.8, 0, 'ВАЙС-ПОЙНТ ПЛАЗА', 'МЕГА-МОЛЛ • БУТИКИ И КИНО', '#134e4a', '#2dd4bf', '#ff2a6d');
+
+    // 4. ICONIC ART-DECO OCEAN VIEW PALACE HOTEL at (602, -455) facing the Boulevard & Ocean!
+    this.addBuilding(602, -455, 28, 46, 28, 'deco', 0xfce7f3, 'hotel', 0xff2a6d, { balconies: true, stepped: true });
+    this.addSignBoard(587.4, 18.0, -455, 24, 4.4, -Math.PI / 2, 'ОУШЕН-ВЬЮ ПАЛАС', 'КУРОРТНЫЙ ОТЕЛЬ 1986', '#3b0764', '#ff2a6d', '#2dd4bf');
+
+    // Additional pastel Miami Art-Deco Resort Towers along Vice Point Blvd!
+    this.addBuilding(602, -390, 24, 24, 22, 'deco', 0xd1fae5, 'resort', 0x2dd4bf, { balconies: true });
+    this.addBuilding(602, -512, 26, 26, 24, 'deco', 0xfef3c7, 'resort', 0xfacc15, { balconies: true });
+    this.addBuilding(518, -504, 28, 22, 16, 'modern', 0xf8fafc, 'resort', 0x38bdf8, { balconies: true });
+    this.addBuilding(380, -482, 26, 26, 15, 'mediterranean', 0xfed7aa, 'resort', 0xf97316, { pitchedRoof: true });
+
+    // 5. NEON SUNSET DRIVE-IN CINEMA at (448, -310) with Giant Grounded Steel Retro Screen!
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.7 });
+    for (const sx of [428, 448, 468]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(1.4, 24, 1.4), steelMat);
+      leg.position.set(sx, 12, -292);
+      const brace = new THREE.Mesh(new THREE.BoxGeometry(1.0, 14, 1.0), steelMat);
+      brace.position.set(sx, 6.5, -287);
+      brace.rotation.x = 0.52;
+      this.scene.add(leg, brace);
+    }
+    const screenFrame = new THREE.Mesh(new THREE.BoxGeometry(46, 18, 1.2), steelMat);
+    screenFrame.position.set(448, 16.5, -292);
+    const screenGlow = new THREE.Mesh(
+      new THREE.PlaneGeometry(43, 15.5),
+      new THREE.MeshBasicMaterial({ map: this.textures.billboards[0] })
+    );
+    screenGlow.position.set(448, 16.5, -292.7);
+    screenGlow.rotation.y = Math.PI;
+    const screenTrim = new THREE.Mesh(new THREE.BoxGeometry(46.5, 0.4, 1.4), pinkNeon);
+    screenTrim.position.set(448, 25.6, -292);
+    this.scene.add(screenFrame, screenGlow, screenTrim);
+    this.colliders.push({ minX: 424, maxX: 472, minZ: -295, maxZ: -285, height: 26 });
+
+    // Drive-in paved viewing lot
+    const driveLot = new THREE.Mesh(new THREE.BoxGeometry(68, 0.2, 46), asphaltMat);
+    driveLot.position.set(448, 0.12, -322);
+    this.scene.add(driveLot);
+
+    // Lifeguard tower & lush palms along North Riviera Beach
+    this.buildLifeguardTower(644, -445);
+    for (let pz = -530; pz <= -290; pz += 32) {
+      this.addPalmTree(551, pz);
+      this.addPalmTree(579, pz);
+      this.addPalmTree(634, pz);
+    }
+  }
+
+  /**
+   * VICE CITY EXPANSION #4: КИНОСТУДИЯ «ВЕРА ИНТЕРГЛОБАЛ» (Northwest Movie Lot: Soundstages 1-3 & Water Tower!)
+   */
+  private buildVeraStudiosDistrict(): void {
+    const concreteMat = new THREE.MeshStandardMaterial({ map: this.textures.concrete, roughness: 0.88 });
+    const asphaltMat = new THREE.MeshStandardMaterial({
+      color: 0x262c38,
+      bumpMap: this.textures.surfaceBump,
+      bumpScale: 0.04,
+      roughness: 0.85,
+      metalness: 0.08,
+    });
+    this.wetRoadMats.push(asphaltMat);
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4, metalness: 0.72 });
+
+    // 1. Studio Lot Concrete Slab (x: -668..-438, z: -610..-470)
+    const lot = new THREE.Mesh(new THREE.BoxGeometry(230, 0.4, 140), concreteMat);
+    lot.position.set(-553, -0.05, -540);
+    lot.receiveShadow = true;
+    this.scene.add(lot);
+
+    // 2. Highway-66 West Extension (z=-545) + South Link to Canyon Speedway (x=-575)
+    const hwy66W = new THREE.Mesh(new THREE.BoxGeometry(220, 0.22, 18), asphaltMat);
+    hwy66W.position.set(-542, 0.14, -545);
+    const canyonLink = new THREE.Mesh(new THREE.BoxGeometry(16, 0.22, 130), asphaltMat);
+    canyonLink.position.set(-575, 0.14, -490);
+    this.scene.add(hwy66W, canyonLink);
+
+    // 3. Three Huge Film Soundstages (ПАВИЛЬОН 1, 2, 3) with Grounded Wall Signs!
+    this.addBuilding(-624, -580, 38, 28, 15, 'industrial', 0xe2e8f0, 'studio', 0xe879f9);
+    this.addSignBoard(-624, 11.5, -565.4, 22, 3.6, 0, 'ПАВИЛЬОН 1', 'VERA INTERGLOBAL STUDIOS', '#2e1065', '#e879f9', '#facc15');
+
+    this.addBuilding(-566, -580, 38, 28, 15, 'industrial', 0xe2e8f0, 'studio', 0x38bdf8);
+    this.addSignBoard(-566, 11.5, -565.4, 22, 3.6, 0, 'ПАВИЛЬОН 2', 'СЪЁМКИ «ВАЙС 1986»', '#0f172a', '#38bdf8', '#f472b6');
+
+    this.addBuilding(-508, -580, 38, 28, 15, 'industrial', 0xe2e8f0, 'studio', 0xfacc15);
+    this.addSignBoard(-508, 11.5, -565.4, 22, 3.6, 0, 'ПАВИЛЬОН 3', 'СПЕЦЭФФЕКТЫ И ТРЮКИ', '#1e1b4b', '#facc15', '#38bdf8');
+
+    // 4. Iconic Studio Water Tower on 4 Grounded Steel Legs at (-462, -506)!
+    const wtx = -462;
+    const wtz = -506;
+    for (const [lx, lz] of [[-2.6, -2.6], [2.6, -2.6], [-2.6, 2.6], [2.6, 2.6]]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, 18, 6), steelMat);
+      leg.position.set(wtx + lx, 9, wtz + lz);
+      this.scene.add(leg);
+    }
+    const tank = new THREE.Mesh(
+      new THREE.CylinderGeometry(4.6, 4.6, 7.2, 16),
+      new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45, metalness: 0.25 })
+    );
+    tank.position.set(wtx, 21, wtz);
+    const tankRoof = new THREE.Mesh(
+      new THREE.ConeGeometry(4.9, 3.2, 16),
+      new THREE.MeshStandardMaterial({ color: 0xe879f9, roughness: 0.4 })
+    );
+    tankRoof.position.set(wtx, 26.2, wtz);
+    const tankBand = new THREE.Mesh(
+      new THREE.TorusGeometry(4.65, 0.22, 8, 24),
+      this.getNeonTrimMaterial(0xe879f9)
+    );
+    tankBand.rotation.x = Math.PI / 2;
+    tankBand.position.set(wtx, 21, wtz);
+    this.scene.add(tank, tankRoof, tankBand);
+    this.colliders.push({ minX: wtx - 3.8, maxX: wtx + 3.8, minZ: wtz - 3.8, maxZ: wtz + 3.8, height: 28 });
+
+    // Studio Star Trailers & Outdoor Movie Set Backlot South of Highway-66
+    this.addBuilding(-516, -504, 24, 16, 9, 'deco', 0xfce7f3, 'studio', 0xf472b6);
+    for (let i = 0; i < 3; i++) {
+      const tr = new THREE.Mesh(
+        new THREE.BoxGeometry(11, 3.2, 3.4),
+        new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35, metalness: 0.45 })
+      );
+      tr.position.set(-625 + i * 16, 1.9, -504);
+      this.scene.add(tr);
+      this.colliders.push({
+        minX: -625 + i * 16 - 5.6,
+        maxX: -625 + i * 16 + 5.6,
+        minZ: -506,
+        maxZ: -502,
+        height: 3.6,
+      });
+    }
+    for (let px = -645; px <= -455; px += 32) {
+      this.addPalmTree(px, -530);
+    }
   }
 
   /**
@@ -4076,6 +4723,14 @@ export class CityWorld {
       emissive: 0xffc864,
       emissiveIntensity: 1.5,
     });
+    this.lampHaloMat = new THREE.SpriteMaterial({
+      map: this.textures.lampHalo,
+      color: 0xffd6a5,
+      transparent: true,
+      opacity: 0.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
     const hydrantMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.42, metalness: 0.35 });
     const glassMat = new THREE.MeshStandardMaterial({
       color: 0x7dd3fc,
@@ -4107,7 +4762,10 @@ export class CityWorld {
         arm.position.set(-0.9, 7.1, 0);
         const bulb = new THREE.Mesh(bulbGeo, this.lampBulbMat);
         bulb.position.set(-1.7, 6.95, 0);
-        g.add(pole, arm, bulb);
+        const halo = new THREE.Sprite(this.lampHaloMat!);
+        halo.position.set(-1.7, 6.85, 0);
+        halo.scale.set(5.4, 5.4, 1);
+        g.add(pole, arm, bulb, halo);
         this.scene.add(g);
         this.destructibles.push({
           mesh: g,
@@ -4294,11 +4952,14 @@ export class CityWorld {
     this.scene.add(blimp);
     this.blimpGroup = blimp;
 
-    // 4. Flock of 14 Gliding Seagulls circling above Sol-Beach, Pier & Lighthouse Island!
+    // 4. Flock of 28 Gliding Seagulls circling above Sol-Beach, Pier, Lighthouse, Starfish Island & Vice Point!
     const gullMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc, side: THREE.DoubleSide });
     const wingGeo = new THREE.BoxGeometry(0.95, 0.06, 0.36);
     const bodyGeo = new THREE.BoxGeometry(0.24, 0.16, 0.72);
-    for (let i = 0; i < 14; i++) {
+    const gullHubs: [number, number][] = [
+      [320, -60], [375, 18], [435, -85], [544, 384], [635, -420], [330, 185], [565, -90],
+    ];
+    for (let i = 0; i < 28; i++) {
       const g = new THREE.Group();
       const body = new THREE.Mesh(bodyGeo, gullMat);
       const wingL = new THREE.Mesh(wingGeo, gullMat);
@@ -4307,27 +4968,92 @@ export class CityWorld {
       wingR.position.x = 0.48;
       g.add(body, wingL, wingR);
       this.scene.add(g);
+      const hub = gullHubs[i % gullHubs.length];
       this.seagulls.push({
         group: g,
         wingL,
         wingR,
-        cx: i < 5 ? 320 : i < 10 ? 375 : 435,
-        cz: i < 5 ? -90 + i * 42 : i < 10 ? 15 + (i - 5) * 35 : -85,
-        r: 18 + (i % 4) * 9,
-        h: 15 + (i % 5) * 4.5,
-        speed: 0.36 + (i % 3) * 0.14,
+        cx: hub[0] + ((i % 3) - 1) * 24,
+        cz: hub[1] + (((i >> 1) % 3) - 1) * 28,
+        r: 18 + (i % 5) * 9,
+        h: 15 + (i % 6) * 4.2,
+        speed: 0.34 + (i % 4) * 0.11,
         phase: i * 1.15,
       });
     }
 
-    // 5. Sailing Speedboats & Coastal Sailboats gliding strictly along 100% open ocean corridors!
-    const sailColors = [0xfef08a, 0x38bdf8, 0xff2a6d, 0x4ade80, 0xf97316];
+    // 4b. Iconic Vice-City Coastal Banner Biplane («VICE VERA • SUNSET 86») circling Sol-Beach & Islands!
+    const planeG = new THREE.Group();
+    const pFuselage = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.42, 0.62, 6.2, 8),
+      new THREE.MeshStandardMaterial({ color: 0xfef08a, roughness: 0.35, metalness: 0.35 })
+    );
+    pFuselage.rotation.x = Math.PI / 2;
+    const pWings = new THREE.Mesh(
+      new THREE.BoxGeometry(9.6, 0.16, 1.5),
+      new THREE.MeshStandardMaterial({ color: 0xff2a6d, roughness: 0.35 })
+    );
+    pWings.position.set(0, 0.35, 0.4);
+    const pTail = new THREE.Mesh(
+      new THREE.BoxGeometry(3.2, 0.14, 0.9),
+      new THREE.MeshStandardMaterial({ color: 0xff2a6d, roughness: 0.35 })
+    );
+    pTail.position.set(0, 0.25, -2.9);
+    const pFin = new THREE.Mesh(
+      new THREE.BoxGeometry(0.14, 1.35, 1.1),
+      new THREE.MeshStandardMaterial({ color: 0x05d9e8, roughness: 0.35 })
+    );
+    pFin.position.set(0, 0.85, -2.9);
+    const pProp = new THREE.Mesh(
+      new THREE.BoxGeometry(2.2, 0.18, 0.08),
+      new THREE.MeshBasicMaterial({ color: 0x1e293b })
+    );
+    pProp.position.set(0, 0, 3.25);
+    const towLine = new THREE.Mesh(
+      new THREE.BoxGeometry(0.06, 0.06, 9.0),
+      new THREE.MeshBasicMaterial({ color: 0xe2e8f0 })
+    );
+    towLine.position.set(0, 0, -7.6);
+    const bannerTex = this.textures.createSignTexture('VICE VERA • 1986', 'SUNSET BEACH & STARFISH', '#3b0764', '#ff2a6d', '#05d9e8');
+    const bannerMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(18, 3.4),
+      new THREE.MeshBasicMaterial({ map: bannerTex, side: THREE.DoubleSide })
+    );
+    bannerMesh.rotation.y = Math.PI / 2;
+    bannerMesh.position.set(0, 0, -21.0);
+    planeG.add(pFuselage, pWings, pTail, pFin, pProp, towLine, bannerMesh);
+    planeG.position.set(360, 74, 0);
+    this.scene.add(planeG);
+    this.bannerPlane = { group: planeG, prop: pProp, banner: bannerMesh };
+
+    // 4c. High-Altitude Commercial Airliner cruising over Airport SVX & Santa Vera Bay!
+    const jetG = new THREE.Group();
+    const jWhite = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.25, metalness: 0.55 });
+    const jBlue = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.3, metalness: 0.5 });
+    const jBody = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 24, 10), jWhite);
+    jBody.rotation.x = Math.PI / 2;
+    const jWing = new THREE.Mesh(new THREE.BoxGeometry(22, 0.35, 4.2), jWhite);
+    jWing.position.set(0, -0.2, 1.0);
+    const jFin = new THREE.Mesh(new THREE.BoxGeometry(0.35, 4.8, 3.8), jBlue);
+    jFin.position.set(0, 2.8, -9.8);
+    const jStrobeL = new THREE.Mesh(new THREE.SphereGeometry(0.45, 6, 6), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+    jStrobeL.position.set(-11, -0.2, 0.4);
+    const jStrobeR = new THREE.Mesh(new THREE.SphereGeometry(0.45, 6, 6), new THREE.MeshBasicMaterial({ color: 0x22c55e }));
+    jStrobeR.position.set(11, -0.2, 0.4);
+    jetG.add(jBody, jWing, jFin, jStrobeL, jStrobeR);
+    jetG.position.set(-340, 148, -200);
+    this.scene.add(jetG);
+    this.skyJet = { group: jetG, strobeL: jStrobeL, strobeR: jStrobeR };
+
+    // 5. Sailing Speedboats & Coastal Sailboats gliding strictly along 100% verified open ocean corridors!
+    const sailColors = [0xfef08a, 0x38bdf8, 0xff2a6d, 0x4ade80, 0xf97316, 0xe879f9];
     const sailLanes: { bx: number; minZ: number; maxZ: number; startZ: number }[] = [
-      { bx: 416, minZ: 24, maxZ: 335, startZ: 85 },
-      { bx: 556, minZ: 115, maxZ: 390, startZ: 210 },
-      { bx: 618, minZ: 115, maxZ: 390, startZ: 310 },
-      { bx: 712, minZ: -235, maxZ: 210, startZ: -60 },
-      { bx: 342, minZ: 270, maxZ: 465, startZ: 350 },
+      { bx: 414, minZ: 28, maxZ: 378, startZ: 95 },
+      { bx: 548, minZ: 112, maxZ: 252, startZ: 175 },
+      { bx: 716, minZ: -510, maxZ: 485, startZ: -80 },
+      { bx: 758, minZ: -380, maxZ: 440, startZ: 160 },
+      { bx: 342, minZ: 455, maxZ: 620, startZ: 510 },
+      { bx: 120, minZ: 525, maxZ: 620, startZ: 560 },
     ];
     for (let i = 0; i < sailLanes.length; i++) {
       const lane = sailLanes[i];
@@ -4403,6 +5129,27 @@ export class CityWorld {
       bg.position.set(bx, 0, bz);
       bg.rotation.y = ry;
       this.scene.add(bg);
+    }
+
+    // 7. Sidewalk Bistro Cafe Tables & Pastel Umbrellas along Sol-Beach Boardwalk!
+    const umbColors = [0xff2a6d, 0x2dd4bf, 0xfacc15, 0x38bdf8];
+    const tableMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45 });
+    const poleM = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.65 });
+    const cafeSpots: [number, number][] = [
+      [261, -78], [261, -60], [261, -14], [261, 22], [261, 78], [261, 134],
+    ];
+    for (let i = 0; i < cafeSpots.length; i++) {
+      const [cx, cz] = cafeSpots[i];
+      const top = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 0.1, 10), tableMat);
+      top.position.set(cx, 0.88, cz);
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 2.7, 6), poleM);
+      leg.position.set(cx, 1.35, cz);
+      const umb = new THREE.Mesh(
+        new THREE.ConeGeometry(1.75, 0.72, 8),
+        new THREE.MeshStandardMaterial({ color: umbColors[i % umbColors.length], roughness: 0.65 })
+      );
+      umb.position.set(cx, 2.85, cz);
+      this.scene.add(top, leg, umb);
     }
   }
 
@@ -4522,9 +5269,15 @@ export class CityWorld {
     this.sunLight.target.position.set(focusX, 0, focusZ);
     this.sunLight.target.updateMatrixWorld();
 
-    // Ocean waves
+    // Ocean waves & Vice City GLSL Ocean Shader uniforms
     const waveAmp = this.weather === 'storm' ? 0.36 : 0.09;
-    this.waterMesh.position.y = -0.45 + Math.sin(elapsed * (this.weather === 'storm' ? 3.2 : 1.4)) * waveAmp;
+    this.waterMesh.position.y = -0.45;
+    if (this.waterMat) {
+      this.waterMat.uniforms.uTime.value = elapsed;
+      this.waterMat.uniforms.uSunDir.value.copy(this.tmpSunDir);
+      this.waterMat.uniforms.uStorm.value = this.weather === 'storm' ? 1.0 : this.weather === 'rain' ? 0.45 : 0.0;
+    }
+    this.skyMat.uniforms.uTime.value = elapsed;
 
     // Animated Landmarks: Helicopter, Ferris Wheel, Lighthouse Beam, Torre Veritas Halo, Yachts, Portals
     if (this.chopperRotor) this.chopperRotor.rotation.y += dt * 11;
@@ -4600,6 +5353,40 @@ export class CityWorld {
       const bz = -20 + Math.sin(ba) * 165;
       this.blimpGroup.position.set(bx, 112 + Math.sin(elapsed * 0.4) * 3, bz);
       this.blimpGroup.rotation.y = -ba;
+    }
+
+    if (this.bannerPlane) {
+      const pa = elapsed * 0.095;
+      const px = 420 + Math.cos(pa) * 230;
+      const pz = 20 + Math.sin(pa) * 340;
+      const nx = 420 + Math.cos(pa + 0.03) * 230;
+      const nz = 20 + Math.sin(pa + 0.03) * 340;
+      this.bannerPlane.group.position.set(px, 74 + Math.sin(elapsed * 0.9) * 2.5, pz);
+      this.bannerPlane.group.rotation.y = Math.atan2(nx - px, nz - pz);
+      this.bannerPlane.group.rotation.z = -0.14;
+      this.bannerPlane.prop.rotation.z += dt * 38;
+      this.bannerPlane.banner.rotation.y = Math.PI / 2 + Math.sin(elapsed * 4.5) * 0.07;
+    }
+
+    if (this.skyJet) {
+      const ja = elapsed * 0.055;
+      const jx = -120 + Math.cos(ja) * 440;
+      const jz = -80 + Math.sin(ja) * 420;
+      const jnx = -120 + Math.cos(ja + 0.025) * 440;
+      const jnz = -80 + Math.sin(ja + 0.025) * 420;
+      this.skyJet.group.position.set(jx, 152, jz);
+      this.skyJet.group.rotation.y = Math.atan2(jnx - jx, jnz - jz);
+      const blink = Math.sin(elapsed * 8) > 0.2;
+      this.skyJet.strobeL.visible = blink;
+      this.skyJet.strobeR.visible = blink;
+    }
+
+    for (let i = 0; i < this.fountainJets.length; i++) {
+      const fj = this.fountainJets[i];
+      const pulse = 0.85 + Math.sin(elapsed * 5.2 + fj.phase) * 0.22;
+      fj.mesh.scale.set(0.9 + pulse * 0.14, pulse, 0.9 + pulse * 0.14);
+      fj.mesh.position.y = fj.baseY + (pulse - 1.0) * 0.55;
+      fj.mesh.rotation.y = elapsed * 1.4 + fj.phase;
     }
 
     for (const g of this.seagulls) {
@@ -4818,7 +5605,17 @@ export class CityWorld {
     this.skyMat.uniforms.uHorizon.value.copy(this.cHorizon);
     this.skyMat.uniforms.uSunColor.value.copy(this.cSun);
     this.skyMat.uniforms.uSunGlow.value = sunGlow;
+    this.skyMat.uniforms.uNight.value = this.nightFactor;
     this.starMat.opacity = starOpacity;
+
+    if (this.waterMat) {
+      this.waterMat.uniforms.uSkyZenith.value.copy(this.cZenith);
+      this.waterMat.uniforms.uSkyHorizon.value.copy(this.cHorizon);
+      this.waterMat.uniforms.uSunColor.value.copy(this.cSun);
+      this.waterMat.uniforms.uFogColor.value.copy(this.cFog);
+      this.waterMat.uniforms.uFogDensity.value = fogDensity;
+      this.waterMat.uniforms.uNight.value = this.nightFactor;
+    }
 
     this.sunLight.color.copy(this.cSun);
     if (this.lightningFlash <= 0.01) {
@@ -4834,6 +5631,9 @@ export class CityWorld {
     if (this.lampBulbMat) {
       this.lampBulbMat.emissiveIntensity = lampEmissive;
     }
+    if (this.lampHaloMat) {
+      this.lampHaloMat.opacity = THREE.MathUtils.clamp((this.nightFactor - 0.12) * 0.82, 0, 0.68);
+    }
   }
 
   /**
@@ -4841,10 +5641,13 @@ export class CityWorld {
    * Everything outside these solid zones is open Ocean Water.
    */
   public isOnSolidLand(x: number, z: number): boolean {
-    // 1. Core City, Port San Lazaro, Airport SVX, Steel City, Vera-Ring & Serra-Alta / San Valley mainland
+    // 1. Core City, Port San Lazaro, Airport SVX, Steel City, Vera-Ring & Serra-Alta / San Valley / Vera Studios mainland
     if (x >= -722 && x <= 272 && z >= -700 && z <= 333) return true;
-    // 2. Northeast Hills & Vista Heights northern shelf
+    // 2. Northeast Hills, Vista Heights & Vice Point North Riviera (x: -722..670, z: -700..-268)
     if (x >= -722 && x <= 418 && z >= -700 && z <= -262) return true;
+    if (x >= 340 && x <= 670 && z >= -590 && z <= -268) return true;
+    // 2b. Vice Point North -> Palma Keys Causeway Bridge (x: 555..575, z: -276..-244)
+    if (x >= 555.5 && x <= 574.5 && z >= -276 && z <= -244) return true;
     // 3. Golden Sol-Beach sand (stops at x = 346 and z = 156 north of Bayside Marina water bay!)
     if (x >= 270 && x <= 346 && z >= -268 && z <= 156) return true;
     // 4. Grand Sunset Pier (x: 270..406, z: -7..7) + Ferris Wheel Deck (x: 373..395, z: -24..-6)
@@ -4871,7 +5674,14 @@ export class CityWorld {
     if (x >= 443 && x <= 466 && z >= 171.5 && z <= 178.5) return true;
     // 11. Twin Harbor Causeways -> Fort Vera Deep-Water Harbor Peninsula (z: 372..486)
     if (z >= 325 && z <= 378 && ((x >= -150.5 && x <= -129.5) || (x >= 109.5 && x <= 130.5))) return true;
-    if (x >= -351 && x <= 271 && z >= 371.5 && z <= 486.5) return true;
+    if (x >= -356 && x <= 271 && z >= 371.5 && z <= 486.5) return true;
+    // 12. Little Havana Southwest Expansion (x: -670..-352, z: 332..514)
+    if (x >= -670 && x <= -352 && z >= 332 && z <= 514) return true;
+    // 13. Starfish Island (x: 419..669, z: 285..483) + West Bridge + North Bridge + South Yacht Pier!
+    if (x >= 419 && x <= 669 && z >= 285 && z <= 483) return true;
+    if (x >= 262 && x <= 430 && z >= 405.5 && z <= 424.5) return true;
+    if (x >= 602.5 && x <= 621.5 && z >= 76 && z <= 294) return true;
+    if (x >= 537.5 && x <= 550.5 && z >= 478 && z <= 514.5) return true;
     return false;
   }
 
