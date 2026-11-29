@@ -487,11 +487,19 @@ export class Actor {
 
     if (speed > 0.05) {
       const col = world.resolveCircleCollision(this.x + moveX * dt, this.z + moveZ * dt, 0.5);
-      this.x = col.x;
-      this.z = col.z;
-      if (col.hit && this.role === 'civilian') {
-        this.walkDirX = -this.walkDirX;
-        this.walkDirZ = -this.walkDirZ;
+      // NPCs on foot can never walk out onto ocean water!
+      if (world.isInWater(col.x, col.z)) {
+        if (this.role === 'civilian' || this.role === 'police') {
+          this.walkDirX = -this.walkDirX;
+          this.walkDirZ = -this.walkDirZ;
+        }
+      } else {
+        this.x = col.x;
+        this.z = col.z;
+        if (col.hit && this.role === 'civilian') {
+          this.walkDirX = -this.walkDirX;
+          this.walkDirZ = -this.walkDirZ;
+        }
       }
     }
 
@@ -981,7 +989,12 @@ export class PlayerController {
     if (v.y > 1.5) v.y = 0;
     const doorPos = v.getDriverDoorWorldPos(0.88);
     if (!v.spec.isMoto) v.openDriverDoor(0.75);
-    const exitPos = world.resolveCircleCollision(doorPos.x, doorPos.z, 0.55);
+    let exitPos = world.resolveCircleCollision(doorPos.x, doorPos.z, 0.55);
+    // Never strand the player standing on open ocean water!
+    if (world.isInWater(exitPos.x, exitPos.z)) {
+      const land = world.findNearestLand(v.x, v.z);
+      exitPos = { x: land.x, z: land.z, hit: false, normalX: 0, normalZ: 0 };
+    }
     this.x = exitPos.x;
     this.y = 0;
     this.z = exitPos.z;

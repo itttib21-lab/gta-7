@@ -244,6 +244,7 @@ export class Game {
   private activeTalkingNpc: { actor: Actor; timer: number } | null = null;
   private customHeadlightsForced: boolean | null = null;
   private cameraViewMode: 0 | 1 | 2 = 0;
+  private waterWarnCooldown = 0;
 
   // Dialogue queue
   private dialogueQueue: DialogueLine[] = [];
@@ -518,8 +519,10 @@ export class Game {
 
     // Grounded Signature Vehicles ready to explore (no unbalanced flying cars!)
     this.spawnVehicle('hovercar', LANDMARKS.hovercarPad.x, LANDMARKS.hovercarPad.z, 0, 'parked', 0x0ea5e9);
-    const boat = this.spawnVehicle('sub', LANDMARKS.pierBoat.x, LANDMARKS.pierBoat.z, Math.PI / 2, 'parked', 0xfacc15);
+    const boat = this.spawnVehicle('sub', 368, 10.2, Math.PI / 2, 'parked', 0xfacc15);
     boat.y = -0.1;
+    const baysideSub = this.spawnVehicle('sub', 347, 196, Math.PI / 2, 'parked', 0x06b6d4);
+    baysideSub.y = -0.1;
 
     // ─── EXPANDED WORLD VEHICLES: Airport SVX, Vera-Ring GP, Serra Alta Hills & Smuggler's Island ───
     // 1. Airport SVX (West): Hangar supercar, classic GT coupe on runway, airport security patrol & cargo van
@@ -569,9 +572,9 @@ export class Game {
     // 9. Neon-Chinatown: Cyberbike «Вайпер-900» & Retro Muscle «Валькирия V8»!
     this.spawnVehicle('moto', LANDMARKS.chinatownArch.x + 12, LANDMARKS.chinatownArch.z + 16, 0, 'parked', 0xff2a6d);
     this.spawnVehicle('muscle', LANDMARKS.vikiHideout.x + 14, LANDMARKS.vikiHideout.z + 12, Math.PI / 2, 'parked', 0xf59e0b);
-    // 10. Bayside Marina: Hypercar «Солярис Apex» & Muscle V8 along the yacht promenade!
-    this.spawnVehicle('supercar', LANDMARKS.baysideMarina.x - 24, LANDMARKS.baysideMarina.z + 4, Math.PI / 2, 'parked', 0x05d9e8);
-    this.spawnVehicle('muscle', LANDMARKS.baysideMarina.x - 42, LANDMARKS.baysideMarina.z - 12, 0, 'parked', 0xdc2626);
+    // 10. Bayside Marina: Hypercar «Солярис Apex» & Muscle V8 parked cleanly on the waterfront & pier!
+    this.spawnVehicle('supercar', 284, 194, Math.PI / 2, 'parked', 0x05d9e8);
+    this.spawnVehicle('muscle', 258, 186, 0, 'parked', 0xdc2626);
     // 11. Vista Heights: Millionaire «Солярис Apex» & Cyberbike at the panoramic lookout!
     this.spawnVehicle('supercar', LANDMARKS.vistaLookout.x + 16, LANDMARKS.vistaLookout.z + 14, -Math.PI / 2, 'parked', 0xa855f7);
     this.spawnVehicle('moto', LANDMARKS.vistaVilla.x - 16, LANDMARKS.vistaVilla.z + 24, 0, 'parked', 0x05d9e8);
@@ -603,17 +606,17 @@ export class Game {
     }
 
     // 62 Living Citizens across Sol-Beach, Pier, Club Mirage, Downtown & Sidewalks!
-    // 14 Beachgoers, Volleyball spectators & Boardwalk joggers along wide Sol-Beach & Sunset Pier
+    // 14 Beachgoers, Volleyball players & Boardwalk joggers strictly on dry Sol-Beach & Sunset Pier (zero NPCs on Golden Bridge!)
     const beachSpots: [number, number, CivilianActivity][] = [
-      [274, -155, 'jog'],
-      [274, -110, 'jog'],
+      [274, -176, 'jog'],
+      [274, -108, 'jog'],
       [274, -40, 'jog'],
       [274, 30, 'jog'],
       [274, 115, 'jog'],
-      [288, -132, 'beach_chill'],
-      [300, -132, 'beach_chill'],
+      [306, -42, 'beach_chill'], // Playing volleyball on North Sol-Beach Court!
+      [306, -34, 'beach_chill'], // Playing volleyball across the net!
       [295, -80, 'beach_chill'],
-      [305, -25, 'beach_chill'],
+      [305, -22, 'beach_chill'],
       [292, 55, 'beach_chill'],
       [310, 125, 'beach_chill'],
       [330, 0, 'walk'], // Walking along Grand Sunset Pier!
@@ -640,8 +643,8 @@ export class Game {
       // Neon-Chinatown, Bayside Marina, Vista Heights & Canyon Speedway citizens!
       [LANDMARKS.chinatownArch.x - 10, LANDMARKS.chinatownArch.z + 10, 'chat', 'vendor'],
       [LANDMARKS.chinatownArch.x + 12, LANDMARKS.chinatownArch.z - 10, 'walk', 'clubber'],
-      [LANDMARKS.baysideMarina.x - 10, LANDMARKS.baysideMarina.z + 4, 'beach_chill', 'beach'],
-      [LANDMARKS.baysideMarina.x + 18, LANDMARKS.baysideMarina.z - 4, 'walk', 'suit'],
+      [296, 195, 'beach_chill', 'beach'], // Relaxing on Bayside Marina wooden promenade!
+      [320, 199, 'walk', 'suit'], // Strolling down Bayside Marina Yacht Pier!
       [LANDMARKS.vistaLookout.x - 6, LANDMARKS.vistaLookout.z + 6, 'chat', 'suit'],
       [LANDMARKS.canyonSpeedway.x + 12, LANDMARKS.canyonSpeedway.z - 64, 'dance', 'clubber'],
     ];
@@ -2796,6 +2799,10 @@ export class Game {
         this.hud.showToast('Сначала снизься к земле [X], чтобы выйти из летающего авто!', '#fbbf24');
         return;
       }
+      if (!v.waterlogged && this.world.isDeepWater(v.x, v.z)) {
+        this.hud.showToast('🌊 Вы посреди океана! Подплывите ближе к берегу или пирсу, чтобы выйти!', '#38bdf8');
+        return;
+      }
       const fastBailout = !v.spec.isAquatic && Math.abs(v.speed) >= 11;
       v.hasNpcDriver = false;
       this.player.exitVehicle(this.world, fastBailout);
@@ -2870,20 +2877,28 @@ export class Game {
     let best: Vehicle | null = null;
     let bestD = 6.8;
     for (const v of this.vehicles) {
-      if (v.destroyed || v.locked || !v.rig.root.visible) continue;
+      if (v.destroyed || v.waterlogged || v.locked || !v.rig.root.visible) continue;
       const d = Math.hypot(v.x - this.player.x, v.z - this.player.z);
-      if (d < bestD) {
+      const maxReach = v.spec.isAquatic ? 8.8 : bestD;
+      if (d < maxReach && (best === null || d < bestD)) {
         bestD = d;
         best = v;
       }
     }
     if (!best) return;
 
-    // Abort roll/jump/reload and start realistic animated carjacking sequence!
+    // Abort roll/jump/reload
     this.player.dodgeRollTimer = 0;
     this.player.jumpTimer = 0;
     this.player.reloadTimer = 0;
     this.player.bailoutTimer = 0;
+
+    // Direct pier-boarding into aquatic subs/boats moored in water!
+    if (best.spec.isAquatic) {
+      this.completeVehicleEntry(best);
+      this.audio.playCarDoor(false);
+      return;
+    }
 
     // Slow occupied car to a stop as the player grabs the door handle
     if (Math.abs(best.speed) < 16) {
@@ -4098,6 +4113,19 @@ export class Game {
     }
 
     const insideRoom = this.interiors.isInside();
+    this.waterWarnCooldown = Math.max(0, this.waterWarnCooldown - dt);
+
+    // Failsafe: if player ever gets stranded on open ocean water on foot, wash safely back to nearest shore/pier!
+    if (!insideRoom && this.world.isInWater(this.player.x, this.player.z)) {
+      const shore = this.world.findNearestLand(this.player.x, this.player.z);
+      this.particles.spawnBurst(this.player.x, 0.25, this.player.z, 0xe0f2fe, 10, 5.5, 0.45, 9, 0.35);
+      this.player.x = shore.x;
+      this.player.z = shore.z;
+      if (this.waterWarnCooldown <= 0) {
+        this.waterWarnCooldown = 3.5;
+        this.hud.showToast('🌊 Прибой вынес вас обратно на берег! Для океана нужен катер-субмарина «Нептун-7».', '#38bdf8');
+      }
+    }
 
     // 2. High-Speed Vehicle Bailout Tumble & Recovery!
     if (this.player.bailoutTimer > 0) {
@@ -4109,8 +4137,13 @@ export class Game {
           this.player.z + this.player.bailoutVz * dt,
           0.55
         );
-        this.player.x = col.x;
-        this.player.z = col.z;
+        if (!this.world.isInWater(col.x, col.z)) {
+          this.player.x = col.x;
+          this.player.z = col.z;
+        } else {
+          this.player.bailoutVx *= -0.2;
+          this.player.bailoutVz *= -0.2;
+        }
         this.player.bailoutVx *= Math.pow(0.16, dt);
         this.player.bailoutVz *= Math.pow(0.16, dt);
       }
@@ -4131,8 +4164,10 @@ export class Game {
       const col = insideRoom
         ? this.interiors.resolveCollision(nx, nz, 0.5)
         : this.world.resolveCircleCollision(nx, nz, 0.55);
-      this.player.x = col.x;
-      this.player.z = col.z;
+      if (insideRoom || !this.world.isInWater(col.x, col.z)) {
+        this.player.x = col.x;
+        this.player.z = col.z;
+      }
       this.player.y = 0;
       this.player.rootGroup.position.set(this.player.x, 0, this.player.z);
       this.player.rootGroup.rotation.y = this.player.yaw;
@@ -4168,9 +4203,36 @@ export class Game {
       const col = insideRoom
         ? this.interiors.resolveCollision(this.player.x + vx * dt, this.player.z + vz * dt, 0.5)
         : this.world.resolveCircleCollision(this.player.x + vx * dt, this.player.z + vz * dt, 0.55);
-      this.player.x = col.x;
-      this.player.z = col.z;
-      speed = moveSpd;
+      if (insideRoom || !this.world.isInWater(col.x, col.z)) {
+        this.player.x = col.x;
+        this.player.z = col.z;
+        speed = moveSpd;
+      } else {
+        // Smooth shoreline sliding: allow walking parallel to the water edge, but never stepping out onto water!
+        const tryX = this.world.resolveCircleCollision(this.player.x + vx * dt, this.player.z, 0.55);
+        const tryZ = this.world.resolveCircleCollision(this.player.x, this.player.z + vz * dt, 0.55);
+        let slid = false;
+        if (!this.world.isInWater(tryX.x, tryX.z) && Math.abs(tryX.x - this.player.x) > 0.001) {
+          this.player.x = tryX.x;
+          this.player.z = tryX.z;
+          slid = true;
+        } else if (!this.world.isInWater(tryZ.x, tryZ.z) && Math.abs(tryZ.z - this.player.z) > 0.001) {
+          this.player.x = tryZ.x;
+          this.player.z = tryZ.z;
+          slid = true;
+        }
+        speed = slid ? moveSpd * 0.72 : 0;
+        if (Math.random() < dt * 8) {
+          this.particles.spawnSmoke(col.x, 0.1, col.z, 0xe0f2fe, 0.45, 0.3);
+        }
+        if (this.waterWarnCooldown <= 0) {
+          this.waterWarnCooldown = 3.5;
+          this.hud.showToast(
+            '🌊 Глубокий океан! Пешком по воде не пройти — используйте мост или субмарину-катер «Нептун-7» у пирса!',
+            '#38bdf8'
+          );
+        }
+      }
 
       const targetYaw = this.mouseDown ? this.camYaw : Math.atan2(vx, vz);
       this.player.yaw += normalizeAngle(targetYaw - this.player.yaw) * Math.min(1, dt * 14);
@@ -4219,6 +4281,16 @@ export class Game {
 
   private updatePlayerDriving(dt: number): void {
     const v = this.player.vehicle!;
+    if (v.waterlogged) {
+      this.player.exitVehicle(this.world);
+      this.particles.spawnBurst(v.x, 0.25, v.z, 0xe0f2fe, 14, 6.5, 0.5, 10, 0.4);
+      this.audio.playCrash(0.45);
+      this.hud.showToast(
+        '🌊 Машина утонула! По океану ходит только субмарина-катер «Нептун-7» (пришвартована у пирсов)!',
+        '#38bdf8'
+      );
+      return;
+    }
     if (v.destroyed) {
       this.player.exitVehicle(this.world);
       return;

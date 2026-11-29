@@ -39,9 +39,12 @@ export class Vehicle {
   public hp: number;
   public maxHp: number;
   public destroyed = false;
+  public waterlogged = false;
+  public waterSubmergeTimer = 0;
   public burningTimer = 0;
   public sirenActive = false;
   public locked = false;
+  private splashAcc = 0;
 
   // Traffic AI state (Smart GTA-style road brain!)
   public aiAxis: 'x' | 'z' = 'x';
@@ -214,6 +217,22 @@ export class Vehicle {
       return;
     }
 
+    if (this.waterlogged) {
+      this.vx *= Math.pow(0.08, dt);
+      this.vz *= Math.pow(0.08, dt);
+      this.speed *= Math.pow(0.08, dt);
+      this.y = Math.max(-1.85, this.y - dt * 1.35);
+      this.isNitroActive = false;
+      this.isDrifting = false;
+      this.splashAcc += dt;
+      if (this.splashAcc > 0.22 && this.y > -1.8) {
+        this.splashAcc = 0;
+        particles.spawnSmoke(this.x, -0.08, this.z, 0xe0f2fe, 0.95, 0.55);
+      }
+      this.syncTransform(dt, false, particles);
+      return;
+    }
+
     if (this.destroyed) {
       this.vx *= Math.pow(0.08, dt);
       this.vz *= Math.pow(0.08, dt);
@@ -343,12 +362,57 @@ export class Vehicle {
     this.speed = forwardVel;
 
     // Move & resolve 3D altitude / ocean-aware collision
+    const prevX = this.x;
+    const prevZ = this.z;
     const nextX = this.x + this.vx * dt;
     const nextZ = this.z + this.vz * dt;
     const allowOcean = Boolean(this.spec.canFly || this.spec.isAquatic);
     const col = world.resolveCircleCollision(nextX, nextZ, this.getRadius(), this.y, allowOcean);
     this.x = col.x;
     this.z = col.z;
+
+    // Realistic Ocean Water Physics: regular land vehicles CANNOT drive across water!
+    if (!allowOcean && this.y < 0.8) {
+      const nowInWater = world.isInWater(this.x, this.z);
+      if (nowInWater) {
+        const isNpcControlled =
+          this.hasNpcDriver &&
+          (this.role === 'traffic' || this.role === 'police' || this.role === 'syndicate_chase');
+        if (isNpcControlled && !world.isInWater(prevX, prevZ)) {
+          // Smart NPC drivers never casually drive themselves off the beach into the ocean
+          this.x = prevX;
+          this.z = prevZ;
+          this.vx *= -0.35;
+          this.vz *= -0.35;
+          this.speed = 0;
+        } else {
+          // Strong hydrodynamic drag + water spray + rapid engine flooding & sinking!
+          const drag = Math.exp(-5.0 * dt);
+          this.vx *= drag;
+          this.vz *= drag;
+          this.speed *= drag;
+          this.y = Math.min(this.y, -0.25 - this.waterSubmergeTimer * 0.9);
+          this.waterSubmergeTimer += dt;
+          this.splashAcc += dt;
+          if (this.splashAcc > 0.08) {
+            this.splashAcc = 0;
+            particles.spawnBurst(this.x, 0.12, this.z, 0xe0f2fe, 5, 4.5, 0.45, 9, 0.35);
+          }
+          if (world.isDeepWater(this.x, this.z) || this.waterSubmergeTimer > 0.55) {
+            this.waterlogged = true;
+            this.destroyed = true;
+            this.hp = 0;
+            this.vx *= 0.25;
+            this.vz *= 0.25;
+            this.speed = 0;
+            particles.spawnBurst(this.x, 0.25, this.z, 0xe0f2fe, 14, 7.2, 0.55, 11, 0.45);
+            particles.spawnSmoke(this.x, 0.15, this.z, 0x38bdf8, 1.4, 0.7);
+          }
+        }
+      } else {
+        this.waterSubmergeTimer = Math.max(0, this.waterSubmergeTimer - dt * 2.5);
+      }
+    }
 
     if (col.hit) {
       const impact = Math.abs(this.vx * col.normalX + this.vz * col.normalZ);
@@ -1061,10 +1125,11 @@ export class Vehicle {
     // Physical Chassis Suspension Pitch (accel squat / brake dive / stunt ramp airtime) & Cornering Roll!
     const accelEst = dt > 0.001 ? (this.speed - this.prevSpeed) / dt : 0;
     this.prevSpeed = this.speed;
-    const targetPitch =
-      this.airTime > 0.05
-        ? THREE.MathUtils.clamp(-this.vy * 0.025, -0.35, 0.28)
-        : THREE.MathUtils.clamp(-accelEst * 0.0032, -0.075, 0.085);
+    const targetPitch = this.waterlogged
+      ? 0.22
+      : this.airTime > 0.05
+      ? THREE.MathUtils.clamp(-this.vy * 0.025, -0.35, 0.28)
+      : THREE.MathUtils.clamp(-accelEst * 0.0032, -0.075, 0.085);
     const targetRoll = THREE.MathUtils.clamp(
       this.steerAngle * Math.min(1, Math.abs(this.speed) / 18) * (this.isDrifting ? 0.22 : 0.13),
       -0.14,

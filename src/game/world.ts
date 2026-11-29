@@ -533,10 +533,21 @@ export class CityWorld {
       this.scene.add(hill);
     }
 
+    // Mountain ridge directly supporting the iconic "SANTA VERA" Hollywood-style landmark sign!
+    const signHill = new THREE.Mesh(new THREE.ConeGeometry(108, 54, 8), hillMat);
+    signHill.position.set(0, 21, -486);
+    this.scene.add(signHill);
+    const signStrutMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.55, metalness: 0.7 });
+    for (const sx of [-38, -14, 14, 38]) {
+      const strut = new THREE.Mesh(new THREE.BoxGeometry(1.4, 34, 1.4), signStrutMat);
+      strut.position.set(sx, 26, -472.6);
+      this.scene.add(strut);
+    }
+
     // Giant Illuminated "SANTA VERA" Hollywood-style landmark sign towering over Serra-Alta Hills!
     this.addSignBoard(
       0,
-      48,
+      46,
       -472,
       96,
       18,
@@ -2059,26 +2070,27 @@ export class CityWorld {
       '#f97316'
     );
 
-    // 2) HUGE Wide Golden Sandy Sol-Beach (x: 277..362, z: -270..275)
+    // 2) Wide Golden Sandy Sol-Beach (x: 272..346, z: -268..156) — stops cleanly north of Bayside Marina water bay!
     const sand = new THREE.Mesh(
-      new THREE.PlaneGeometry(92, 550),
+      new THREE.PlaneGeometry(74, 424),
       new THREE.MeshStandardMaterial({ map: this.textures.sand, roughness: 0.95 })
     );
     sand.rotation.x = -Math.PI / 2;
-    sand.position.set(318, -0.02, 5);
+    sand.position.set(309, -0.02, -56);
     sand.receiveShadow = true;
     this.scene.add(sand);
 
-    // Shoreline white surf foam strip
-    const foam = new THREE.Mesh(
-      new THREE.PlaneGeometry(5.5, 540),
-      new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.35 })
-    );
+    // Shoreline white surf foam strip along east & south beach edges
+    const foamMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.38 });
+    const foam = new THREE.Mesh(new THREE.PlaneGeometry(5.0, 420), foamMat);
     foam.rotation.x = -Math.PI / 2;
-    foam.position.set(361, -0.01, 5);
-    this.scene.add(foam);
+    foam.position.set(345, -0.01, -56);
+    const southFoam = new THREE.Mesh(new THREE.PlaneGeometry(74, 4.5), foamMat);
+    southFoam.rotation.x = -Math.PI / 2;
+    southFoam.position.set(309, -0.01, 155.5);
+    this.scene.add(foam, southFoam);
 
-    // 3) Vast Sparkling Turquoise Ocean (East, South & Bay around Palma Keys & Fort Vera!)
+    // 3) Vast Sparkling Turquoise Ocean (East, South & Bay around Palma Keys, Bayside Marina & Fort Vera!)
     const waterGeo = new THREE.PlaneGeometry(2100, 2000, 20, 20);
     waterGeo.rotateX(-Math.PI / 2);
     const waterMat = new THREE.MeshStandardMaterial({
@@ -2092,29 +2104,60 @@ export class CityWorld {
     this.waterMesh.position.set(360, -0.45, 160);
     this.scene.add(this.waterMesh);
 
-    // 4) Grand Wooden Sunset Pier extending out into ocean at z = 0 (x: 288..406)
-    const pierDeck = new THREE.Mesh(
-      new THREE.BoxGeometry(118, 0.55, 13),
-      new THREE.MeshStandardMaterial({ color: 0x7c5333, roughness: 0.85 })
-    );
-    pierDeck.position.set(347, 0.48, 0);
+    // 4) Grand Wooden Sunset Pier extending flush from Boardwalk out into Ocean at z = 0 (x: 271..406)
+    const pierWoodMat = new THREE.MeshStandardMaterial({ color: 0x7c5333, roughness: 0.85 });
+    const pierDeck = new THREE.Mesh(new THREE.BoxGeometry(135, 0.55, 13), pierWoodMat);
+    pierDeck.position.set(338.5, 0.44, 0);
     pierDeck.receiveShadow = true;
     this.scene.add(pierDeck);
 
-    // Pier wooden support pilings
+    // Smooth entry ramp connecting boardwalk asphalt cleanly onto wooden pier deck
+    const pierRamp = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.25, 13), pierWoodMat);
+    pierRamp.position.set(270, 0.22, 0);
+    pierRamp.rotation.z = 0.09;
+    this.scene.add(pierRamp);
+
+    // Wooden platform deck supporting the Ferris Wheel over the ocean
+    const wheelDeck = new THREE.Mesh(new THREE.BoxGeometry(22, 0.55, 18), pierWoodMat);
+    wheelDeck.position.set(384, 0.42, -14.5);
+    wheelDeck.receiveShadow = true;
+    this.scene.add(wheelDeck);
+
+    // Pier wooden support pilings & railing posts
     const pilingMat = new THREE.MeshStandardMaterial({ color: 0x452b18, roughness: 0.9 });
-    for (let px = 296; px <= 402; px += 14) {
+    for (let px = 276; px <= 402; px += 14) {
       for (const pz of [-5.8, 5.8]) {
-        const p = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.35, 3.2, 6), pilingMat);
+        const p = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 3.6, 6), pilingMat);
         p.position.set(px, -0.8, pz);
         this.scene.add(p);
       }
     }
+    for (const wx of [375, 393]) {
+      for (const wz of [-22, -7]) {
+        const wp = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.38, 3.6, 6), pilingMat);
+        wp.position.set(wx, -0.8, wz);
+        this.scene.add(wp);
+      }
+    }
+
+    // Grounded Illuminated Entrance Archway Pillars supporting the "ПИРС СОЛ-БИЧ" Sign! (Zero floating!)
+    const archSteelMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.65 });
+    const archNeonMat = this.getNeonTrimMaterial(0xff2a6d);
+    for (const az of [-6.1, 6.1]) {
+      const col = new THREE.Mesh(new THREE.BoxGeometry(0.95, 7.2, 0.95), archSteelMat);
+      col.position.set(282, 3.9, az);
+      const colTrim = new THREE.Mesh(new THREE.BoxGeometry(1.05, 6.2, 0.2), archNeonMat);
+      colTrim.position.set(282, 3.9, az);
+      this.scene.add(col, colTrim);
+    }
+    const archBeam = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.75, 13.2), archSteelMat);
+    archBeam.position.set(282, 5.8, 0);
+    this.scene.add(archBeam);
     this.addSignBoard(
-      298,
-      5.6,
+      282.3,
+      5.8,
       0,
-      12,
+      12.4,
       2.8,
       Math.PI / 2,
       'ПИРС СОЛ-БИЧ',
@@ -2124,26 +2167,30 @@ export class CityWorld {
       '#ff2a6d'
     );
 
-    // 5) Animated 3D Illuminated Ferris Wheel on the Pier!
+    // 5) Animated 3D Illuminated Ferris Wheel on its Pier Deck!
     this.buildFerrisWheel(384, -14.5);
 
-    // 6) Lifeguard Towers along the beach
-    const towerZs = [-190, -95, 55, 165];
+    // 6) Lifeguard Towers cleanly on dry Sol-Beach sand (well away from Bridge, Pier & Marina)
+    const towerZs = [-198, -76, 42, 128];
     for (const tz of towerZs) {
-      this.buildLifeguardTower(326, tz);
+      this.buildLifeguardTower(318, tz);
     }
 
-    // 7) Beach Volleyball Courts (poles + net!)
-    for (const vz of [-38, 92]) {
+    // 7) Beach Volleyball Courts cleanly on dry sand (far away from Golden Bridge at z = -140!)
+    for (const vz of [-38, 72]) {
       this.buildVolleyballCourt(306, vz);
     }
 
-    // 8) Beach Palms, Colorful Umbrellas, Loungers & Surfboards
+    // 8) Beach Palms, Colorful Umbrellas & Towels — strictly on dry sand (z: -236..140), keeping Bridge/Pier/Courts clear!
     const umbColors = [0xff2a6d, 0x05d9e8, 0xfbbf24, 0x10b981, 0xf97316, 0xa855f7];
-    for (let z = -235; z <= 235; z += 22) {
+    for (let z = -236; z <= 140; z += 22) {
+      // Never place palms or umbrellas on or right beside Golden Bridge (z = -140) or Sunset Pier (z = 0)!
+      if (Math.abs(z - -140) < 26 || Math.abs(z) < 16) continue;
       this.addPalmTree(274, z);
-      if (Math.abs(z) > 16 && Math.abs(z - -38) > 12 && Math.abs(z - 92) > 12) {
-        const ux = 296 + (Math.abs(z * 11) % 34);
+      const nearVolleyball = Math.abs(z - -38) < 15 || Math.abs(z - 72) < 15;
+      const nearTower = towerZs.some((tz) => Math.abs(z - tz) < 11);
+      if (!nearVolleyball && !nearTower) {
+        const ux = 294 + (Math.abs(z * 11) % 30);
         const pole = new THREE.Mesh(
           new THREE.CylinderGeometry(0.08, 0.08, 2.8, 6),
           new THREE.MeshStandardMaterial({ color: 0xf8fafc })
@@ -2163,16 +2210,21 @@ export class CityWorld {
       }
     }
 
-    // 9) Beach Marina & Floating Yachts (southeast bay around x=350..395, z=155..215)
-    const marinaDeck = new THREE.Mesh(
-      new THREE.BoxGeometry(44, 0.45, 7),
-      new THREE.MeshStandardMaterial({ color: 0x7c5333, roughness: 0.85 })
-    );
-    marinaDeck.position.set(366, 0.35, 165);
+    // 9) Sol-Beach East Marina Pier & Floating Yachts (strictly in deep water x >= 364!)
+    const marinaDeck = new THREE.Mesh(new THREE.BoxGeometry(44, 0.45, 7), pierWoodMat);
+    marinaDeck.position.set(364, 0.35, 108);
+    marinaDeck.receiveShadow = true;
     this.scene.add(marinaDeck);
-    this.buildYacht(378, 152, Math.PI / 2, 0xf8fafc, 0x0284c7, 0);
-    this.buildYacht(386, 179, Math.PI / 2, 0xf8fafc, 0xff2a6d, 2.1);
-    this.buildYacht(368, 198, Math.PI * 0.4, 0xfef3c7, 0xf59e0b, 4.3);
+    for (const mxp of [348, 364, 382]) {
+      for (const mzp of [105.2, 110.8]) {
+        const mp = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 3.0, 6), pilingMat);
+        mp.position.set(mxp, -0.8, mzp);
+        this.scene.add(mp);
+      }
+    }
+    this.buildYacht(372, 94, Math.PI / 2, 0xf8fafc, 0x0284c7, 0);
+    this.buildYacht(376, 122, Math.PI / 2, 0xf8fafc, 0xff2a6d, 2.1);
+    this.buildYacht(398, 108, Math.PI * 0.15, 0xfef3c7, 0xf59e0b, 4.3);
 
     // 10) Tropical Lighthouse Island out in the Ocean (x=435, z=-85)
     this.buildLighthouseIsland(LANDMARKS.lighthouseIsland.x, LANDMARKS.lighthouseIsland.z);
@@ -2739,7 +2791,7 @@ export class CityWorld {
     this.scene.add(lintel, eave, neonStrip);
     this.addSignBoard(
       gx,
-      11.4,
+      10.9,
       gz + 1.15,
       11.5,
       2.3,
@@ -2772,35 +2824,74 @@ export class CityWorld {
   }
 
   /**
-   * GTA-VI EXPANSION DISTRICT 2: БЭЙСАЙД-МАРИНА (Yacht Promenade, Cantilever Club & Turquoise Pier!)
+   * GTA-VI EXPANSION DISTRICT 2: БЭЙСАЙД-МАРИНА (Yacht Promenade, Cantilever Club & Turquoise Pier — 100% Over Water!)
    */
   private buildBaysideMarinaDistrict(): void {
-    const mx = LANDMARKS.baysideMarina.x;
-    const mz = LANDMARKS.baysideMarina.z;
     const deckMat = new THREE.MeshStandardMaterial({ color: 0x7c5c3b, roughness: 0.78 });
+    const pilingMat = new THREE.MeshStandardMaterial({ color: 0x452b18, roughness: 0.9 });
     const cyanNeon = this.getNeonTrimMaterial(0x06b6d4);
 
-    // Wide waterfront boardwalk & pier extending toward ocean
-    const promenade = new THREE.Mesh(new THREE.BoxGeometry(92, 0.55, 22), deckMat);
-    promenade.position.set(mx + 22, 0.28, mz);
+    // Wide waterfront boardwalk pier extending cleanly from boardwalk curb (x=271) into open Bayside water (x=343, z=197)!
+    const promenade = new THREE.Mesh(new THREE.BoxGeometry(72, 0.55, 18), deckMat);
+    promenade.position.set(307, 0.38, 197);
     promenade.receiveShadow = true;
     this.scene.add(promenade);
 
-    const fingerPier = new THREE.Mesh(new THREE.BoxGeometry(58, 0.45, 7.5), deckMat);
-    fingerPier.position.set(mx + 62, 0.25, mz + 16);
-    this.scene.add(fingerPier);
+    // Smooth entry ramp from waterfront curb onto wooden promenade
+    const entryRamp = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.25, 18), deckMat);
+    entryRamp.position.set(270, 0.2, 197);
+    entryRamp.rotation.z = 0.08;
+    this.scene.add(entryRamp);
 
-    // Cantilever Glass Bayside Yacht Club
-    this.addBuilding(mx - 12, mz - 22, 24, 18, 17, 'modern', 0xf0fdfa, undefined, 0x06b6d4, {
+    // Secondary floating finger pier + connecting bridge in deep Bayside bay water!
+    const fingerBridge = new THREE.Mesh(new THREE.BoxGeometry(10, 0.48, 12), deckMat);
+    fingerBridge.position.set(315, 0.35, 211);
+    const fingerPier = new THREE.Mesh(new THREE.BoxGeometry(64, 0.48, 8.0), deckMat);
+    fingerPier.position.set(337, 0.34, 220);
+    fingerPier.receiveShadow = true;
+    this.scene.add(fingerBridge, fingerPier);
+
+    // Wooden pilings beneath the marina piers into the ocean
+    for (let px = 278; px <= 340; px += 15) {
+      for (const pz of [189, 205]) {
+        const p = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.34, 3.4, 6), pilingMat);
+        p.position.set(px, -0.85, pz);
+        this.scene.add(p);
+      }
+    }
+    for (let px = 310; px <= 366; px += 14) {
+      for (const pz of [217, 223]) {
+        const p = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.3, 3.2, 6), pilingMat);
+        p.position.set(px, -0.85, pz);
+        this.scene.add(p);
+      }
+    }
+
+    // Cantilever Glass Bayside Yacht Club cleanly on the waterfront strip (x: 255..271, z: 204..224 — zero road overlap!)
+    this.addBuilding(263, 214, 16, 20, 17, 'modern', 0xf0fdfa, undefined, 0x06b6d4, {
       archShape: 'cantilever',
     });
+    // Mounted flush on the Yacht Club's ocean-facing & street-facing facade (never floating above roof!)
     this.addSignBoard(
-      mx - 12,
-      18.2,
-      mz - 12,
-      10.5,
-      2.3,
-      0,
+      271.3,
+      13.6,
+      214,
+      14,
+      2.6,
+      Math.PI / 2,
+      'БЭЙСАЙД-МАРИНА',
+      'ЯХТ-КЛУБ • ЛАУНЖ • ПРИЧАЛ',
+      '#083344',
+      '#22d3ee',
+      '#facc15'
+    );
+    this.addSignBoard(
+      254.7,
+      13.6,
+      214,
+      14,
+      2.6,
+      -Math.PI / 2,
       'БЭЙСАЙД-МАРИНА',
       'ЯХТ-КЛУБ • ЛАУНЖ • ПРИЧАЛ',
       '#083344',
@@ -2808,18 +2899,22 @@ export class CityWorld {
       '#facc15'
     );
 
-    // Turquoise glowing pier bollards & palm row
-    for (let i = -3; i <= 3; i++) {
-      const bx = mx + i * 13;
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 2.2, 8), cyanNeon);
-      post.position.set(bx, 1.35, mz + 10.2);
-      this.scene.add(post);
-      if (i % 2 === 0) this.addPalmTree(bx, mz - 9.5);
+    // Turquoise glowing pier bollards along the wooden promenade & palm trees strictly on dry boardwalk!
+    for (let bx = 278; bx <= 338; bx += 15) {
+      const postN = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 2.2, 8), cyanNeon);
+      postN.position.set(bx, 1.5, 188.8);
+      const postS = postN.clone();
+      postS.position.z = 205.2;
+      this.scene.add(postN, postS);
+    }
+    for (const pz of [164, 184, 232, 250]) {
+      this.addPalmTree(270, pz);
     }
 
-    // Moored yachts bobbing in Bayside Marina!
-    this.buildYacht(mx + 56, mz + 28, Math.PI * 0.5, 0xf8fafc, 0x06b6d4, 0.4);
-    this.buildYacht(mx + 78, mz + 4, Math.PI * 0.5, 0x1e293b, 0xf59e0b, 1.9);
+    // Moored luxury yachts bobbing 100% in deep Bayside Marina bay water (south of beach sand z=156!)
+    this.buildYacht(314, 174, Math.PI * 0.5, 0xf8fafc, 0x06b6d4, 0.4);
+    this.buildYacht(358, 197, Math.PI * 0.05, 0x1e293b, 0xf59e0b, 1.9);
+    this.buildYacht(336, 236, Math.PI * 0.5, 0xf8fafc, 0x38bdf8, 3.4);
   }
 
   /**
@@ -2856,6 +2951,13 @@ export class CityWorld {
     haloRing.rotation.x = Math.PI / 2;
     haloRing.position.set(lx, 0.75, lz);
     this.scene.add(plaza, haloRing);
+    // Grounded Twin Support Columns for the Vista Heights Lookout Sign!
+    const vistaPostMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.65 });
+    for (const vxOff of [-4.6, 4.6]) {
+      const vPost = new THREE.Mesh(new THREE.BoxGeometry(0.45, 5.4, 0.45), vistaPostMat);
+      vPost.position.set(lx + vxOff, 2.9, lz - 15.1);
+      this.scene.add(vPost);
+    }
     this.addSignBoard(
       lx,
       5.2,
@@ -2925,10 +3027,16 @@ export class CityWorld {
       maxZ: cz - 72.5,
       height: 9.5,
     });
+    // Steel rooftop stanchions anchoring the Canyon Speedway sign cleanly onto the grandstand!
+    for (const sx of [-5.8, 5.8]) {
+      const stanchion = new THREE.Mesh(new THREE.BoxGeometry(0.6, 3.2, 0.6), standMat);
+      stanchion.position.set(cx + sx, 10.6, cz - 73.1);
+      this.scene.add(stanchion);
+    }
     this.addSignBoard(
       cx,
-      12.2,
-      cz - 72,
+      12.0,
+      cz - 73,
       15,
       2.8,
       0,
@@ -2948,8 +3056,8 @@ export class CityWorld {
     this.addBuilding(bx, bz, 20, 16, 9, 'industrial', 0xcbd5e1, undefined, 0xfacc15, { archShape: 'l_wing' });
     this.addSignBoard(
       bx,
-      10.6,
-      bz + 8.5,
+      7.4,
+      bz + 8.2,
       9.5,
       2.1,
       0,
@@ -3172,18 +3280,28 @@ export class CityWorld {
     const cableMat = new THREE.MeshBasicMaterial({ color: 0xfef3c7 });
     const railMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45, metalness: 0.6 });
 
-    // === 1. МОСТ ЗОЛОТОЙ ЗАРИ (DRIVEABLE 4-LANE CABLE-STAYED SUSPENSION BRIDGE, x: 272..472, z = -140) ===
-    const bridgeDeck = new THREE.Mesh(new THREE.BoxGeometry(202, 0.7, 20), asphaltEWMat);
-    bridgeDeck.position.set(372, -0.05, -140);
+    // === 1. МОСТ ЗОЛОТОЙ ЗАРИ (DRIVEABLE 4-LANE CABLE-STAYED SUSPENSION BRIDGE, x: 252..475, z = -140) ===
+    const bridgeDeck = new THREE.Mesh(new THREE.BoxGeometry(223, 0.72, 20), asphaltEWMat);
+    bridgeDeck.position.set(363.5, 0.04, -140);
     bridgeDeck.receiveShadow = true;
     this.scene.add(bridgeDeck);
 
-    // Bridge side guardrails (keep cars cleanly on the bridge!)
+    // Concrete bridge piers supporting the span cleanly above beach sand & ocean water
+    const bridgePierMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.75 });
+    for (const bpx of [295, 338, 375, 412, 450]) {
+      for (const bpz of [-147.5, -132.5]) {
+        const bp = new THREE.Mesh(new THREE.BoxGeometry(3.2, 4.0, 2.6), bridgePierMat);
+        bp.position.set(bpx, -1.8, bpz);
+        this.scene.add(bp);
+      }
+    }
+
+    // Bridge side guardrails (keep cars cleanly on the bridge from boardwalk to island!)
     for (const rz of [-150.2, -129.8]) {
-      const curb = new THREE.Mesh(new THREE.BoxGeometry(198, 1.35, 0.85), railMat);
-      curb.position.set(372, 0.82, rz);
+      const curb = new THREE.Mesh(new THREE.BoxGeometry(208, 1.35, 0.85), railMat);
+      curb.position.set(368, 0.9, rz);
       this.scene.add(curb);
-      this.colliders.push({ minX: 280, maxX: 464, minZ: rz - 0.5, maxZ: rz + 0.5, height: 2.2, tag: 'bridge_rail' });
+      this.colliders.push({ minX: 266, maxX: 470, minZ: rz - 0.5, maxZ: rz + 0.5, height: 2.2, tag: 'bridge_rail' });
     }
 
     // Two Iconic 42m Golden-Gate / Cable-Stayed Towers at x = 338 & x = 412 with fanned diagonal cables!
@@ -3274,16 +3392,32 @@ export class CityWorld {
     this.scene.add(plazaPad, fountainBasin, fountainWater, fountainSpire);
     this.colliders.push({ minX: 559.5, maxX: 576.5, minZ: -90.5, maxZ: -73.5, height: 6, tag: 'fountain' });
 
-    // Гранд-Отель «Пальма-Кис» (Twin White Luxury Resort Towers + Skybridge! Interactive entrance at 615, -170)
+    // Гранд-Отель «Пальма-Кис» (Twin White Luxury Resort Towers + Grounded Lobby Podium + Skybridge!)
     this.addBuilding(598, -196, 22, 22, 38, 'modern', 0xffffff, 'safehouse', 0x2dd4bf, { balconies: true, stepped: true });
     this.addBuilding(634, -196, 22, 22, 34, 'modern', 0xffffff, 'safehouse', 0x38bdf8, { balconies: true, stepped: true });
+    // Luxury Grand Lobby Podium uniting both hotel towers (so the Grand Hotel sign is solidly mounted!)
+    const lobbyPodium = new THREE.Mesh(
+      new THREE.BoxGeometry(36, 13.2, 20),
+      new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.35, metalness: 0.25 })
+    );
+    lobbyPodium.position.set(616, 6.6, -196);
+    lobbyPodium.castShadow = true;
+    lobbyPodium.receiveShadow = true;
+    const lobbyGlass = new THREE.Mesh(
+      new THREE.BoxGeometry(26, 7.2, 20.3),
+      new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.14, metalness: 0.85 })
+    );
+    lobbyGlass.position.set(616, 4.2, -196);
+    this.scene.add(lobbyPodium, lobbyGlass);
+    this.colliders.push({ minX: 598, maxX: 634, minZ: -206, maxZ: -186, height: 13.2, tag: 'palma_lobby' });
+
     const skybridge = new THREE.Mesh(
       new THREE.BoxGeometry(20, 4.2, 9),
       new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.18, metalness: 0.82 })
     );
     skybridge.position.set(616, 24, -196);
     this.scene.add(skybridge);
-    this.addSignBoard(616, 10.5, -184.6, 24, 4.2, 0, 'ГРАНД-ОТЕЛЬ ПАЛЬМА-КИС', 'ЛЮКСЫ • ПЛЯЖ • УБЕЖИЩЕ', '#0f172a', '#5eead4', '#2dd4bf');
+    this.addSignBoard(616, 10.8, -185.7, 24, 4.0, 0, 'ГРАНД-ОТЕЛЬ ПАЛЬМА-КИС', 'ЛЮКСЫ • ПЛЯЖ • УБЕЖИЩЕ', '#0f172a', '#5eead4', '#2dd4bf');
 
     // Бутик «Пальма-Люкс» (entrance at 520, -38)
     this.addBuilding(534, -54, 24, 18, 12, 'deco', 0xfce7f3, 'shop', 0xf472b6, { awningColor: 0xf472b6 });
@@ -3364,7 +3498,7 @@ export class CityWorld {
 
     // Interactive Roadside Diner «Кафе Шоссе-66» (-140, -504, entrance -140, -522)
     this.addBuilding(-140, -502, 26, 15, 7.2, 'deco', 0xfef2f2, 'shop', 0xf97316, { awningColor: 0xdc2626 });
-    this.addSignBoard(-140, 9.2, -510, 18, 3.6, Math.PI, 'КАФЕ ШОССЕ-66', 'БУРГЕРЫ • КОФЕ • 24 ЧАСА', '#450a0a', '#fde047', '#f97316');
+    this.addSignBoard(-140, 6.2, -509.7, 18, 3.2, Math.PI, 'КАФЕ ШОССЕ-66', 'БУРГЕРЫ • КОФЕ • 24 ЧАСА', '#450a0a', '#fde047', '#f97316');
 
     // Classic Illuminated Roadside Gas Station «Вера-Ойл 24» (115, -505)
     const canopyMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 });
@@ -3382,7 +3516,7 @@ export class CityWorld {
       this.scene.add(col, pump);
     }
     this.addBuilding(115, -492, 22, 11, 5.8, 'modern', 0xf8fafc, 'shop', 0x22c55e);
-    this.addSignBoard(115, 7.6, -519.2, 18, 2.8, Math.PI, 'ВЕРА-ОЙЛ 24', 'ТОПЛИВО • МИНИ-МАРКЕТ', '#052e16', '#86efac', '#22c55e');
+    this.addSignBoard(115, 6.8, -519.1, 18, 2.6, Math.PI, 'ВЕРА-ОЙЛ 24', 'ТОПЛИВО • МИНИ-МАРКЕТ', '#052e16', '#86efac', '#22c55e');
 
     // Rustic Red Timber Ranch Barn + Cylindrical Grain Silo (275, -592)
     this.addBuilding(275, -592, 28, 20, 11, 'brick', 0xb91c1c, 'ranch', undefined, { pitchedRoof: true });
@@ -3425,9 +3559,9 @@ export class CityWorld {
       this.scene.add(causeway);
     }
 
-    // Massive Deep-Water Concrete Harbor Peninsula (x: -350..270, z: 372..516)
-    const harborDeck = new THREE.Mesh(new THREE.BoxGeometry(620, 1.6, 146), pierMat);
-    harborDeck.position.set(-40, -0.68, 444);
+    // Massive Deep-Water Concrete Harbor Peninsula (x: -350..270, z: 372..486 — clean quay wall at z = 486!)
+    const harborDeck = new THREE.Mesh(new THREE.BoxGeometry(620, 1.6, 114), pierMat);
+    harborDeck.position.set(-40, -0.68, 429);
     harborDeck.receiveShadow = true;
     this.scene.add(harborDeck);
 
@@ -3438,9 +3572,9 @@ export class CityWorld {
     harborRoad.receiveShadow = true;
     this.scene.add(harborRoad);
 
-    // === 1. DOCKED 88m 3D CARGO CONTAINER SHIP AT (-165, 488) ===
+    // === 1. DOCKED 88m 3D CARGO CONTAINER SHIP MOORED IN DEEP OCEAN WATER AT (-165, 498) ===
     const shipG = new THREE.Group();
-    shipG.position.set(-165, 0.2, 488);
+    shipG.position.set(-165, -0.35, 498);
     const hullMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.55, metalness: 0.35 });
     const hullTopMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.45 });
     const bridgeMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 });
@@ -4186,9 +4320,17 @@ export class CityWorld {
       });
     }
 
-    // 5. Sailing Speedboats & Coastal Sailboats gliding across the ocean!
+    // 5. Sailing Speedboats & Coastal Sailboats gliding strictly along 100% open ocean corridors!
     const sailColors = [0xfef08a, 0x38bdf8, 0xff2a6d, 0x4ade80, 0xf97316];
-    for (let i = 0; i < 5; i++) {
+    const sailLanes: { bx: number; minZ: number; maxZ: number; startZ: number }[] = [
+      { bx: 416, minZ: 24, maxZ: 335, startZ: 85 },
+      { bx: 556, minZ: 115, maxZ: 390, startZ: 210 },
+      { bx: 618, minZ: 115, maxZ: 390, startZ: 310 },
+      { bx: 712, minZ: -235, maxZ: 210, startZ: -60 },
+      { bx: 342, minZ: 270, maxZ: 465, startZ: 350 },
+    ];
+    for (let i = 0; i < sailLanes.length; i++) {
+      const lane = sailLanes[i];
       const boat = new THREE.Group();
       const hullM = new THREE.Mesh(
         new THREE.BoxGeometry(3.2, 1.1, 8.2),
@@ -4211,47 +4353,33 @@ export class CityWorld {
       );
       sail.position.set(0, 4.4, -0.5);
       boat.add(hullM, stripeM, mast, sail);
-      const bx = 408 + i * 26;
-      const bz = -180 + i * 85;
-      boat.position.set(bx, -0.35, bz);
+      boat.position.set(lane.bx, -0.35, lane.startZ);
       this.scene.add(boat);
       this.sailingBoats.push({
         group: boat,
-        baseX: bx,
-        minZ: -230,
-        maxZ: 280,
+        baseX: lane.bx,
+        minZ: lane.minZ,
+        maxZ: lane.maxZ,
         speed: 6.5 + (i % 3) * 2.4,
         dir: i % 2 === 0 ? 1 : -1,
         phase: i * 1.4,
       });
     }
 
-    // 6. Sol-Beach Volleyball Net + Animated Bouncing Volleyball + Boardwalk Benches & Food Stalls!
-    const vbX = 294;
-    const vbZ = -132;
-    const netPoleMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.5 });
-    const p1 = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.8, 6), netPoleMat);
-    p1.position.set(vbX, 1.4, vbZ - 4.2);
-    const p2 = p1.clone();
-    p2.position.z = vbZ + 4.2;
-    const net = new THREE.Mesh(
-      new THREE.BoxGeometry(0.1, 1.1, 8.4),
-      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.65 })
-    );
-    net.position.set(vbX, 2.1, vbZ);
+    // 6. Animated Bouncing Beach Volleyball directly over the main Sol-Beach Court at (306, -38) — completely off the Bridge!
     const ball = new THREE.Mesh(
       new THREE.SphereGeometry(0.32, 10, 10),
       new THREE.MeshStandardMaterial({ color: 0xfef08a, roughness: 0.4 })
     );
-    ball.position.set(vbX, 2.8, vbZ);
-    this.scene.add(p1, p2, net, ball);
+    ball.position.set(306, 2.8, -38);
+    this.scene.add(ball);
     this.beachVolleyball = ball;
 
     // Colorful Street Benches & Neon Coffee/Taco Kiosks along Sol-Beach Promenade & Central Plaza
     const benchWood = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.8 });
     const benchLeg = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.6 });
     const benchCoords: [number, number, number][] = [
-      [263, -150, Math.PI * 0.5],
+      [263, -168, Math.PI * 0.5],
       [263, -95, Math.PI * 0.5],
       [263, -28, Math.PI * 0.5],
       [263, 45, Math.PI * 0.5],
@@ -4496,8 +4624,9 @@ export class CityWorld {
 
     if (this.beachVolleyball) {
       const vp = elapsed * 2.2;
-      this.beachVolleyball.position.x = 294 + Math.sin(vp) * 5.2;
-      this.beachVolleyball.position.y = 2.0 + Math.abs(Math.cos(vp)) * 2.6;
+      this.beachVolleyball.position.x = 306;
+      this.beachVolleyball.position.z = -38 + Math.sin(vp) * 4.4;
+      this.beachVolleyball.position.y = 2.0 + Math.abs(Math.cos(vp)) * 2.5;
     }
 
     // 3D Rain & Hurricane Lightning
@@ -4705,6 +4834,81 @@ export class CityWorld {
     if (this.lampBulbMat) {
       this.lampBulbMat.emissiveIntensity = lampEmissive;
     }
+  }
+
+  /**
+   * Exact ground/bridge/pier/island footprint check matching every 3D landmass in Santa Vera!
+   * Everything outside these solid zones is open Ocean Water.
+   */
+  public isOnSolidLand(x: number, z: number): boolean {
+    // 1. Core City, Port San Lazaro, Airport SVX, Steel City, Vera-Ring & Serra-Alta / San Valley mainland
+    if (x >= -722 && x <= 272 && z >= -700 && z <= 333) return true;
+    // 2. Northeast Hills & Vista Heights northern shelf
+    if (x >= -722 && x <= 418 && z >= -700 && z <= -262) return true;
+    // 3. Golden Sol-Beach sand (stops at x = 346 and z = 156 north of Bayside Marina water bay!)
+    if (x >= 270 && x <= 346 && z >= -268 && z <= 156) return true;
+    // 4. Grand Sunset Pier (x: 270..406, z: -7..7) + Ferris Wheel Deck (x: 373..395, z: -24..-6)
+    if (x >= 270 && x <= 406.5 && z >= -7.0 && z <= 7.0) return true;
+    if (x >= 373 && x <= 395 && z >= -23.5 && z <= -5.5) return true;
+    // 5. Sol-Beach East Marina Pier (x: 341..386, z: 104.5..111.5)
+    if (x >= 341 && x <= 386.5 && z >= 104.2 && z <= 111.8) return true;
+    // 6. Bayside Marina Promenade, Finger Bridge & Finger Pier (strictly over bay water!)
+    if (x >= 270 && x <= 343.5 && z >= 187.8 && z <= 206.2) return true;
+    if (x >= 310 && x <= 320.5 && z >= 204.5 && z <= 217.5) return true;
+    if (x >= 304.5 && x <= 369.5 && z >= 215.8 && z <= 224.2) return true;
+    // 7. Golden Dawn Suspension Bridge (x: 252..475, z: -150.5..-129.5)
+    if (x >= 252 && x <= 475 && z >= -150.5 && z <= -129.5) return true;
+    // 8. Palma Keys Luxury Resort Island (x: 462..674, z: -254..82)
+    if (x >= 462 && x <= 674 && z >= -254 && z <= 82) return true;
+    // 9. Tropical Lighthouse Island (435, -85, radius ~23.5m)
+    const ldx = x - LANDMARKS.lighthouseIsland.x;
+    const ldz = z - LANDMARKS.lighthouseIsland.z;
+    if (ldx * ldx + ldz * ldz <= 23.5 * 23.5) return true;
+    // 10. Smuggler's Island (485, 175, radius ~31m) + its Wooden Dock (x: 443..466, z: 171.5..178.5)
+    const sdx = x - LANDMARKS.smugglersIsland.x;
+    const sdz = z - LANDMARKS.smugglersIsland.z;
+    if (sdx * sdx + sdz * sdz <= 31.5 * 31.5) return true;
+    if (x >= 443 && x <= 466 && z >= 171.5 && z <= 178.5) return true;
+    // 11. Twin Harbor Causeways -> Fort Vera Deep-Water Harbor Peninsula (z: 372..486)
+    if (z >= 325 && z <= 378 && ((x >= -150.5 && x <= -129.5) || (x >= 109.5 && x <= 130.5))) return true;
+    if (x >= -351 && x <= 271 && z >= 371.5 && z <= 486.5) return true;
+    return false;
+  }
+
+  public isInWater(x: number, z: number): boolean {
+    return !this.isOnSolidLand(x, z);
+  }
+
+  /** True once fully past the shallow shoreline surf (> ~2m into the ocean) */
+  public isDeepWater(x: number, z: number): boolean {
+    if (!this.isInWater(x, z)) return false;
+    return (
+      this.isInWater(x + 2.0, z) &&
+      this.isInWater(x - 2.0, z) &&
+      this.isInWater(x, z + 2.0) &&
+      this.isInWater(x, z - 2.0)
+    );
+  }
+
+  /** Finds the nearest safe dry-land shore/pier point for rescuing players from ocean water */
+  public findNearestLand(x: number, z: number): { x: number; z: number } {
+    if (this.isOnSolidLand(x, z)) {
+      const c = this.resolveCircleCollision(x, z, 0.7);
+      return { x: c.x, z: c.z };
+    }
+    const dirs = 16;
+    for (let r = 3; r <= 240; r += 3) {
+      for (let i = 0; i < dirs; i++) {
+        const a = (i / dirs) * Math.PI * 2;
+        const tx = x + Math.cos(a) * r;
+        const tz = z + Math.sin(a) * r;
+        if (this.isOnSolidLand(tx, tz) && !this.isInWater(tx + 1.2, tz) && !this.isInWater(tx - 1.2, tz)) {
+          const c = this.resolveCircleCollision(tx, tz, 0.7);
+          if (this.isOnSolidLand(c.x, c.z)) return { x: c.x, z: c.z };
+        }
+      }
+    }
+    return { x: 265, z: 0 };
   }
 
   public resolveCircleCollision(

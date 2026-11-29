@@ -104,9 +104,9 @@ export class MinimapRenderer {
     ctx.fillStyle = '#1b2230';
     ctx.fillRect(toX(-268), toY(-268), 536 * scale, 536 * scale);
 
-    // Wide Golden Sol-Beach east (275..364, -268..272)
+    // Golden Sol-Beach east (272..346, -268..156) — opens cleanly to Bayside Marina water bay!
     ctx.fillStyle = '#b59a64';
-    ctx.fillRect(toX(274), toY(-268), 90 * scale, 540 * scale);
+    ctx.fillRect(toX(272), toY(-268), 74 * scale, 424 * scale);
 
     // Cable-Stayed Golden Suspension Bridge -> Palma Keys Resort Island!
     ctx.fillStyle = '#b59a64';
@@ -114,7 +114,7 @@ export class MinimapRenderer {
     ctx.fillStyle = '#224a36';
     ctx.fillRect(toX(475), toY(-235), 182 * scale, 298 * scale);
     ctx.fillStyle = '#475569';
-    ctx.fillRect(toX(272), toY(-150), 202 * scale, 20 * scale);
+    ctx.fillRect(toX(252), toY(-150), 223 * scale, 20 * scale);
     ctx.fillStyle = '#384152';
     for (const rx of [505, 632]) {
       ctx.fillRect(toX(rx - 8), toY(-223), 16 * scale, 256 * scale);
@@ -123,23 +123,25 @@ export class MinimapRenderer {
       ctx.fillRect(toX(497), toY(rz - 8), 142 * scale, 16 * scale);
     }
 
-    // Expanded Port San Lazaro docks south (-260..276, 254..332) + Fort Vera Naval Peninsula!
+    // Expanded Port San Lazaro docks south (-260..276, 254..332) + Fort Vera Naval Peninsula (z: 372..486)!
     ctx.fillStyle = '#2d3544';
     ctx.fillRect(toX(-260), toY(254), 536 * scale, 78 * scale);
-    ctx.fillRect(toX(-350), toY(372), 620 * scale, 146 * scale);
+    ctx.fillRect(toX(-350), toY(372), 620 * scale, 114 * scale);
     ctx.fillStyle = '#384152';
     ctx.fillRect(toX(-150), toY(326), 20 * scale, 52 * scale);
     ctx.fillRect(toX(110), toY(326), 20 * scale, 52 * scale);
     ctx.fillRect(toX(-330), toY(406), 580 * scale, 18 * scale);
 
-    // Grand Sunset Pier (288..406, z=0)
+    // Grand Sunset Pier (271..406, z=0) & Ferris Wheel Deck
     ctx.fillStyle = '#855836';
-    ctx.fillRect(toX(288), toY(-6.5), 118 * scale, 13 * scale);
+    ctx.fillRect(toX(271), toY(-6.5), 135 * scale, 13 * scale);
+    ctx.fillRect(toX(373), toY(-23.5), 22 * scale, 18 * scale);
 
-    // Beach Marina Pier & Bayside Marina Boardwalk
-    ctx.fillRect(toX(344), toY(161.5), 44 * scale, 7 * scale);
-    ctx.fillStyle = '#0891b2';
-    ctx.fillRect(toX(LANDMARKS.baysideMarina.x - 24), toY(LANDMARKS.baysideMarina.z - 11), 92 * scale, 22 * scale);
+    // Sol-Beach East Marina Pier & Bayside Marina Piers (cleanly extending into bay water!)
+    ctx.fillRect(toX(342), toY(104.5), 44 * scale, 7 * scale);
+    ctx.fillStyle = '#855836';
+    ctx.fillRect(toX(271), toY(188), 72 * scale, 18 * scale);
+    ctx.fillRect(toX(305), toY(216), 64 * scale, 8 * scale);
 
     // Canyon Speedway Oval Track (Northwest, x: -575, z: -365)
     ctx.strokeStyle = '#94a3b8';
