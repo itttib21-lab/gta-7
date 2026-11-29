@@ -393,15 +393,15 @@ export class CityWorld {
 
   private setupLightingAndSky(): void {
     this.scene.background = new THREE.Color(0x1a82e6);
-    this.scene.fog = new THREE.FogExp2(0x90d9f5, 0.00125);
+    this.scene.fog = new THREE.FogExp2(0x90d9f5, 0.00068);
 
-    this.hemiLight = new THREE.HemisphereLight(0xc2f0ff, 0x5a5763, 1.02);
+    this.hemiLight = new THREE.HemisphereLight(0xd4f4ff, 0x525260, 0.96);
     this.scene.add(this.hemiLight);
 
-    this.ambientLight = new THREE.AmbientLight(0x52607a, 0.32);
+    this.ambientLight = new THREE.AmbientLight(0x4b5a76, 0.26);
     this.scene.add(this.ambientLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff3d1, 2.25);
+    this.sunLight = new THREE.DirectionalLight(0xfff5dc, 2.35);
     this.sunLight.position.set(140, 140, 80);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.width = 2048;
@@ -413,8 +413,9 @@ export class CityWorld {
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
-    this.sunLight.shadow.bias = -0.0005;
-    this.sunLight.shadow.normalBias = 0.035;
+    this.sunLight.shadow.bias = -0.00035;
+    this.sunLight.shadow.normalBias = 0.04;
+    this.sunLight.shadow.radius = 2.2;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
@@ -5647,7 +5648,7 @@ export class CityWorld {
     let winEmissive = THREE.MathUtils.lerp(a.winEmissive, b.winEmissive, smoothF);
     let lampEmissive = THREE.MathUtils.lerp(a.lampEmissive, b.lampEmissive, smoothF);
     let starOpacity = THREE.MathUtils.lerp(a.starOpacity, b.starOpacity, smoothF);
-    let fogDensity = 0.00145;
+    let fogDensity = 0.00068;
     let sunGlow = 1.0 - THREE.MathUtils.lerp(a.nightFactor, b.nightFactor, smoothF) * 0.85;
     this.nightFactor = THREE.MathUtils.lerp(a.nightFactor, b.nightFactor, smoothF);
 
@@ -5656,8 +5657,8 @@ export class CityWorld {
       this.cZenith.lerp(this.cTmp.setHex(0x1b2638), 0.65);
       this.cHorizon.lerp(this.cTmp.setHex(0x2b394f), 0.65);
       this.cFog.lerp(this.cTmp.setHex(0x253247), 0.72);
-      fogDensity = 0.0044;
-      sunInt *= 0.58;
+      fogDensity = 0.0026;
+      sunInt *= 0.62;
       starOpacity *= 0.15;
       sunGlow *= 0.2;
       winEmissive = Math.max(winEmissive, 0.95);
@@ -5666,16 +5667,16 @@ export class CityWorld {
       this.cZenith.lerp(this.cTmp.setHex(0x0b1221), 0.85);
       this.cHorizon.lerp(this.cTmp.setHex(0x162036), 0.85);
       this.cFog.lerp(this.cTmp.setHex(0x141d33), 0.88);
-      fogDensity = 0.0058;
-      sunInt = 0.62;
+      fogDensity = 0.0035;
+      sunInt = 0.66;
       starOpacity = 0;
       sunGlow = 0;
       winEmissive = 1.5;
       lampEmissive = 3.1;
       this.nightFactor = Math.max(this.nightFactor, 0.85);
     } else if (this.weather === 'fog') {
-      fogDensity = 0.0074;
-      sunInt *= 0.76;
+      fogDensity = 0.0052;
+      sunInt *= 0.78;
       starOpacity *= 0.25;
       sunGlow *= 0.35;
       winEmissive = Math.max(winEmissive, 0.75);

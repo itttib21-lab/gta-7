@@ -372,7 +372,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   engineVolume: 75,
   muted: false,
   graphicsQuality: 'high',
-  autoFps: true,
+  autoFps: false,
   fov: 62,
   screenShake: true,
   showMinimap: true,

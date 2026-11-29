@@ -311,32 +311,43 @@ export class Game {
       powerPreference: 'high-performance',
       stencil: false,
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.65));
+    const initDpr = Math.min(window.devicePixelRatio || 1, 2.0);
+    this.renderer.setPixelRatio(initDpr);
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.16;
+    this.renderer.toneMappingExposure = 1.05;
     this.mountEl.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.25, 1650);
 
-    // Vice City Definitive IBL Reflections (glossy car clearcoat, chrome trim & glass skyscraper reflections!)
+    // Crisp IBL Reflections (glossy car clearcoat, chrome trim & glass skyscraper reflections!)
     const pmrem = new THREE.PMREMGenerator(this.renderer);
-    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.03).texture;
     this.scene.environment = envTex;
-    this.scene.environmentIntensity = 0.56;
+    this.scene.environmentIntensity = 0.68;
     pmrem.dispose();
 
-    // Vice City Post-Processing Pipeline: Selective Neon & Sunset Bloom + Filmic Output!
-    this.composer = new EffectComposer(this.renderer);
+    // Crisp Anti-Aliased Post-Processing Pipeline: 4x MSAA HalfFloat RenderTarget + Subtle Neon-Only Bloom (zero haze/blur!)
+    const msaaTarget = new THREE.WebGLRenderTarget(
+      Math.max(1, Math.floor(window.innerWidth * initDpr)),
+      Math.max(1, Math.floor(window.innerHeight * initDpr)),
+      {
+        type: THREE.HalfFloatType,
+        samples: 4,
+      }
+    );
+    this.composer = new EffectComposer(this.renderer, msaaTarget);
+    this.composer.setPixelRatio(initDpr);
+    this.composer.setSize(window.innerWidth, window.innerHeight);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(window.innerWidth, window.innerHeight),
-      0.32,
-      0.55,
-      0.86
+      0.1,
+      0.22,
+      1.12
     );
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
@@ -2798,13 +2809,7 @@ export class Game {
     window.addEventListener('resize', () => {
       this.camera.aspect = window.innerWidth / window.innerHeight;
       this.camera.updateProjectionMatrix();
-      this.renderer.setSize(window.innerWidth, window.innerHeight);
-      if (this.composer) {
-        this.composer.setSize(window.innerWidth, window.innerHeight);
-      }
-      if (this.bloomPass) {
-        this.bloomPass.setSize(window.innerWidth, window.innerHeight);
-      }
+      this.applyEffectivePixelRatio();
     });
 
     window.addEventListener('keydown', (e) => {
@@ -4089,13 +4094,14 @@ export class Game {
 
   private renderFrame(): void {
     if (this.bloomEnabled && this.composer && this.bloomPass) {
-      // Dynamic Vice City Neon & Golden-Sunset Bloom curve!
+      // Crisp, selective HDR bloom: ONLY genuine neon signs, headlights & explosions glow — zero milky haze on daylight geometry!
       const h = this.world.timeOfDay;
-      const sunsetBoost = Math.max(0, 1 - Math.abs(h - 18.6) / 2.2) * 0.22;
-      const nightBoost = this.world.nightFactor * 0.28;
-      const stormBoost = this.world.weather === 'storm' ? 0.14 : this.world.weather === 'rain' ? 0.08 : 0;
-      this.bloomPass.strength = 0.2 + sunsetBoost + nightBoost + stormBoost;
-      this.bloomPass.threshold = THREE.MathUtils.lerp(0.88, 0.72, Math.min(1, this.world.nightFactor + sunsetBoost * 1.5));
+      const sunsetBoost = Math.max(0, 1 - Math.abs(h - 18.6) / 2.2) * 0.06;
+      const nightBoost = this.world.nightFactor * 0.12;
+      const stormBoost = this.world.weather === 'storm' ? 0.05 : this.world.weather === 'rain' ? 0.03 : 0;
+      this.bloomPass.strength = 0.07 + sunsetBoost + nightBoost + stormBoost;
+      this.bloomPass.radius = 0.22;
+      this.bloomPass.threshold = THREE.MathUtils.lerp(1.18, 1.02, Math.min(1, this.world.nightFactor + sunsetBoost * 2.0));
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.camera);
@@ -4136,11 +4142,11 @@ export class Game {
           this.autoFpsFrames = 0;
           this.autoFpsAccum = 0;
           let changed = false;
-          if (avgFps < 44 && this.dynamicDprScale > 0.62) {
-            this.dynamicDprScale = Math.max(0.62, this.dynamicDprScale - 0.12);
+          if (avgFps < 34 && this.dynamicDprScale > 0.88) {
+            this.dynamicDprScale = Math.max(0.88, this.dynamicDprScale - 0.06);
             changed = true;
-          } else if (avgFps >= 56 && this.dynamicDprScale < 1.0) {
-            this.dynamicDprScale = Math.min(1.0, this.dynamicDprScale + 0.08);
+          } else if (avgFps >= 54 && this.dynamicDprScale < 1.0) {
+            this.dynamicDprScale = Math.min(1.0, this.dynamicDprScale + 0.06);
             changed = true;
           }
           if (changed) this.applyEffectivePixelRatio();
@@ -6291,15 +6297,15 @@ export class Game {
   private getBaseTargetDpr(): number {
     const q = this.settings.graphicsQuality;
     const maxDpr = window.devicePixelRatio || 1;
-    if (q === 'ultra_fps') return Math.min(maxDpr, 0.72);
-    if (q === 'low') return Math.min(maxDpr, 0.85);
-    if (q === 'medium') return Math.min(maxDpr, 1.2);
-    return Math.min(maxDpr, 1.6);
+    if (q === 'ultra_fps') return Math.min(maxDpr, 0.92);
+    if (q === 'low') return Math.min(maxDpr, 1.15);
+    if (q === 'medium') return Math.min(maxDpr, 1.5);
+    return Math.min(maxDpr, 2.0);
   }
 
   private applyEffectivePixelRatio(): void {
     const scale = this.settings.autoFps ? this.dynamicDprScale : 1.0;
-    const dpr = Math.max(0.55, this.getBaseTargetDpr() * scale);
+    const dpr = Math.max(0.85, this.getBaseTargetDpr() * scale);
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     if (this.composer) {
