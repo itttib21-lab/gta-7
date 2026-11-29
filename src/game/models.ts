@@ -96,6 +96,8 @@ export interface VehicleRig {
   redLightMesh?: THREE.Mesh;
   blueLightMesh?: THREE.Mesh;
   underglow?: THREE.Mesh;
+  bossTurret?: THREE.Group;
+  bossMuzzle?: THREE.Mesh;
   fireMount: THREE.Vector3;
 }
 
@@ -1575,6 +1577,8 @@ export function createVehicleMesh(type: VehicleType, colorHex?: number, isTaxi =
   let redLightMesh: THREE.Mesh | undefined;
   let blueLightMesh: THREE.Mesh | undefined;
   let underglow: THREE.Mesh | undefined;
+  let bossTurret: THREE.Group | undefined;
+  let bossMuzzle: THREE.Mesh | undefined;
 
   if (type === 'sports') {
     // Hood air intake + Rear GT wing spoiler + LED rear strip + neon underglow
@@ -1659,6 +1663,40 @@ export function createVehicleMesh(type: VehicleType, colorHex?: number, isTaxi =
     underglow.rotation.x = -Math.PI / 2;
     underglow.position.y = 0.08;
     root.add(underglow);
+
+    // Expert-Difficulty Roof-Mounted Rotary Heavy Machine-Gun Turret (hidden until enabled on Expert!)
+    bossTurret = new THREE.Group();
+    const turretBaseMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.85 });
+    const turretGoldMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.25, metalness: 0.9 });
+    const turretPedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.5, 0.24, 12), turretBaseMat);
+    const turretHousing = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.34, 0.72), turretBaseMat);
+    turretHousing.position.set(0, 0.24, -0.05);
+    const ammoDrum = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.32, 10), turretGoldMat);
+    ammoDrum.rotation.z = Math.PI / 2;
+    ammoDrum.position.set(0.38, 0.22, -0.05);
+    const barrelGeo = new THREE.CylinderGeometry(0.055, 0.065, 1.35, 8);
+    barrelGeo.rotateX(Math.PI / 2);
+    const barrelL = new THREE.Mesh(barrelGeo, turretBaseMat);
+    barrelL.position.set(-0.1, 0.26, 0.75);
+    const barrelR = new THREE.Mesh(barrelGeo, turretBaseMat);
+    barrelR.position.set(0.1, 0.26, 0.75);
+    const barrelClamp = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.12), crimsonMat);
+    barrelClamp.position.set(0, 0.26, 1.15);
+    const laserSight = new THREE.Mesh(
+      new THREE.SphereGeometry(0.075, 8, 8),
+      new THREE.MeshBasicMaterial({ color: 0xff1133 })
+    );
+    laserSight.position.set(0, 0.44, 0.34);
+    bossMuzzle = new THREE.Mesh(
+      new THREE.SphereGeometry(0.24, 8, 8),
+      new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.95 })
+    );
+    bossMuzzle.position.set(0, 0.26, 1.52);
+    bossMuzzle.visible = false;
+    bossTurret.add(turretPedestal, turretHousing, ammoDrum, barrelL, barrelR, barrelClamp, laserSight, bossMuzzle);
+    bossTurret.position.set(0, cabin.position.y + cabinH * 0.5 + 0.08, cabinZ - 0.1);
+    bossTurret.visible = false;
+    bodyGroup.add(bossTurret);
   } else if (type === 'swat') {
     // SWAT Armored Tactical Truck: matte side armor plates, heavy steel ram, roof turret hatch & strobes!
     const armorPlateMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.72 });
@@ -1991,6 +2029,7 @@ export function createVehicleMesh(type: VehicleType, colorHex?: number, isTaxi =
   if (redLightMesh) vehSkip.add(redLightMesh);
   if (blueLightMesh) vehSkip.add(blueLightMesh);
   if (underglow) vehSkip.add(underglow);
+  if (bossTurret) vehSkip.add(bossTurret);
   mergeGroupMeshesByMaterial(bodyGroup, vehSkip, vehDynMats);
   for (const wh of wheels) {
     mergeGroupMeshesByMaterial(wh, undefined, vehDynMats);
@@ -2009,6 +2048,8 @@ export function createVehicleMesh(type: VehicleType, colorHex?: number, isTaxi =
     redLightMesh,
     blueLightMesh,
     underglow,
+    bossTurret,
+    bossMuzzle,
     fireMount: new THREE.Vector3(0, 0.9, l * 0.32),
   };
 }

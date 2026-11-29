@@ -1,6 +1,14 @@
-import { LANDMARKS, MISSIONS } from './constants';
+import { DIFFICULTY_CONFIGS, LANDMARKS, MISSIONS } from './constants';
 import { Actor, ExplosiveProp, PickupKind, WorldPickup } from './entities';
-import { DialogueLine, MissionDef, MissionMarkerInfo, ProtagonistId, WeaponId, WeatherType } from './types';
+import {
+  DialogueLine,
+  DifficultyConfig,
+  MissionDef,
+  MissionMarkerInfo,
+  ProtagonistId,
+  WeaponId,
+  WeatherType,
+} from './types';
 import { Vehicle, VehicleRole } from './vehicles';
 
 export interface MissionHost {
@@ -8,6 +16,7 @@ export interface MissionHost {
   playerZ: number;
   playerVehicle: Vehicle | null;
   wantedLevel: number;
+  getDifficulty?: () => DifficultyConfig;
   getCoopPlayers?: () => { x: number; z: number; inVehicle: boolean }[];
   spawnVehicle: (
     type: Vehicle['type'],
@@ -151,6 +160,178 @@ export class MissionManager {
         break;
       case 15:
         this.setupMission15(host);
+        break;
+    }
+
+    this.applyMissionDifficulty(def.id, host);
+  }
+
+  /**
+   * Scales missions according to DifficultyLevel:
+   * - 'classic': standard missions
+   * - 'hard': key missions (M3, M5, M6, M7, M11-M15) get tougher guards, tighter timers & stronger Final Boss
+   * - 'expert': ALL 15 missions are intensified + Final Boss «Cerberus V12» gets heavier armor & roof machine-gun turret!
+   */
+  private applyMissionDifficulty(missionId: number, host: MissionHost): void {
+    const diff = host.getDifficulty ? host.getDifficulty() : DIFFICULTY_CONFIGS.classic;
+    if (diff.id === 'classic') return;
+
+    const isExpert = diff.id === 'expert';
+    const isHardKeyMission = [3, 5, 6, 7, 11, 12, 13, 14, 15].includes(missionId);
+    if (!isExpert && !isHardKeyMission) return;
+
+    // Tighten timers & lengthen hold objectives
+    if (this.timer !== null) {
+      this.timer = Math.max(45, Math.round(this.timer * diff.missionTimerMul));
+    }
+    if (this.holdTarget > 0) {
+      this.holdTarget = Number((this.holdTarget * diff.missionHoldMul).toFixed(1));
+    }
+
+    const tag = `m${missionId}`;
+    switch (missionId) {
+      case 1:
+        // Expert-only ambush along the delivery route to Bayside Marina
+        this.missionActors.push(
+          host.spawnActor('syndicate', 238, 178, 'smg', 85, tag),
+          host.spawnActor('syndicate', 252, 192, 'rifle', 85, tag)
+        );
+        this.chaseVehicles.push(host.spawnVehicle('suv', 105, 175, Math.PI / 2, 'syndicate_chase', 0x18181b));
+        this.subText = '⚠ ЭКСПЕРТ: Синдикат устроил перехват на пути в Бэйсайд-Марину!';
+        break;
+      case 2:
+        this.missionActors.push(
+          host.spawnActor('syndicate', -168, -182, 'smg', 85, tag),
+          host.spawnActor('syndicate', -182, -168, 'rifle', 85, tag)
+        );
+        this.chaseVehicles.push(host.spawnVehicle('muscle', -105, -175, -Math.PI / 2, 'syndicate_chase', 0x7f1d1d));
+        this.subText = '⚠ ЭКСПЕРТ: Усиленная элитная засада и перехватчик в Чайнатауне!';
+        break;
+      case 3:
+        this.missionActors.push(
+          host.spawnActor('syndicate', 18, 282, 'smg', 85, tag),
+          host.spawnActor('syndicate', 38, 298, 'rifle', 85, tag)
+        );
+        if (isExpert) {
+          this.missionActors.push(host.spawnActor('syndicate', 28, 276, 'rifle', 95, tag));
+          this.chaseVehicles.push(host.spawnVehicle('suv', 35, 245, 0, 'syndicate_chase', 0x18181b));
+        }
+        break;
+      case 4:
+        // Expert adds active syndicate hunters during hacking
+        this.chaseVehicles.push(host.spawnVehicle('suv', -35, -105, 0, 'syndicate_chase', 0x18181b));
+        this.missionActors.push(host.spawnActor('syndicate', -62, -112, 'rifle', 90, tag));
+        this.subText = '⚠ ЭКСПЕРТ: Взлом узлов «Эгиды» занимает больше времени — на хвосте элита!';
+        break;
+      case 5:
+        this.chaseVehicles.push(host.spawnVehicle('supercar', 245, -105, 0, 'syndicate_chase', 0xe11d48));
+        if (isExpert) {
+          this.chaseVehicles.push(host.spawnVehicle('muscle', 35, -35, Math.PI / 2, 'syndicate_chase', 0x18181b));
+          this.subText = '⚠ ЭКСПЕРТ: Жёсткий таймер и 3 перехватчика на трассе!';
+        }
+        break;
+      case 6:
+        this.missionActors.push(
+          host.spawnActor('syndicate', -582, 4, 'smg', 88, tag),
+          host.spawnActor('syndicate', -562, 46, 'rifle', 92, tag)
+        );
+        if (isExpert) {
+          this.missionActors.push(host.spawnActor('syndicate', -595, 42, 'rifle', 95, tag));
+          this.chaseVehicles.push(host.spawnVehicle('suv', -550, 22, Math.PI, 'syndicate_chase', 0x18181b));
+        }
+        break;
+      case 7:
+        this.missionActors.push(
+          host.spawnActor('syndicate', LANDMARKS.canyonSpeedway.x - 24, LANDMARKS.canyonSpeedway.z + 18, 'rifle', 92, tag),
+          host.spawnActor('syndicate', LANDMARKS.canyonSpeedway.x + 24, LANDMARKS.canyonSpeedway.z - 18, 'smg', 88, tag)
+        );
+        if (isExpert) {
+          this.missionActors.push(host.spawnActor('syndicate', LANDMARKS.canyonSpeedway.x, LANDMARKS.canyonSpeedway.z + 28, 'rifle', 96, tag));
+          this.chaseVehicles.push(host.spawnVehicle('suv', LANDMARKS.canyonSpeedway.x + 35, LANDMARKS.canyonSpeedway.z, 0, 'syndicate_chase', 0x7f1d1d));
+        }
+        break;
+      case 8:
+        // Expert reinforces assault on Dima's Garage
+        this.missionActors.push(
+          host.spawnActor('syndicate', -35, 78, 'rifle', 90, tag),
+          host.spawnActor('syndicate', -76, 86, 'rifle', 90, tag),
+          host.spawnActor('syndicate', -50, 108, 'smg', 88, tag)
+        );
+        this.objectiveText = `Отрази усиленный штурм на Гараж Димы (осталось ${this.missionActors.length})`;
+        break;
+      case 9:
+        // Expert adds armed guards & pursuit SUV at the police impound
+        this.missionActors.push(
+          host.spawnActor('police', -78, 26, 'smg', 95, tag),
+          host.spawnActor('police', -62, 26, 'rifle', 95, tag)
+        );
+        this.chaseVehicles.push(host.spawnVehicle('suv', -35, 35, -Math.PI / 2, 'syndicate_chase', 0x0f172a));
+        break;
+      case 10:
+        this.missionActors.push(
+          host.spawnActor('syndicate', -365, -24, 'rifle', 95, tag),
+          host.spawnActor('syndicate', -385, 35, 'rifle', 95, tag),
+          host.spawnActor('syndicate', -335, -105, 'smg', 90, tag)
+        );
+        this.chaseVehicles.push(host.spawnVehicle('suv', -355, -55, 0, 'syndicate_chase', 0x18181b));
+        break;
+      case 11: {
+        const vx = LANDMARKS.vistaVilla.x;
+        const vz = LANDMARKS.vistaVilla.z;
+        this.missionActors.push(
+          host.spawnActor('syndicate', vx - 14, vz + 22, 'rifle', 95, tag),
+          host.spawnActor('syndicate', vx + 14, vz + 22, 'rifle', 95, tag)
+        );
+        if (isExpert) {
+          this.missionActors.push(host.spawnActor('syndicate', vx, vz + 28, 'rifle', 105, tag));
+          this.chaseVehicles.push(host.spawnVehicle('supercar', 245, -352, Math.PI / 2, 'syndicate_chase', 0x7f1d1d));
+        }
+        break;
+      }
+      case 12:
+        this.missionActors.push(
+          host.spawnActor('syndicate', -32, 444, 'rifle', 95, tag),
+          host.spawnActor('syndicate', 58, 446, 'rifle', 95, tag)
+        );
+        if (isExpert) {
+          this.missionActors.push(host.spawnActor('syndicate', -92, 452, 'rifle', 105, tag));
+          this.chaseVehicles.push(host.spawnVehicle('suv', 10, 415, 0, 'syndicate_chase', 0x18181b));
+        }
+        break;
+      case 13:
+        this.chaseVehicles.push(host.spawnVehicle('muscle', 35, -35, Math.PI / 2, 'syndicate_chase', 0x7f1d1d));
+        if (isExpert) {
+          this.chaseVehicles.push(host.spawnVehicle('suv', -35, -105, 0, 'syndicate_chase', 0x18181b));
+          this.missionActors.push(
+            host.spawnActor('syndicate', 10, -40, 'rifle', 95, tag),
+            host.spawnActor('syndicate', 100, -42, 'rifle', 95, tag)
+          );
+          this.subText = '⚠ ЭКСПЕРТ: Узлы «Эгиды» охраняет элита, а время сокращено!';
+        }
+        break;
+      case 14:
+        this.missionActors.push(
+          host.spawnActor('syndicate', -82, -106, 'rifle', 95, tag),
+          host.spawnActor('syndicate', -58, -106, 'rifle', 95, tag)
+        );
+        if (isExpert) {
+          this.missionActors.push(host.spawnActor('syndicate', -70, -102, 'rifle', 105, tag));
+          this.chaseVehicles.push(host.spawnVehicle('suv', -35, -105, -Math.PI / 2, 'syndicate_chase', 0x18181b));
+        }
+        break;
+      case 15:
+        if (this.targetVehicle) {
+          this.targetVehicle.maxHp = diff.bossCarHp;
+          this.targetVehicle.hp = diff.bossCarHp;
+          this.targetVehicle.enableBossTurret(diff.bossCarHasTurret);
+        }
+        this.chaseVehicles.push(host.spawnVehicle('muscle', 35, -18, 0, 'syndicate_chase', 0x991b1b));
+        if (isExpert) {
+          this.chaseVehicles.push(host.spawnVehicle('suv', 60, -35, 0, 'syndicate_chase', 0x0f172a));
+          this.subText = '⚠ ЭКСПЕРТ: На «Цербер V12» установлен тяжёлый пулемёт и усиленная броня — уклоняйся от очередей!';
+        } else {
+          this.subText = '⚠ СЛОЖНО: Усиленный «Цербер V12» и увеличенный кортеж Красса!';
+        }
         break;
     }
   }
@@ -1136,16 +1317,24 @@ export class MissionManager {
       }
       if (bossCar.destroyed || (atHelipad && playerNearBoss && bossCar.hp < bossCar.maxHp * 0.85)) {
         this.stage = 1;
+        bossCar.enableBossTurret(false);
+        const diff = host.getDifficulty ? host.getDifficulty() : DIFFICULTY_CONFIGS.classic;
         const spawnX = bossCar.destroyed ? bossCar.x + 3.5 : LANDMARKS.docksHelipad.x - 8;
         const spawnZ = bossCar.destroyed ? bossCar.z + 3.5 : LANDMARKS.docksHelipad.z - 8;
 
-        this.bossActor = host.spawnActor('boss', spawnX, spawnZ, 'rifle', 640, 'm15_boss');
+        this.bossActor = host.spawnActor('boss', spawnX, spawnZ, 'rifle', diff.bossActorHp, 'm15_boss');
         this.missionActors.push(
           this.bossActor,
           host.spawnActor('syndicate', spawnX - 6, spawnZ + 4, 'smg', 105, 'm15'),
           host.spawnActor('syndicate', spawnX + 6, spawnZ - 4, 'rifle', 110, 'm15'),
           host.spawnActor('syndicate', spawnX + 2, spawnZ + 7, 'rifle', 105, 'm15')
         );
+        if (diff.id === 'hard' || diff.id === 'expert') {
+          this.missionActors.push(host.spawnActor('syndicate', spawnX - 5, spawnZ - 6, 'rifle', 115, 'm15'));
+        }
+        if (diff.id === 'expert') {
+          this.missionActors.push(host.spawnActor('syndicate', spawnX + 8, spawnZ + 5, 'rifle', 120, 'm15'));
+        }
 
         this.objectiveText = 'ЛИКВИДИРУЙ ВИКТОРА КРАССА!';
         this.subText = 'Финальная схватка сквозь ураган — Матео, Вики и Дэнни против главы «Эклипса»!';

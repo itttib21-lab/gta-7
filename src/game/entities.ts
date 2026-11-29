@@ -45,12 +45,96 @@ export class Actor {
   public strafeTimer = 1 + Math.random() * 2;
   public aggroRange = 54;
   public isSwat = false;
+  public isElite = false;
+  public damageMul = 1.0;
+  public fireRateMul = 1.0;
+  public accuracyMul = 1.0;
   public searchScanPhase = Math.random() * 6;
   public isRoadblockGuard = false;
   public tumbleTimer = 0;
   public tumbleDuration = 1.15;
   public tumbleVx = 0;
   public tumbleVz = 0;
+
+  /**
+   * Scales an Actor's HP, damage, rate of fire & Elite Syndicate visuals according to DifficultyLevel!
+   */
+  public applyDifficulty(
+    cfg: {
+      eliteChance: number;
+      banditHpMul: number;
+      banditDmgMul: number;
+      banditFireRateMul: number;
+      banditAccuracyMul: number;
+      policeFireRateMul: number;
+      policeAccuracyMul: number;
+      policeDmgMul: number;
+      bossDmgMul: number;
+    },
+    forceElite?: boolean
+  ): void {
+    if (this.role === 'syndicate') {
+      const promote = forceElite ?? (cfg.eliteChance >= 1 ? true : cfg.eliteChance > 0 && Math.random() < cfg.eliteChance);
+      this.isElite = promote;
+      const eliteHpBonus = promote ? 1.55 : 1.0;
+      const eliteDmgBonus = promote ? 1.4 : 1.0;
+      const eliteRofBonus = promote ? 1.28 : 1.0;
+      this.maxHp = Math.max(35, Math.round(this.maxHp * cfg.banditHpMul * eliteHpBonus));
+      this.hp = this.maxHp;
+      this.damageMul = cfg.banditDmgMul * eliteDmgBonus;
+      this.fireRateMul = cfg.banditFireRateMul * eliteRofBonus;
+      this.accuracyMul = cfg.banditAccuracyMul * (promote ? 1.22 : 1.0);
+      this.aggroRange = promote ? 68 : 54;
+
+      if (promote) {
+        // Elite Syndicate operatives carry automatic weapons & wear Crimson/Gold armor pauldrons + floating chevron!
+        if (this.weapon === 'fists' || this.weapon === 'pistol') {
+          this.weapon = this.id % 2 === 0 ? 'rifle' : 'smg';
+          this.rig.setWeapon(this.weapon);
+        }
+        const goldArmorMat = new THREE.MeshStandardMaterial({
+          color: 0xf59e0b,
+          emissive: 0xb45309,
+          emissiveIntensity: 0.45,
+          roughness: 0.25,
+          metalness: 0.85,
+        });
+        const crimsonCoreMat = new THREE.MeshStandardMaterial({
+          color: 0xe11d48,
+          emissive: 0xf43f5e,
+          emissiveIntensity: 0.75,
+          roughness: 0.3,
+          metalness: 0.6,
+        });
+        const chestPlate = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.48, 0.36), crimsonCoreMat);
+        chestPlate.position.set(0, 1.18, 0);
+        const pauldronL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.18, 0.32), goldArmorMat);
+        pauldronL.position.set(-0.36, 1.38, 0);
+        const pauldronR = pauldronL.clone();
+        pauldronR.position.x = 0.36;
+        // Distinct floating gold/crimson Elite Chevron overhead so player spots Elite Bandits immediately!
+        const eliteMarker = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.17, 0),
+          new THREE.MeshBasicMaterial({ color: 0xfacc15 })
+        );
+        eliteMarker.position.set(0, 2.28, 0);
+        this.rig.root.add(chestPlate, pauldronL, pauldronR, eliteMarker);
+      }
+    } else if (this.role === 'police') {
+      this.damageMul = cfg.policeDmgMul;
+      this.fireRateMul = cfg.policeFireRateMul;
+      this.accuracyMul = cfg.policeAccuracyMul;
+      if (this.isSwat && cfg.policeDmgMul > 1.2) {
+        this.maxHp = Math.round(this.maxHp * 1.18);
+        this.hp = this.maxHp;
+      }
+    } else if (this.role === 'boss') {
+      this.isElite = true;
+      this.damageMul = cfg.bossDmgMul;
+      this.fireRateMul = cfg.bossDmgMul > 1.4 ? 1.35 : cfg.bossDmgMul > 1.1 ? 1.18 : 1.0;
+      this.accuracyMul = cfg.bossDmgMul > 1.4 ? 1.35 : cfg.bossDmgMul > 1.1 ? 1.18 : 1.0;
+    }
+  }
 
   public triggerTumble(vx: number, vz: number, duration = 1.15): void {
     this.tumbleDuration = duration;
@@ -306,7 +390,7 @@ export class Actor {
             : this.weapon === 'rifle'
             ? 0.78
             : 1.15;
-          this.fireCooldown = baseCd + Math.random() * 0.38;
+          this.fireCooldown = (baseCd + Math.random() * 0.38) / Math.max(0.5, this.fireRateMul);
         }
       }
     } else if (isSyndicateHostile && dist < this.aggroRange) {
@@ -351,7 +435,7 @@ export class Actor {
               : this.weapon === 'rifle'
               ? 0.65
               : 0.98;
-          this.fireCooldown = baseCd + Math.random() * 0.3;
+          this.fireCooldown = (baseCd + Math.random() * 0.3) / Math.max(0.5, this.fireRateMul);
         } else {
           this.fireCooldown = 0.25;
         }
@@ -899,11 +983,18 @@ export class PlayerController {
   public y = 0;
   public z: number;
   public yaw = 0;
-  public hp = 100;
-  public maxHp = 100;
+  public hp = 135;
+  public maxHp = 135;
   public armor = 25;
   public maxArmor = 100;
   public alive = true;
+
+  public setDifficultyMaxHp(newMaxHp: number, preserveRatio = true): void {
+    const prevMax = Math.max(1, this.maxHp);
+    const ratio = this.hp / prevMax;
+    this.maxHp = newMaxHp;
+    this.hp = preserveRatio ? Math.max(1, Math.min(newMaxHp, Math.round(ratio * newMaxHp))) : newMaxHp;
+  }
 
   public specialMeter = 100;
   public specialActiveTimer = 0;

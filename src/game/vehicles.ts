@@ -46,6 +46,23 @@ export class Vehicle {
   public locked = false;
   private splashAcc = 0;
 
+  // Expert Boss Roof Machine-Gun Turret state (bursts with short reload pauses!)
+  public turretEnabled = false;
+  public turretBurstLeft = 0;
+  public turretFireCd = 0;
+  public turretPauseTimer = 1.4;
+  public turretMuzzleFlash = 0;
+
+  public enableBossTurret(enabled: boolean): void {
+    this.turretEnabled = enabled;
+    if (this.rig.bossTurret) {
+      this.rig.bossTurret.visible = enabled;
+    }
+    if (this.rig.bossMuzzle) {
+      this.rig.bossMuzzle.visible = false;
+    }
+  }
+
   // Traffic AI state (Smart GTA-style road brain!)
   public aiAxis: 'x' | 'z' = 'x';
   public aiDir: 1 | -1 = 1;

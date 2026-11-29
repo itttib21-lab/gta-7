@@ -6,7 +6,10 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { AudioSystem } from './audio';
 import {
+  ACHIEVEMENTS,
   BUSINESSES,
+  DIFFICULTY_CONFIGS,
+  DIFFICULTY_RANK,
   getDistrictAt,
   HIDDEN_BRIEFCASES,
   INTERACTIVE_BUILDINGS,
@@ -57,8 +60,12 @@ import {
 import { ParticleSystem, WorldBeacon } from './particles';
 import { createTextureLibrary } from './textures';
 import {
+  AchievementId,
+  CompletionBreakdown,
   DEFAULT_SETTINGS,
   DialogueLine,
+  DifficultyConfig,
+  DifficultyLevel,
   GameMode,
   GameSettings,
   InteractiveBuildingDef,
@@ -86,6 +93,7 @@ import { CityWorld } from './world';
 
 const SAVE_KEY = 'vera_noir_santa_vera_save_v3';
 const SETTINGS_KEY = 'vera_noir_settings_v1';
+const ACHIEVEMENTS_KEY = 'vera_noir_achievements_v1';
 
 const BARTENDER_RUMORS = [
   'Шепну по секрету: за куполом Обсерватории Серра-Альта спрятана тайная площадка «Проекта X-86» с экспериментальной ЛЕТАЮЩЕЙ машиной! Возьми у меня на стойке книгу с сюжетом — на последней странице всё расписано.',
@@ -257,6 +265,12 @@ export class Game {
   private activeTalkingNpc: { actor: Actor; timer: number } | null = null;
   private customHeadlightsForced: boolean | null = null;
   private cameraViewMode: 0 | 1 | 2 = 0;
+
+  // Difficulty & Achievements state
+  private unlockedAchievements: Set<AchievementId> = new Set();
+  private campaignMinDifficulty: DifficultyLevel = 'classic';
+  private foundSecretAerocar = false;
+  private achievementsPausedPlay = false;
   private waterWarnCooldown = 0;
 
   // Dialogue queue
@@ -514,11 +528,17 @@ export class Game {
         this.audio.unlock();
         this.audio.speakDialogue(text, 'narrator');
       },
+      onSelectDifficulty: (diff) => this.selectDifficulty(diff),
+      onOpenAchievements: () => this.openAchievementsPanel(),
+      onCloseAchievements: () => this.closeAchievementsPanel(),
     });
 
     this.minimap = new MinimapRenderer(this.hud.minimapCanvas);
     this.loadSettings();
+    this.loadAchievements();
+    this.campaignMinDifficulty = this.settings.difficulty;
     this.applySettings();
+    this.hud.syncAchievementsCount(this.unlockedAchievements);
     this.hud.setHasSave(this.hasSavedData());
     this.hud.syncMultiplayer(this.mp.getHudSnapshot());
 
@@ -1334,6 +1354,7 @@ export class Game {
       this.hud.setHasStoryBook(true);
       this.audio.playPickup();
       if (firstTime) {
+        this.checkAndUnlockAchievements();
         this.saveProgress();
         this.queueDialogue([
           {
@@ -1590,11 +1611,14 @@ export class Game {
     this.ownedBusinesses.clear();
     this.ownedOutfits = new Set(['default']);
     this.hasStoryBook = false;
+    this.foundSecretAerocar = false;
+    this.campaignMinDifficulty = this.settings.difficulty;
     this.hud.setHasStoryBook(false);
     this.hud.closeStoryBook();
     this.audio.stopVoice();
     this.cash = 900;
     this.wantedLevel = 0;
+    this.player.setDifficultyMaxHp(this.getDifficultyConfig().playerMaxHp, false);
     this.player.setProtagonist('mateo');
     this.player.applyOutfit('default');
     this.player.unlockedWeapons = new Set(['fists', 'pistol']);
@@ -1680,6 +1704,7 @@ export class Game {
       playerZ: this.player.z,
       playerVehicle: this.player.vehicle,
       wantedLevel: this.wantedLevel,
+      getDifficulty: () => this.getDifficultyConfig(),
       getCoopPlayers: () => this.mp.getCoopPlayerPositions(this.player.x, this.player.z, !!this.player.vehicle),
       spawnVehicle: (type, x, z, yaw, role, color) => this.spawnVehicle(type, x, z, yaw, role, color),
       spawnActor: (role, x, z, weapon, hp, tag) => this.spawnActor(role, x, z, weapon, hp, tag),
@@ -1705,6 +1730,7 @@ export class Game {
       playCheckpointSound: () => this.audio.playCheckpoint(),
       onMissionComplete: (mission: MissionDef, isFinal: boolean) => {
         this.audio.playMissionComplete();
+        this.checkAndUnlockAchievements(isFinal);
         this.saveProgress();
         this.hud.setHasSave(true);
         if (this.mp.isConnected() && this.mp.isHostAuthority()) {
@@ -1775,6 +1801,7 @@ export class Game {
     this.ownedBusinesses.add(biz.id);
     this.audio.playMissionComplete();
     this.hud.showToast(`Куплен бизнес: ${biz.name} (+$${biz.incomePerTick}/20с)!`, '#4ade80');
+    this.checkAndUnlockAchievements();
     this.saveProgress();
   }
 
@@ -2148,6 +2175,7 @@ export class Game {
         '#4ade80'
       );
     }
+    this.checkAndUnlockAchievements();
     this.saveProgress();
   }
 
@@ -2636,7 +2664,7 @@ export class Game {
         if (found >= HIDDEN_BRIEFCASES.length) {
           this.cash += 15000;
           this.hud.showToast(
-            `💼 ВСЕ 12 ЗОЛОТЫХ КЕЙСОВ НАЙДЕНЫ! Клад Санта-Веры: +$15,000!`,
+            `💼 ВСЕ ${HIDDEN_BRIEFCASES.length} ЗОЛОТЫХ КЕЙСОВ НАЙДЕНЫ! Клад Санта-Веры: +$15,000!`,
             '#fbbf24'
           );
         } else {
@@ -2645,6 +2673,7 @@ export class Game {
             '#fbbf24'
           );
         }
+        this.checkAndUnlockAchievements();
         this.saveProgress();
       }
     }
@@ -2710,6 +2739,7 @@ export class Game {
       activityOverride,
       appearanceOverride
     );
+    a.applyDifficulty(this.getDifficultyConfig());
     this.actors.push(a);
     this.scene.add(a.rig.root);
     return a;
@@ -2794,6 +2824,14 @@ export class Game {
         return;
       }
 
+      if (this.hud.isAchievementsOpen()) {
+        if (code === 'Escape' || code === 'KeyJ') {
+          e.preventDefault();
+          this.closeAchievementsPanel();
+        }
+        return;
+      }
+
       if (this.hud.isStoryBookOpen()) {
         if (code === 'Escape' || code === 'KeyB') {
           e.preventDefault();
@@ -2866,6 +2904,18 @@ export class Game {
             this.closeSettingsPanel();
           } else {
             this.openSettingsPanel();
+          }
+          return;
+        }
+      }
+
+      if (code === 'KeyJ' && (this.mode === 'playing' || this.mode === 'paused' || this.mode === 'menu' || this.mode === 'phone')) {
+        if (!this.hud.isMultiplayerOpen() && !this.hud.isSettingsOpen()) {
+          e.preventDefault();
+          if (this.hud.isAchievementsOpen()) {
+            this.closeAchievementsPanel();
+          } else {
+            this.openAchievementsPanel();
           }
           return;
         }
@@ -3237,6 +3287,11 @@ export class Game {
     this.exitPointerLock();
 
     if (v.spec.canFly) {
+      if (!this.foundSecretAerocar) {
+        this.foundSecretAerocar = true;
+        this.checkAndUnlockAchievements();
+        this.saveProgress();
+      }
       this.audio.playMissionComplete();
       this.hud.showToast(
         '🚀 СЕКРЕТНЫЙ АЭРОКАР «Вера-Аэро X-86»! [ПРОБЕЛ] — взлёт вверх • [C / X / Ctrl] — снижение • [Shift] — форсаж!',
@@ -4124,6 +4179,7 @@ export class Game {
       this.hud.isSettingsOpen() ||
       this.hud.isMultiplayerOpen() ||
       this.hud.isStoryBookOpen() ||
+      this.hud.isAchievementsOpen() ||
       this.mode === 'paused' ||
       this.mode === 'phone' ||
       this.mode === 'interior' ||
@@ -4831,6 +4887,7 @@ export class Game {
         v.updatePursuitAI(dt, this.player.x, this.player.z, this.world, this.particles, 29);
       } else if (v.role === 'boss') {
         v.updateWaypointAI(dt, this.world, this.particles, 21);
+        this.updateBossCarTurret(v, dt);
       } else {
         v.driveWithControls(dt, 0, 0, true, false, this.world, this.particles);
       }
@@ -4889,13 +4946,16 @@ export class Game {
   }
 
   private deployPoliceCrewFromVehicle(v: Vehicle): void {
+    const diff = this.getDifficultyConfig();
+    const maxFootPolice = diff.id === 'expert' ? 12 : diff.id === 'hard' ? 8 : 4;
     const aliveFootPolice = this.actors.filter((a) => a.alive && a.role === 'police').length;
-    if (aliveFootPolice >= 6 || v.policeCrewCount <= 0) return;
+    if (aliveFootPolice >= maxFootPolice || v.policeCrewCount <= 0) return;
 
     const isSwatVan = v.type === 'swat';
-    const toDeploy = Math.min(v.policeCrewCount, isSwatVan ? 2 : 1, 6 - aliveFootPolice);
+    const perDeploy = diff.id === 'expert' ? (isSwatVan ? 3 : 2) : isSwatVan ? 2 : 1;
+    const toDeploy = Math.min(v.policeCrewCount, perDeploy, maxFootPolice - aliveFootPolice);
     v.policeCrewCount -= toDeploy;
-    v.policeDisembarkCooldown = 20;
+    v.policeDisembarkCooldown = diff.id === 'expert' ? 12 : 20;
 
     const rightX = Math.cos(v.yaw);
     const rightZ = -Math.sin(v.yaw);
@@ -4997,7 +5057,7 @@ export class Game {
         (shooter, dist) => {
           if (this.player.y > 14) return;
           const from = new THREE.Vector3(shooter.x, 1.35, shooter.z);
-          const accuracy =
+          const baseAccuracy =
             shooter.role === 'boss'
               ? 0.45
               : shooter.isSwat
@@ -5005,18 +5065,29 @@ export class Game {
               : shooter.role === 'syndicate'
               ? 0.32
               : 0.22;
+          const accuracy = Math.min(0.82, baseAccuracy * shooter.accuracyMul);
           const hits = Math.random() < accuracy * (this.player.vehicle ? 0.55 : 1.0);
           const missOffset = hits ? 0 : (Math.random() - 0.5) * 3.2;
           const to = new THREE.Vector3(this.player.x + missOffset, this.player.y + 1.15, this.player.z + missOffset);
 
-          this.particles.spawnBulletTracer(from, to, shooter.role === 'boss' ? 0xff4466 : shooter.isSwat ? 0x38bdf8 : 0xffaa44);
+          this.particles.spawnBulletTracer(
+            from,
+            to,
+            shooter.role === 'boss'
+              ? 0xff4466
+              : shooter.isElite
+              ? 0xfacc15
+              : shooter.isSwat
+              ? 0x38bdf8
+              : 0xffaa44
+          );
           if (this.mp.isHostAuthority()) {
             this.mp.sendFire(from, to, shooter.weapon);
           }
           this.audio.playWeaponSound(shooter.weapon, Math.max(0.15, 1 - dist / 65));
 
           if (hits) {
-            const baseDmg =
+            const rawDmg =
               shooter.role === 'boss'
                 ? 9
                 : shooter.isSwat
@@ -5026,6 +5097,7 @@ export class Game {
                 : shooter.weapon === 'rifle'
                 ? 7
                 : 5;
+            const baseDmg = rawDmg * shooter.damageMul;
             if (this.player.vehicle) {
               this.player.vehicle.applyDamage(baseDmg * 0.85);
               this.damagePlayer(baseDmg * 0.2);
@@ -5138,19 +5210,40 @@ export class Game {
       }
     }
 
-    // 2. Spawn FAIR, escapable police forces (1★=1 cruiser, 2-3★=2, 4-5★=3 + max 1 SWAT van)
+    // 2. Difficulty-scaled police response:
+    // - Classic: fewer, easily-evaded units
+    // - Hard: more active patrol units, earlier roadblocks & chopper
+    // - Expert: HEAVY police presence (up to 6 units + 2 SWAT vans + chopper from 2★) AND they ALWAYS know your position!
+    const diff = this.getDifficultyConfig();
     const activePoliceCars = this.vehicles.filter((v) => v.role === 'police' && !v.destroyed && !v.isRoadblockCar);
     const activeSwatVans = activePoliceCars.filter((v) => v.type === 'swat');
-    const desiredCruisers = this.wantedLevel <= 1 ? 1 : this.wantedLevel <= 3 ? 2 : 3;
-    const desiredSwatVans = this.wantedLevel >= 4 ? 1 : 0;
+    const baseCruisers = this.wantedLevel <= 1 ? 1 : this.wantedLevel <= 3 ? 2 : 3;
+    const desiredCruisers = Math.max(1, Math.round(baseCruisers * diff.policeUnitsMul));
+    const desiredSwatVans =
+      diff.id === 'expert'
+        ? this.wantedLevel >= 3
+          ? 2
+          : this.wantedLevel >= 2
+          ? 1
+          : 0
+        : this.wantedLevel >= (diff.id === 'hard' ? 3 : 4)
+        ? 1
+        : 0;
 
     this.policeSpawnTimer -= dt;
     if (!insideRoom && activePoliceCars.length < desiredCruisers && this.policeSpawnTimer <= 0) {
-      this.policeSpawnTimer = Math.max(7.2, 10.5 - this.wantedLevel * 0.6);
-      const anchorX = this.wantedPhase === 'searching' && this.lastKnownPos ? this.lastKnownPos.x : this.player.x;
-      const anchorZ = this.wantedPhase === 'searching' && this.lastKnownPos ? this.lastKnownPos.z : this.player.z;
+      const baseSpawnInterval = Math.max(7.2, 10.5 - this.wantedLevel * 0.6);
+      this.policeSpawnTimer = Math.max(3.2, baseSpawnInterval / Math.max(0.7, diff.policeUnitsMul));
+      const anchorX =
+        !diff.policeAlwaysKnows && this.wantedPhase === 'searching' && this.lastKnownPos
+          ? this.lastKnownPos.x
+          : this.player.x;
+      const anchorZ =
+        !diff.policeAlwaysKnows && this.wantedPhase === 'searching' && this.lastKnownPos
+          ? this.lastKnownPos.z
+          : this.player.z;
       const angle = Math.random() * Math.PI * 2;
-      const spawnDist = 86 + Math.random() * 28;
+      const spawnDist = diff.id === 'expert' ? 68 + Math.random() * 24 : 86 + Math.random() * 28;
       const sx = THREE.MathUtils.clamp(anchorX + Math.cos(angle) * spawnDist, -242, 242);
       const sz = THREE.MathUtils.clamp(anchorZ + Math.sin(angle) * spawnDist, -242, 242);
       const nearestRoadX = ROAD_COORDS.reduce((a, b) => (Math.abs(b - sx) < Math.abs(a - sx) ? b : a));
@@ -5164,23 +5257,26 @@ export class Game {
         needSwat ? 0x0b1220 : 0x0f172a
       );
       pCar.sirenActive = true;
+      pCar.policeCrewCount =
+        diff.id === 'expert' ? (needSwat ? 4 : 3) : diff.id === 'hard' ? (needSwat ? 3 : 2) : 1;
     }
 
-    // Deploy 4★+ Police Roadblocks ahead of player's escape avenue (max 1!)
+    // Deploy Police Roadblocks (Classic: 4★+, Hard: 3★+, Expert: 2★+ up to 2!)
     this.roadblockSpawnTimer -= dt;
-    const maxRoadblocks = this.wantedLevel >= 4 ? 1 : 0;
+    const maxRoadblocks =
+      this.wantedLevel >= diff.policeRoadblockMinStars ? (diff.id === 'expert' && this.wantedLevel >= 4 ? 2 : 1) : 0;
     if (
       !insideRoom &&
       this.wantedPhase === 'pursuit' &&
       this.roadblocks.length < maxRoadblocks &&
       this.roadblockSpawnTimer <= 0
     ) {
-      this.roadblockSpawnTimer = 26;
+      this.roadblockSpawnTimer = diff.id === 'expert' ? 16 : 24;
       this.spawnPoliceRoadblock();
     }
 
-    // Deploy & update Pursuit Helicopter ONLY at maximum 5★!
-    if (this.wantedLevel >= 5 && !this.pursuitChopper) {
+    // Deploy & update Pursuit Helicopter (Classic: 5★, Hard: 4★+, Expert: 2★+)
+    if (this.wantedLevel >= diff.policeChopperMinStars && !this.pursuitChopper) {
       const rig = createPursuitHelicopterMesh();
       const hx = this.player.x + 80;
       const hz = this.player.z - 80;
@@ -5195,35 +5291,41 @@ export class Game {
         spotX: this.player.x,
         spotZ: this.player.z,
         orbitAngle: 0,
-        fireCooldown: 2.2,
+        fireCooldown: diff.id === 'expert' ? 1.4 : 2.2,
       };
-    } else if (this.wantedLevel < 5 && this.pursuitChopper) {
+    } else if (this.wantedLevel < diff.policeChopperMinStars && this.pursuitChopper) {
       this.scene.remove(this.pursuitChopper.rig.root);
       this.pursuitChopper = null;
     }
 
-    // 3. Fair Line-of-Sight + Shorter Vision Cones so slipping into alleys works reliably!
+    // 3. Difficulty-scaled Line-of-Sight & Vision Cones (Expert = omniscient police GPS lock!)
     const cones: PoliceVisionCone[] = [];
     let spottedNow = false;
     const px = this.player.x;
     const py = this.player.y;
     const pz = this.player.z;
 
+    if (!insideRoom && diff.policeAlwaysKnows) {
+      // EXPERT MODE: Police ALWAYS know the player's exact position across Santa Vera!
+      spottedNow = true;
+      this.lastKnownPos = { x: px, z: pz };
+    }
+
     if (!insideRoom && py < 32) {
-      // Cruisers & SWAT vans vision cones (36m range)
+      // Cruisers & SWAT vans vision cones scaled by difficulty
       for (const v of this.vehicles) {
         if (v.role !== 'police' || v.destroyed || v === this.player.vehicle) continue;
-        const range = 36;
-        const halfAngle = 0.84; // ~48 deg half-cone
+        const range = 36 * diff.policeVisionRangeMul;
+        const halfAngle = Math.min(Math.PI, 0.84 * diff.policeHalfAngleMul);
         const dx = px - v.x;
         const dz = pz - v.z;
         const dist = Math.hypot(dx, dz);
-        let sees = false;
-        if (dist < range) {
+        let sees = diff.policeAlwaysKnows;
+        if (!sees && dist < range) {
           const fwdX = Math.sin(v.yaw);
           const fwdZ = Math.cos(v.yaw);
           const dot = (dx * fwdX + dz * fwdZ) / Math.max(0.01, dist);
-          const inCone = dist < 11 || dot > Math.cos(halfAngle);
+          const inCone = dist < 11 * diff.policeVisionRangeMul || dot > Math.cos(halfAngle);
           if (inCone && this.world.hasLineOfSight(v.x, 1.5, v.z, px, py + 1.25, pz)) {
             sees = true;
             spottedNow = true;
@@ -5239,20 +5341,20 @@ export class Game {
         });
       }
 
-      // Foot officers & SWAT operatives vision cones (26m / 30m)
+      // Foot officers & SWAT operatives vision cones scaled by difficulty
       for (const a of this.actors) {
         if (!a.alive || a.role !== 'police') continue;
-        const range = a.isSwat ? 30 : 26;
-        const halfAngle = 0.88; // ~50 deg half-cone
+        const range = (a.isSwat ? 30 : 26) * diff.policeVisionRangeMul;
+        const halfAngle = Math.min(Math.PI, 0.88 * diff.policeHalfAngleMul);
         const dx = px - a.x;
         const dz = pz - a.z;
         const dist = Math.hypot(dx, dz);
-        let sees = false;
-        if (dist < range) {
+        let sees = diff.policeAlwaysKnows;
+        if (!sees && dist < range) {
           const fwdX = Math.sin(a.yaw);
           const fwdZ = Math.cos(a.yaw);
           const dot = (dx * fwdX + dz * fwdZ) / Math.max(0.01, dist);
-          const inCone = dist < 9 || dot > Math.cos(halfAngle);
+          const inCone = dist < 9 * diff.policeVisionRangeMul || dot > Math.cos(halfAngle);
           if (inCone && this.world.hasLineOfSight(a.x, 1.5, a.z, px, py + 1.2, pz)) {
             sees = true;
             spottedNow = true;
@@ -5277,7 +5379,7 @@ export class Game {
         x: this.pursuitChopper.spotX,
         z: this.pursuitChopper.spotZ,
         yaw: this.pursuitChopper.yaw,
-        range: 19,
+        range: 19 * Math.min(1.5, diff.policeVisionRangeMul),
         halfAngle: Math.PI,
         alert: chopperSpotted || this.wantedPhase === 'pursuit',
         isChopper: true,
@@ -5300,7 +5402,8 @@ export class Game {
       this.hiddenBonusActive = false;
     } else {
       this.timeSincePoliceSawPlayer += dt;
-      if (this.wantedPhase === 'pursuit' && this.timeSincePoliceSawPlayer >= 1.8) {
+      const loseDelay = diff.id === 'hard' ? 3.2 : 1.5;
+      if (this.wantedPhase === 'pursuit' && this.timeSincePoliceSawPlayer >= loseDelay) {
         this.wantedPhase = 'searching';
         this.wantedCooling = true;
         this.evadeTimer = this.evadeDuration;
@@ -5309,9 +5412,10 @@ export class Game {
       if (this.wantedPhase === 'searching') {
         this.wantedCooling = true;
         const playerSpeed = this.player.vehicle ? Math.abs(this.player.vehicle.speed) : 0;
-        // Hiding bonus (2.2x faster cooldown!) when stopped/hidden in an alley or laying low indoors
+        // Hiding bonus scaled by difficulty (Classic = fast evade, Hard = active search, Expert = never loses you outdoors!)
         this.hiddenBonusActive = insideRoom || playerSpeed < 4.0;
-        const evadeMult = this.hiddenBonusActive ? 2.2 : 1.15;
+        const baseEvadeMult = this.hiddenBonusActive ? 2.2 : 1.15;
+        const evadeMult = insideRoom ? 2.6 : baseEvadeMult * Math.max(0.25, diff.policeEvadeRateMul);
         this.evadeTimer -= dt * evadeMult;
         this.wantedCooldown = Math.max(0, this.evadeTimer);
 
@@ -6238,11 +6342,254 @@ export class Game {
     this.camera.fov = this.settings.fov;
     this.camera.updateProjectionMatrix();
 
-    // 3. HUD visibility & synced state
+    // 3. Difficulty & Player Max HP sync
+    const diffCfg = this.getDifficultyConfig();
+    if (this.player.maxHp !== diffCfg.playerMaxHp) {
+      this.player.setDifficultyMaxHp(diffCfg.playerMaxHp, true);
+    }
+    this.hud.syncDifficultyUI(diffCfg.id);
+
+    // 4. HUD visibility & synced state
     this.hud.syncSettings(this.settings, this.audio.getRadioStationIndex(), rerenderUi);
   }
 
+  private getDifficultyConfig(): DifficultyConfig {
+    return DIFFICULTY_CONFIGS[this.settings.difficulty] ?? DIFFICULTY_CONFIGS.classic;
+  }
+
+  private selectDifficulty(diff: DifficultyLevel): void {
+    if (!DIFFICULTY_CONFIGS[diff]) return;
+    const prev = this.settings.difficulty;
+    this.audio.unlock();
+    this.audio.playUiClick();
+    if (
+      this.missions.completedMissions.size > 0 &&
+      this.missions.completedMissions.size < MISSIONS.length &&
+      DIFFICULTY_RANK[diff] < DIFFICULTY_RANK[this.campaignMinDifficulty]
+    ) {
+      this.campaignMinDifficulty = diff;
+      this.hud.showToast(
+        `⚠ Сложность снижена до «${DIFFICULTY_CONFIGS[diff].name}» — сюжетная ачивка зачтётся за эту сложность.`,
+        '#f59e0b'
+      );
+    } else if (this.missions.completedMissions.size === 0) {
+      this.campaignMinDifficulty = diff;
+    }
+    this.updateSettings({ difficulty: diff }, this.hud.isSettingsOpen());
+    if (prev !== diff) {
+      const cfg = DIFFICULTY_CONFIGS[diff];
+      this.hud.showToast(`${cfg.icon} Сложность: ${cfg.name} (Макс. HP: ${cfg.playerMaxHp})`, cfg.accent);
+    }
+  }
+
+  /**
+   * EXPERT DIFFICULTY: Roof-mounted twin rotary heavy machine gun on Final Boss «Cerberus V12»!
+   * Aims at the player in 3D, fires rapid 7-round bursts with muzzle flash & tracers, then pauses briefly (1.75s) to cool/reload.
+   */
+  private updateBossCarTurret(v: Vehicle, dt: number): void {
+    if (!v.turretEnabled || v.destroyed || !this.player.alive || this.interiors.isInside()) {
+      if (v.rig.bossMuzzle) v.rig.bossMuzzle.visible = false;
+      return;
+    }
+
+    if (v.turretMuzzleFlash > 0) {
+      v.turretMuzzleFlash = Math.max(0, v.turretMuzzleFlash - dt);
+      if (v.rig.bossMuzzle) v.rig.bossMuzzle.visible = v.turretMuzzleFlash > 0;
+    }
+
+    const dx = this.player.x - v.x;
+    const dz = this.player.z - v.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist > 68 || this.player.y > 18) return;
+
+    // Smoothly aim the 3D roof turret towards the player
+    if (v.rig.bossTurret) {
+      const worldAimYaw = Math.atan2(dx, dz);
+      v.rig.bossTurret.rotation.y = normalizeAngle(worldAimYaw - v.yaw);
+    }
+
+    // Burst / short-pause state machine
+    if (v.turretBurstLeft <= 0) {
+      v.turretPauseTimer -= dt;
+      if (v.turretPauseTimer <= 0) {
+        v.turretBurstLeft = 7; // 7-round machine-gun burst
+        v.turretFireCd = 0;
+      }
+      return;
+    }
+
+    v.turretFireCd -= dt;
+    if (v.turretFireCd > 0) return;
+
+    // Fire one heavy machine-gun round!
+    v.turretBurstLeft--;
+    v.turretFireCd = 0.135;
+    if (v.turretBurstLeft <= 0) {
+      v.turretPauseTimer = 1.75; // Short tactical pause between bursts!
+    }
+
+    const hasLos = this.world.hasLineOfSight(v.x, v.y + 2.2, v.z, this.player.x, this.player.y + 1.2, this.player.z);
+    if (!hasLos) return;
+
+    v.turretMuzzleFlash = 0.075;
+    if (v.rig.bossMuzzle) v.rig.bossMuzzle.visible = true;
+
+    const from = new THREE.Vector3(v.x, v.y + 2.15, v.z);
+    const hitChance = this.player.vehicle ? 0.36 : 0.48;
+    const hits = Math.random() < hitChance;
+    const spread = hits ? 0.35 : 3.2;
+    const to = new THREE.Vector3(
+      this.player.x + (Math.random() - 0.5) * spread,
+      this.player.y + 1.1 + (Math.random() - 0.5) * 0.6,
+      this.player.z + (Math.random() - 0.5) * spread
+    );
+
+    this.particles.spawnBulletTracer(from, to, 0xff2a55);
+    this.particles.spawnBurst(v.x, v.y + 2.15, v.z, 0xfde047, 3, 4, 0.35, 2, 0.14);
+    this.audio.playWeaponSound('rifle', Math.max(0.22, 1 - dist / 75));
+
+    if (hits) {
+      const mgDmg = 6.5;
+      if (this.player.vehicle) {
+        this.player.vehicle.applyDamage(mgDmg * 1.45);
+        this.damagePlayer(mgDmg * 0.28);
+      } else {
+        this.damagePlayer(mgDmg);
+      }
+    }
+  }
+
+  public computeCompletionBreakdown(): CompletionBreakdown {
+    const missionsDone = this.missions.completedMissions.size;
+    const missionsTotal = MISSIONS.length;
+    const sideDone = this.completedSideMissions.size;
+    const sideTotal = POST_STORY_MISSIONS.length;
+    const briefcasesDone = this.collectedBriefcases.size;
+    const briefcasesTotal = HIDDEN_BRIEFCASES.length;
+    const businessesDone = this.ownedBusinesses.size;
+    const businessesTotal = BUSINESSES.length;
+
+    const totalItems = missionsTotal + sideTotal + briefcasesTotal + businessesTotal + 2; // + storyBook + secretAerocar
+    const doneItems =
+      missionsDone +
+      sideDone +
+      briefcasesDone +
+      businessesDone +
+      (this.hasStoryBook ? 1 : 0) +
+      (this.foundSecretAerocar ? 1 : 0);
+
+    const percent =
+      doneItems >= totalItems ? 100 : Math.min(99, Math.round((doneItems / Math.max(1, totalItems)) * 100));
+
+    return {
+      percent,
+      missionsDone,
+      missionsTotal,
+      sideDone,
+      sideTotal,
+      briefcasesDone,
+      briefcasesTotal,
+      businessesDone,
+      businessesTotal,
+      hasStoryBook: this.hasStoryBook,
+      foundSecretAerocar: this.foundSecretAerocar,
+    };
+  }
+
+  private unlockAchievement(id: AchievementId): void {
+    if (this.unlockedAchievements.has(id)) return;
+    this.unlockedAchievements.add(id);
+    this.saveAchievements();
+    this.hud.syncAchievementsCount(this.unlockedAchievements);
+    const def = ACHIEVEMENTS.find((a) => a.id === id);
+    if (def) {
+      this.audio.playMissionComplete();
+      this.hud.showAchievementUnlock(def);
+    }
+  }
+
+  private checkAndUnlockAchievements(justFinishedStory = false): void {
+    const storyDone = justFinishedStory || this.missions.completedMissions.size >= MISSIONS.length;
+    if (storyDone) {
+      const rank = DIFFICULTY_RANK[this.campaignMinDifficulty] ?? 0;
+      this.unlockAchievement('story_classic');
+      if (rank >= DIFFICULTY_RANK.hard) this.unlockAchievement('story_hard');
+      if (rank >= DIFFICULTY_RANK.expert) this.unlockAchievement('story_expert');
+    }
+    if (this.completedSideMissions.size >= POST_STORY_MISSIONS.length) {
+      this.unlockAchievement('all_side_missions');
+    }
+    if (this.collectedBriefcases.size >= HIDDEN_BRIEFCASES.length) {
+      this.unlockAchievement('all_briefcases');
+    }
+    if (this.hasStoryBook) {
+      this.unlockAchievement('bartender_book');
+    }
+    if (this.foundSecretAerocar) {
+      this.unlockAchievement('secret_aerocar');
+    }
+    const breakdown = this.computeCompletionBreakdown();
+    if (breakdown.percent >= 100) {
+      this.unlockAchievement('completion_100');
+    }
+  }
+
+  private openAchievementsPanel(): void {
+    this.audio.unlock();
+    this.audio.playUiClick();
+    this.achievementsPausedPlay = this.mode === 'playing';
+    if (this.achievementsPausedPlay) {
+      this.keys.clear();
+      this.mouseDown = false;
+      this.exitPointerLock();
+    }
+    this.hud.openAchievements(
+      this.unlockedAchievements,
+      this.computeCompletionBreakdown(),
+      this.settings.difficulty,
+      this.campaignMinDifficulty
+    );
+  }
+
+  private closeAchievementsPanel(): void {
+    this.audio.playUiClick();
+    this.hud.closeAchievements();
+    this.achievementsPausedPlay = false;
+  }
+
+  private saveAchievements(): void {
+    try {
+      localStorage.setItem(ACHIEVEMENTS_KEY, JSON.stringify(Array.from(this.unlockedAchievements)));
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  private loadAchievements(): void {
+    try {
+      const raw = localStorage.getItem(ACHIEVEMENTS_KEY);
+      if (!raw) return;
+      const arr = JSON.parse(raw) as AchievementId[];
+      if (Array.isArray(arr)) {
+        for (const id of arr) this.unlockedAchievements.add(id);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+
   private updateSettings(partial: Partial<GameSettings>, rerenderUi = false): void {
+    const nextDiff = partial.difficulty;
+    if (
+      nextDiff &&
+      this.missions.completedMissions.size > 0 &&
+      this.missions.completedMissions.size < MISSIONS.length &&
+      DIFFICULTY_RANK[nextDiff] < DIFFICULTY_RANK[this.campaignMinDifficulty]
+    ) {
+      this.campaignMinDifficulty = nextDiff;
+    } else if (nextDiff && this.missions.completedMissions.size === 0) {
+      this.campaignMinDifficulty = nextDiff;
+    }
     this.settings = { ...this.settings, ...partial };
     this.saveSettings();
     this.applySettings(rerenderUi);
@@ -6877,6 +7224,10 @@ export class Game {
         activeOutfit: this.player.activeOutfit,
         hasPetDog: !!this.petDog,
         hasStoryBook: this.hasStoryBook,
+        foundSecretAerocar: this.foundSecretAerocar,
+        difficulty: this.settings.difficulty,
+        campaignMinDifficulty: this.campaignMinDifficulty,
+        unlockedAchievements: Array.from(this.unlockedAchievements),
         activeProtagonist: this.player.protagonist,
         unlockedProtagonists: Array.from(this.unlockedProtagonists),
         timeOfDay: this.world.timeOfDay,
@@ -6907,6 +7258,20 @@ export class Game {
       this.ownedOutfits = new Set(data.ownedOutfits ?? ['default']);
       if (data.hasPetDog) this.spawnPetDog();
       this.hasStoryBook = Boolean(data.hasStoryBook);
+      this.foundSecretAerocar = Boolean(data.foundSecretAerocar);
+      if (data.difficulty && DIFFICULTY_CONFIGS[data.difficulty]) {
+        this.settings.difficulty = data.difficulty;
+      }
+      this.campaignMinDifficulty =
+        data.campaignMinDifficulty && DIFFICULTY_CONFIGS[data.campaignMinDifficulty]
+          ? data.campaignMinDifficulty
+          : this.settings.difficulty;
+      if (Array.isArray(data.unlockedAchievements)) {
+        for (const id of data.unlockedAchievements) this.unlockedAchievements.add(id);
+        this.saveAchievements();
+      }
+      this.applySettings();
+      this.hud.syncAchievementsCount(this.unlockedAchievements);
       this.hud.setHasStoryBook(this.hasStoryBook);
       if (Array.isArray(data.unlockedProtagonists) && data.unlockedProtagonists.length > 0) {
         this.unlockedProtagonists = new Set(data.unlockedProtagonists);

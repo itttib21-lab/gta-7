@@ -272,6 +272,74 @@ export type TimePreset = 'dynamic' | 'dawn' | 'morning' | 'sunset' | 'night';
 
 export type GraphicsQuality = 'ultra_fps' | 'low' | 'medium' | 'high';
 export type CameraDistancePreset = 'close' | 'normal' | 'far';
+export type DifficultyLevel = 'classic' | 'hard' | 'expert';
+
+export interface DifficultyConfig {
+  id: DifficultyLevel;
+  name: string;
+  shortName: string;
+  icon: string;
+  accent: string;
+  tagline: string;
+  description: string;
+  playerMaxHp: number;
+  // Police AI tuning
+  policeVisionRangeMul: number;
+  policeHalfAngleMul: number;
+  policeEvadeRateMul: number;
+  policeUnitsMul: number;
+  policeAlwaysKnows: boolean;
+  policeChopperMinStars: number;
+  policeRoadblockMinStars: number;
+  policeFireRateMul: number;
+  policeAccuracyMul: number;
+  policeDmgMul: number;
+  // Bandits & Elite Syndicate tuning
+  eliteChance: number; // 0 = classic, 0.42 = hard, 1.0 = expert (ALL bandits elite!)
+  banditHpMul: number;
+  banditDmgMul: number;
+  banditFireRateMul: number;
+  banditAccuracyMul: number;
+  // Missions & Final Boss tuning
+  missionTimerMul: number;
+  missionHoldMul: number;
+  bossCarHp: number;
+  bossCarHasTurret: boolean;
+  bossActorHp: number;
+  bossDmgMul: number;
+}
+
+export type AchievementId =
+  | 'story_classic'
+  | 'story_hard'
+  | 'story_expert'
+  | 'all_side_missions'
+  | 'completion_100'
+  | 'secret_aerocar'
+  | 'bartender_book'
+  | 'all_briefcases';
+
+export interface AchievementDef {
+  id: AchievementId;
+  icon: string;
+  title: string;
+  description: string;
+  tier: 'bronze' | 'silver' | 'gold' | 'platinum';
+}
+
+export interface CompletionBreakdown {
+  percent: number;
+  missionsDone: number;
+  missionsTotal: number;
+  sideDone: number;
+  sideTotal: number;
+  briefcasesDone: number;
+  briefcasesTotal: number;
+  businessesDone: number;
+  businessesTotal: number;
+  hasStoryBook: boolean;
+  foundSecretAerocar: boolean;
+}
 
 export interface GameSettings {
   // Audio mixer (0..100)
@@ -292,6 +360,7 @@ export interface GameSettings {
   invertY: boolean;
   cameraDistance: CameraDistancePreset;
   // Gameplay & HUD
+  difficulty: DifficultyLevel;
   autoSave: boolean;
   showControlsHint: boolean;
 }
@@ -311,6 +380,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   mouseSensitivity: 100,
   invertY: false,
   cameraDistance: 'normal',
+  difficulty: 'classic',
   autoSave: true,
   showControlsHint: true,
 };
@@ -470,6 +540,10 @@ export interface SaveData {
   activeOutfit?: OutfitStyleId;
   hasPetDog?: boolean;
   hasStoryBook?: boolean;
+  foundSecretAerocar?: boolean;
+  difficulty?: DifficultyLevel;
+  campaignMinDifficulty?: DifficultyLevel;
+  unlockedAchievements?: AchievementId[];
   activeProtagonist?: ProtagonistId;
   unlockedProtagonists?: ProtagonistId[];
   timeOfDay?: number;

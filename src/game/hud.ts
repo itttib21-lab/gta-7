@@ -1,5 +1,7 @@
 import {
+  ACHIEVEMENTS,
   BUSINESSES,
+  DIFFICULTY_CONFIGS,
   HIDDEN_BRIEFCASES,
   MISSIONS,
   OUTFIT_ORDER,
@@ -14,10 +16,14 @@ import {
 import { CutsceneHudSnapshot } from './cutscenes';
 import { MissionHudState } from './missions';
 import {
+  AchievementDef,
+  AchievementId,
   CameraDistancePreset,
   CharacterId,
+  CompletionBreakdown,
   DEFAULT_SETTINGS,
   DialogueLine,
+  DifficultyLevel,
   GameMode,
   GameSettings,
   GraphicsQuality,
@@ -90,6 +96,10 @@ export interface HudCallbacks {
   onOpenStoryBook: () => void;
   onCloseStoryBook: () => void;
   onSpeakStoryPage: (text: string) => void;
+  // Difficulty & Achievements
+  onSelectDifficulty: (diff: DifficultyLevel) => void;
+  onOpenAchievements: () => void;
+  onCloseAchievements: () => void;
 }
 
 const PORTRAITS: Record<CharacterId, { bg: string; accent: string; svg: string }> = {
@@ -232,6 +242,11 @@ export class HudManager {
   private storyBookModalEl!: HTMLElement;
   private storyBookBodyEl!: HTMLElement;
   private storyBookHudBtnEl!: HTMLElement;
+  private achievementsModalEl!: HTMLElement;
+  private achievementsBodyEl!: HTMLElement;
+  private achHudBtnEl!: HTMLElement;
+  private diffBadgeEl!: HTMLElement;
+  private menuDiffDescEl!: HTMLElement;
 
   private activePhoneTab: 'missions' | 'empire' | 'shop' | 'city' | 'cheats' = 'missions';
   private activeSettingsTab: 'audio' | 'graphics' | 'controls' | 'gameplay' = 'audio';
@@ -240,8 +255,10 @@ export class HudManager {
   private settingsOpen = false;
   private mpOpen = false;
   private storyBookOpen = false;
+  private achievementsOpen = false;
   private storyBookPage = 0;
   private lastHasStoryBook = false;
+  private unlockedAchievements: Set<AchievementId> = new Set();
   private chatInputOpen = false;
   private mpDraftMode: MpTransportMode = 'quick_cloud';
   private mpDraftRoom = 'SANTA-VERA';
@@ -327,6 +344,8 @@ export class HudManager {
               <span class="pill-tag">VERA NOIR</span>
               <span class="pill-city">САНТА-ВЕРА</span>
             </div>
+            <span id="hud-diff-badge" class="hud-diff-badge diff-classic" title="Текущий уровень сложности">🟢 КЛАССИКА</span>
+            <button id="btn-hud-ach" class="hud-ach-btn" type="button" title="Достижения и прогресс 100% [J]">🏆 0/8</button>
             <button id="btn-hud-mp" class="hud-mp-btn" type="button" title="Мультиплеер / Онлайн-комнаты [M]">🌐 Онлайн [M]</button>
             <button id="btn-hud-book" class="hud-book-btn hidden" type="button" title="Сюжетная книга бармена «Хроники Санта-Веры» [B]">📖 Книга [B]</button>
             <button id="btn-hud-settings" class="hud-gear-btn" type="button" title="Настройки звука, графики и управления [O]">⚙ [O]</button>
@@ -476,10 +495,29 @@ export class HudManager {
             <b>13 интерактивных зданий и магазинов</b> (убежище, оружейная, супермаркет с ограблением, бутик 3D-одежды,
             автосалон, казино, кафе, банк) и <b>неспешный 10-миссионный сюжет</b> в трёх актах!
           </p>
+          <div class="menu-diff-box">
+            <div class="menu-diff-label">УРОВЕНЬ СЛОЖНОСТИ</div>
+            <div class="menu-diff-grid">
+              <button class="menu-diff-card active" data-menudiff="classic" type="button">
+                <span class="md-head">🟢 Классика</span>
+                <span class="md-sub">135 HP • Стандарт • Лёгкий отрыв</span>
+              </button>
+              <button class="menu-diff-card" data-menudiff="hard" type="button">
+                <span class="md-head">🟠 Сложно</span>
+                <span class="md-sub">75 HP • Элита • Сильный босс</span>
+              </button>
+              <button class="menu-diff-card" data-menudiff="expert" type="button">
+                <span class="md-head">🔴 Эксперт</span>
+                <span class="md-sub">75 HP • Всевидящие копы • 100% Элита • Пулемёт босса</span>
+              </button>
+            </div>
+            <div id="menu-diff-desc" class="menu-diff-desc"></div>
+          </div>
           <div class="menu-actions">
             <button id="btn-continue" class="btn-action btn-primary hidden">ПРОДОЛЖИТЬ СЮЖЕТ</button>
             <button id="btn-new-game" class="btn-action btn-primary">НАЧАТЬ СЮЖЕТ (С КАТСЦЕНОЙ)</button>
             <button id="btn-free-roam" class="btn-action btn-secondary">СВОБОДНАЯ ИГРА</button>
+            <button id="btn-menu-ach" class="btn-action btn-ach">🏆 АЧИВКИ И 100%</button>
             <button id="btn-menu-mp" class="btn-action btn-mp">🌐 МУЛЬТИПЛЕЕР (ОНЛАЙН)</button>
             <button id="btn-menu-settings" class="btn-action btn-ghost">⚙ НАСТРОЙКИ / FPS</button>
           </div>
@@ -503,6 +541,7 @@ export class HudManager {
           <h2 class="modal-title">ПАУЗА</h2>
           <div class="modal-buttons">
             <button id="btn-resume" class="btn-action btn-primary">ПРОДОЛЖИТЬ</button>
+            <button id="btn-pause-ach" class="btn-action btn-ach">🏆 ДОСТИЖЕНИЯ И ПРОГРЕСС 100%</button>
             <button id="btn-pause-mp" class="btn-action btn-mp">🌐 МУЛЬТИПЛЕЕР (ОНЛАЙН-КОМНАТЫ И ЧАТ)</button>
             <button id="btn-pause-settings" class="btn-action btn-secondary">⚙ НАСТРОЙКИ (ЗВУК / ГРАФИКА / FPS)</button>
             <button id="btn-open-phone" class="btn-action btn-secondary">СМАРТФОН (СЮЖЕТ / БИЗНЕС / ПОГОДА / ЧИТЫ)</button>
@@ -581,6 +620,20 @@ export class HudManager {
             <button id="btn-close-book" class="phone-close" type="button">✕</button>
           </div>
           <div id="story-book-body" class="book-body"></div>
+        </div>
+      </div>
+
+      <!-- ACHIEVEMENTS & 100% COMPLETION MODAL -->
+      <div id="achievements-modal" class="overlay-screen achievements-modal hidden">
+        <div class="ach-shell">
+          <div class="ach-top-bar">
+            <div>
+              <div class="ach-kicker">VERA NOIR • ЗАЛ СЛАВЫ САНТА-ВЕРЫ</div>
+              <h2 class="ach-title">🏆 ДОСТИЖЕНИЯ И ПРОХОЖДЕНИЕ НА 100%</h2>
+            </div>
+            <button id="btn-close-ach" class="phone-close" type="button">✕</button>
+          </div>
+          <div id="achievements-body" class="ach-body"></div>
         </div>
       </div>
 
@@ -671,9 +724,24 @@ export class HudManager {
     this.storyBookModalEl = this.root.querySelector('#story-book-modal')!;
     this.storyBookBodyEl = this.root.querySelector('#story-book-body')!;
     this.storyBookHudBtnEl = this.root.querySelector('#btn-hud-book')!;
+    this.achievementsModalEl = this.root.querySelector('#achievements-modal')!;
+    this.achievementsBodyEl = this.root.querySelector('#achievements-body')!;
+    this.achHudBtnEl = this.root.querySelector('#btn-hud-ach')!;
+    this.diffBadgeEl = this.root.querySelector('#hud-diff-badge')!;
+    this.menuDiffDescEl = this.root.querySelector('#menu-diff-desc')!;
 
     this.storyBookHudBtnEl.addEventListener('click', () => this.cb.onOpenStoryBook());
     this.root.querySelector('#btn-close-book')!.addEventListener('click', () => this.cb.onCloseStoryBook());
+    this.achHudBtnEl.addEventListener('click', () => this.cb.onOpenAchievements());
+    this.root.querySelector('#btn-menu-ach')!.addEventListener('click', () => this.cb.onOpenAchievements());
+    this.root.querySelector('#btn-pause-ach')!.addEventListener('click', () => this.cb.onOpenAchievements());
+    this.root.querySelector('#btn-close-ach')!.addEventListener('click', () => this.cb.onCloseAchievements());
+    this.root.querySelectorAll<HTMLButtonElement>('[data-menudiff]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const diff = btn.dataset.menudiff as DifficultyLevel;
+        this.cb.onSelectDifficulty(diff);
+      });
+    });
 
     this.root.querySelector('#btn-new-game')!.addEventListener('click', () => this.cb.onStartNewGame());
     this.continueBtnEl.addEventListener('click', () => this.cb.onContinueGame());
@@ -2175,7 +2243,30 @@ export class HudManager {
         </div>
       `;
     } else {
+      const diffs: { id: DifficultyLevel; label: string }[] = [
+        { id: 'classic', label: '🟢 Классика' },
+        { id: 'hard', label: '🟠 Сложно' },
+        { id: 'expert', label: '🔴 Эксперт' },
+      ];
+      const curDiffCfg = DIFFICULTY_CONFIGS[s.difficulty] ?? DIFFICULTY_CONFIGS.classic;
       this.settingsBodyEl.innerHTML = `
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label">⚔ Уровень сложности</div>
+            <div class="setting-desc" style="color:${curDiffCfg.accent}">${curDiffCfg.icon} <b>${curDiffCfg.name}:</b> ${curDiffCfg.description}</div>
+          </div>
+          <div class="setting-control">
+            <div class="seg-group">
+              ${diffs
+                .map(
+                  (d) =>
+                    `<button class="seg-btn ${s.difficulty === d.id ? 'active' : ''}" data-seg="difficulty" data-segval="${d.id}" type="button">${d.label}</button>`
+                )
+                .join('')}
+            </div>
+          </div>
+        </div>
+
         <div class="setting-row">
           <div class="setting-info">
             <div class="setting-label">💾 Автосохранение прогресса</div>
@@ -2821,5 +2912,112 @@ export class HudManager {
         this.renderStoryBook(collectedBriefcases);
       });
     });
+  }
+
+  // =========================================================================
+  // DIFFICULTY DISPLAY & ACHIEVEMENTS / 100% COMPLETION HALL OF FAME
+  // =========================================================================
+  public syncDifficultyUI(diff: DifficultyLevel): void {
+    const cfg = DIFFICULTY_CONFIGS[diff] ?? DIFFICULTY_CONFIGS.classic;
+    this.diffBadgeEl.textContent = `${cfg.icon} ${cfg.shortName}`;
+    this.diffBadgeEl.className = `hud-diff-badge diff-${cfg.id}`;
+    this.diffBadgeEl.title = `${cfg.name} — ${cfg.description}`;
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-menudiff]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.menudiff === cfg.id);
+    });
+    if (this.menuDiffDescEl) {
+      this.menuDiffDescEl.innerHTML = `<span style="color:${cfg.accent};font-weight:800">${cfg.icon} ${cfg.name}:</span> ${cfg.description}`;
+    }
+  }
+
+  public syncAchievementsCount(unlocked: Set<AchievementId>): void {
+    this.unlockedAchievements = new Set(unlocked);
+    this.achHudBtnEl.textContent = `🏆 ${this.unlockedAchievements.size}/${ACHIEVEMENTS.length}`;
+  }
+
+  public isAchievementsOpen(): boolean {
+    return this.achievementsOpen;
+  }
+
+  public openAchievements(
+    unlocked: Set<AchievementId>,
+    breakdown: CompletionBreakdown,
+    currentDiff: DifficultyLevel,
+    campaignMinDiff: DifficultyLevel
+  ): void {
+    this.unlockedAchievements = new Set(unlocked);
+    this.achHudBtnEl.textContent = `🏆 ${this.unlockedAchievements.size}/${ACHIEVEMENTS.length}`;
+    this.achievementsOpen = true;
+    this.achievementsModalEl.classList.remove('hidden');
+
+    const curCfg = DIFFICULTY_CONFIGS[currentDiff];
+    const minCfg = DIFFICULTY_CONFIGS[campaignMinDiff];
+    const check = (done: boolean) => (done ? '<span class="ach-chk-ok">✓</span>' : '<span class="ach-chk-no">○</span>');
+
+    this.achievementsBodyEl.innerHTML = `
+      <div class="ach-completion-card">
+        <div class="ach-comp-top">
+          <div>
+            <div class="ach-comp-title">ОБЩИЙ ПРОГРЕСС САНТА-ВЕРЫ</div>
+            <div class="ach-comp-sub">
+              Текущая сложность: <b style="color:${curCfg.accent}">${curCfg.icon} ${curCfg.name}</b> •
+              Зачёт кампании: <b style="color:${minCfg.accent}">${minCfg.icon} ${minCfg.name}</b>
+            </div>
+          </div>
+          <div class="ach-comp-pct">${breakdown.percent}%</div>
+        </div>
+        <div class="ach-comp-track"><div class="ach-comp-fill" style="width:${breakdown.percent}%"></div></div>
+        <div class="ach-comp-grid">
+          <div class="ach-comp-item">${check(breakdown.missionsDone >= breakdown.missionsTotal)} Сюжетные миссии: <b>${breakdown.missionsDone} / ${breakdown.missionsTotal}</b></div>
+          <div class="ach-comp-item">${check(breakdown.sideDone >= breakdown.sideTotal)} Доп. контракты: <b>${breakdown.sideDone} / ${breakdown.sideTotal}</b></div>
+          <div class="ach-comp-item">${check(breakdown.briefcasesDone >= breakdown.briefcasesTotal)} Золотые кейсы: <b>${breakdown.briefcasesDone} / ${breakdown.briefcasesTotal}</b></div>
+          <div class="ach-comp-item">${check(breakdown.businessesDone >= breakdown.businessesTotal)} Империя бизнесов: <b>${breakdown.businessesDone} / ${breakdown.businessesTotal}</b></div>
+          <div class="ach-comp-item">${check(breakdown.hasStoryBook)} Книга бармена в клубе: <b>${breakdown.hasStoryBook ? 'Взята' : 'Нет'}</b></div>
+          <div class="ach-comp-item">${check(breakdown.foundSecretAerocar)} Секретный аэрокар X-86: <b>${breakdown.foundSecretAerocar ? 'Найден' : 'Скрыт'}</b></div>
+        </div>
+      </div>
+
+      <div class="ach-grid">
+        ${ACHIEVEMENTS.map((a) => {
+          const isUnlocked = this.unlockedAchievements.has(a.id);
+          return `
+            <div class="ach-card tier-${a.tier} ${isUnlocked ? 'unlocked' : 'locked'}">
+              <div class="ach-card-icon">${a.icon}</div>
+              <div class="ach-card-info">
+                <div class="ach-card-head">
+                  <span class="ach-card-title">${a.title}</span>
+                  <span class="ach-card-badge">${isUnlocked ? '✓ ПОЛУЧЕНО' : '🔒 ЗАКРЫТО'}</span>
+                </div>
+                <div class="ach-card-desc">${a.description}</div>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+  }
+
+  public closeAchievements(): void {
+    this.achievementsOpen = false;
+    this.achievementsModalEl.classList.add('hidden');
+  }
+
+  public showAchievementUnlock(def: AchievementDef): void {
+    const el = document.createElement('div');
+    el.className = `toast-item toast-achievement tier-${def.tier}`;
+    el.innerHTML = `
+      <div class="ach-toast-icon">${def.icon}</div>
+      <div>
+        <div class="ach-toast-kicker">🏆 ДОСТИЖЕНИЕ РАЗБЛОКИРОВАНО!</div>
+        <div class="ach-toast-title">${def.title}</div>
+        <div class="ach-toast-desc">${def.description}</div>
+      </div>
+    `;
+    this.toastContainerEl.appendChild(el);
+    setTimeout(() => {
+      el.classList.add('fade-out');
+      setTimeout(() => el.remove(), 400);
+    }, 5600);
   }
 }
