@@ -24,17 +24,17 @@ export const BLOCK_SIZE = 54;
 export const LANE_OFFSET = 3.8;
 
 export const WORLD_BOUNDS = {
-  minX: -685,
-  maxX: 690,
-  minZ: -650,
-  maxZ: 540,
+  minX: -725,
+  maxX: 735,
+  minZ: -690,
+  maxZ: 565,
 };
 
 export const OCEAN_BOUNDS = {
-  minX: -710,
-  maxX: 860,
-  minZ: -670,
-  maxZ: 760,
+  minX: -760,
+  maxX: 900,
+  minZ: -710,
+  maxZ: 790,
 };
 
 export const LANDMARKS = {
@@ -76,6 +76,7 @@ export const LANDMARKS = {
   veraRingStart: { x: -365, z: 255 },
   serraAltaSign: { x: 0, z: -420 },
   observatory: { x: -95, z: -385 },
+  secretAerocar: { x: -162, z: -424 },
   hillsVilla: { x: 115, z: -334 },
   smugglersIsland: { x: 485, z: 175 },
   // === 4 NEW MEGA-EXPANSION DISTRICTS ===
@@ -85,7 +86,7 @@ export const LANDMARKS = {
   goldenBridgeWest: { x: 280, z: -140 },
   goldenBridgeMid: { x: 382, z: -140 },
   palmaKeysPlaza: { x: 565, z: -105 },
-  palmaKeysHotel: { x: 615, z: -170 },
+  palmaKeysHotel: { x: 586, z: -170 },
   palmaKeysBoutique: { x: 520, z: -38 },
   sanValleyCenter: { x: -20, z: -545 },
   sanValleyCafe: { x: -140, z: -522 },
@@ -813,6 +814,23 @@ export const VEHICLE_SPECS: Record<VehicleType, VehicleSpec> = {
     height: 1.3,
     mass: 1.25,
     colors: [0x0ea5e9, 0xf8fafc, 0xf59e0b, 0xef4444],
+  },
+  aerocar: {
+    type: 'aerocar',
+    name: 'Секретный Аэрокар «Вера-Аэро X-86»',
+    maxSpeed: 50,
+    accel: 30,
+    brake: 32,
+    turnSpeed: 2.6,
+    grip: 8.4,
+    driftGrip: 3.4,
+    maxHp: 460,
+    width: 2.28,
+    length: 4.9,
+    height: 1.32,
+    mass: 1.35,
+    colors: [0xdbe4ee, 0xcbd5e1],
+    canFly: true,
   },
   sub: {
     type: 'sub',

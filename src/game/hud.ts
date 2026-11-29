@@ -86,6 +86,10 @@ export interface HudCallbacks {
   onMpStartRoomRace: () => void;
   onMpStartCoopMission: (missionId: number) => void;
   onMpSendChat: (text: string) => void;
+  // Bartender Story Book («Хроники Санта-Веры»)
+  onOpenStoryBook: () => void;
+  onCloseStoryBook: () => void;
+  onSpeakStoryPage: (text: string) => void;
 }
 
 const PORTRAITS: Record<CharacterId, { bg: string; accent: string; svg: string }> = {
@@ -225,6 +229,9 @@ export class HudManager {
   private mpChatLogEl!: HTMLElement;
   private mpChatFormEl!: HTMLElement;
   private mpChatInputEl!: HTMLInputElement;
+  private storyBookModalEl!: HTMLElement;
+  private storyBookBodyEl!: HTMLElement;
+  private storyBookHudBtnEl!: HTMLElement;
 
   private activePhoneTab: 'missions' | 'empire' | 'shop' | 'city' | 'cheats' = 'missions';
   private activeSettingsTab: 'audio' | 'graphics' | 'controls' | 'gameplay' = 'audio';
@@ -232,6 +239,9 @@ export class HudManager {
   private currentRadioIndex = 1;
   private settingsOpen = false;
   private mpOpen = false;
+  private storyBookOpen = false;
+  private storyBookPage = 0;
+  private lastHasStoryBook = false;
   private chatInputOpen = false;
   private mpDraftMode: MpTransportMode = 'quick_cloud';
   private mpDraftRoom = 'SANTA-VERA';
@@ -318,6 +328,7 @@ export class HudManager {
               <span class="pill-city">САНТА-ВЕРА</span>
             </div>
             <button id="btn-hud-mp" class="hud-mp-btn" type="button" title="Мультиплеер / Онлайн-комнаты [M]">🌐 Онлайн [M]</button>
+            <button id="btn-hud-book" class="hud-book-btn hidden" type="button" title="Сюжетная книга бармена «Хроники Санта-Веры» [B]">📖 Книга [B]</button>
             <button id="btn-hud-settings" class="hud-gear-btn" type="button" title="Настройки звука, графики и управления [O]">⚙ [O]</button>
             <div id="fps-counter" class="fps-badge hidden">60 FPS</div>
           </div>
@@ -559,6 +570,20 @@ export class HudManager {
         </div>
       </div>
 
+      <!-- BARTENDER STORY BOOK MODAL («ХРОНИКИ САНТА-ВЕРЫ») -->
+      <div id="story-book-modal" class="overlay-screen story-book-modal hidden">
+        <div class="book-shell">
+          <div class="book-top-bar">
+            <div>
+              <div class="book-kicker">📖 ПОДШИВКА БАРМЕНА • КЛУБ «МИРАЖ»</div>
+              <h2 class="book-title">ХРОНИКИ САНТА-ВЕРЫ: ЭКЛИПС</h2>
+            </div>
+            <button id="btn-close-book" class="phone-close" type="button">✕</button>
+          </div>
+          <div id="story-book-body" class="book-body"></div>
+        </div>
+      </div>
+
       <!-- CINEMATIC BANNERS -->
       <div id="banner-overlay" class="banner-overlay hidden"></div>
     `;
@@ -643,6 +668,12 @@ export class HudManager {
     this.mpChatLogEl = this.root.querySelector('#mp-chat-log')!;
     this.mpChatFormEl = this.root.querySelector('#mp-chat-form')!;
     this.mpChatInputEl = this.root.querySelector('#mp-chat-input')!;
+    this.storyBookModalEl = this.root.querySelector('#story-book-modal')!;
+    this.storyBookBodyEl = this.root.querySelector('#story-book-body')!;
+    this.storyBookHudBtnEl = this.root.querySelector('#btn-hud-book')!;
+
+    this.storyBookHudBtnEl.addEventListener('click', () => this.cb.onOpenStoryBook());
+    this.root.querySelector('#btn-close-book')!.addEventListener('click', () => this.cb.onCloseStoryBook());
 
     this.root.querySelector('#btn-new-game')!.addEventListener('click', () => this.cb.onStartNewGame());
     this.continueBtnEl.addEventListener('click', () => this.cb.onContinueGame());
@@ -769,7 +800,7 @@ export class HudManager {
         <div class="cs-sub-text-col">
           ${
             snap.speakerName
-              ? `<div class="cs-speaker" style="color:${p?.accent ?? '#fbbf24'}">${snap.speakerName} <span>• ${snap.speakerRole}</span></div>`
+              ? `<div class="cs-speaker" style="color:${p?.accent ?? '#fbbf24'}">${snap.speakerName} <span>• ${snap.speakerRole}</span> <span class="voice-eq" title="Озвучка персонажа"><i></i><i></i><i></i></span></div>`
               : ''
           }
           <div class="cs-line">${snap.subtitle}</div>
@@ -808,6 +839,7 @@ export class HudManager {
       ownedOutfits: Set<OutfitStyleId>;
       activeOutfit: OutfitStyleId;
       hasPetDog: boolean;
+      hasStoryBook?: boolean;
       inVehicle: boolean;
       wantedLevel: number;
     }
@@ -820,6 +852,7 @@ export class HudManager {
     this.lastOwnedOutfits = state.ownedOutfits;
     this.lastActiveOutfit = state.activeOutfit;
     this.lastHasDog = state.hasPetDog;
+    if (state.hasStoryBook !== undefined) this.lastHasStoryBook = state.hasStoryBook;
     this.lastInVehicle = state.inVehicle;
     this.lastWantedLevel = state.wantedLevel;
     this.renderInterior();
@@ -832,6 +865,7 @@ export class HudManager {
     ownedOutfits: Set<OutfitStyleId>;
     activeOutfit: OutfitStyleId;
     hasPetDog: boolean;
+    hasStoryBook?: boolean;
     inVehicle: boolean;
     wantedLevel: number;
   }): void {
@@ -841,6 +875,7 @@ export class HudManager {
     this.lastOwnedOutfits = state.ownedOutfits;
     this.lastActiveOutfit = state.activeOutfit;
     this.lastHasDog = state.hasPetDog;
+    if (state.hasStoryBook !== undefined) this.lastHasStoryBook = state.hasStoryBook;
     this.lastInVehicle = state.inVehicle;
     this.lastWantedLevel = state.wantedLevel;
     if (this.activeInteriorBuilding) this.renderInterior();
@@ -1038,8 +1073,16 @@ export class HudManager {
       `;
     } else if (b.type === 'club') {
       const owned = this.lastOwnedBusinesses.has('club_mirage');
+      const hasBook = this.lastHasStoryBook;
       content = `
         <div class="phone-list">
+          <div class="shop-row" style="border-color:rgba(250,204,21,0.45); background:rgba(250,204,21,0.08)">
+            <div>
+              <div class="shop-name" style="color:#fde047">📖 Книга с сюжетом «Хроники Санта-Веры»</div>
+              <div class="shop-desc">${hasBook ? 'Книга уже у тебя! Читай полный сюжет, досье героев и тайны города (или жми [B])' : 'Попросить у бармена тайную книгу с сюжетом всех 3 актов, досье и секретами (Бесплатно!)'}</div>
+            </div>
+            <button class="btn-mini btn-accent" style="background:linear-gradient(135deg,#f59e0b,#eab308);color:#0f172a" data-int-act="club_story_book">${hasBook ? '📖 Читать' : '📖 Взять книгу'}</button>
+          </div>
           <div class="shop-row">
             <div><div class="shop-name">🍸 Неоновый коктейль «Мираж»</div><div class="shop-desc">+50 HP и +65% к способности героя</div></div>
             <button class="btn-mini btn-accent" data-int-act="buy_food" data-payload="cocktail">$80</button>
@@ -1445,6 +1488,7 @@ export class HudManager {
         <div class="dlg-top">
           <span class="dlg-name" style="color:${p.accent}">${line.speakerName}</span>
           <span class="dlg-role">${line.isPhone ? '📞 ЗВОНОК • ' : ''}${line.role}</span>
+          <span class="voice-eq" title="Озвучка персонажа"><i></i><i></i><i></i></span>
         </div>
         <div class="dlg-text">${line.text}</div>
       </div>
@@ -2578,5 +2622,204 @@ export class HudManager {
         });
       });
     }
+  }
+
+  // =========================================================================
+  // BARTENDER STORY BOOK («ХРОНИКИ САНТА-ВЕРЫ: ЭКЛИПС»)
+  // =========================================================================
+  public setHasStoryBook(has: boolean): void {
+    this.lastHasStoryBook = has;
+    this.storyBookHudBtnEl.classList.toggle('hidden', !has);
+  }
+
+  public isStoryBookOpen(): boolean {
+    return this.storyBookOpen;
+  }
+
+  public openStoryBook(
+    completedMissions: Set<number>,
+    activeMissionId: number | null,
+    collectedBriefcases: number,
+    cash: number,
+    initialPage?: number
+  ): void {
+    this.lastCompleted = new Set(completedMissions);
+    this.lastActiveMissionId = activeMissionId;
+    this.lastCash = cash;
+    if (initialPage !== undefined) this.storyBookPage = initialPage;
+    this.storyBookOpen = true;
+    this.storyBookModalEl.classList.remove('hidden');
+    this.renderStoryBook(collectedBriefcases);
+  }
+
+  public closeStoryBook(): void {
+    this.storyBookOpen = false;
+    this.storyBookModalEl.classList.add('hidden');
+  }
+
+  private renderStoryBook(collectedBriefcases = this.lastCollectedBriefcases.size): void {
+    const completedCount = this.lastCompleted.size;
+    const totalMissions = MISSIONS.length;
+
+    const renderMissionList = (fromId: number, toId: number) =>
+      MISSIONS.filter((m) => m.id >= fromId && m.id <= toId)
+        .map((m) => {
+          const done = this.lastCompleted.has(m.id);
+          const cur = this.lastActiveMissionId === m.id;
+          const badge = done ? '✓ ПРОЙДЕНО' : cur ? '▶ ТЕКУЩАЯ' : '• ГЛАВА';
+          const cls = done ? 'book-m-done' : cur ? 'book-m-cur' : 'book-m-next';
+          return `
+            <div class="book-mission-item ${cls}">
+              <div class="book-m-head">
+                <span>Глава ${m.id}. ${m.title}</span>
+                <span class="book-m-tag">${badge}</span>
+              </div>
+              <div class="book-m-desc">${m.description}</div>
+            </div>
+          `;
+        })
+        .join('');
+
+    const pages: { kicker: string; title: string; html: string; narration: string }[] = [
+      {
+        kicker: 'СТРАНИЦА I • ПРОЛОГ',
+        title: 'Город Неона, Солнца и Теней',
+        html: `
+          <p class="book-lead">«Санта-Вера сверкает, как витрина ювелирного на Оушен-Драйв, но каждый, кто наливает коктейли в клубе „Мираж“, знает цену этому блеску.»</p>
+          <p>В 1986 году прибрежный мегаполис Санта-Вера оказался в железной хватке корпорации <b>«Веритас»</b> и её теневого главы — <b>Виктора Красса</b>. С помощью сети слежки <b>VERA-ID</b> он подчинил себе порт, казино Сол-Бич, половину мэрии и продажных копов.</p>
+          <p>Но город не сдался. Три совершенно разные судьбы — бывший гонщик и механик <b>Матео «Тигр» Дуарте</b>, гений-хакер <b>Вики «Вектор» Чен</b> и списанный детектив <b>Дэнни «Бизон» Кросс</b> — случайно переплетаются в одну огненную цепочку событий под кодовым именем <b>«Эклипс»</b>.</p>
+          <div class="book-stats-grid">
+            <div class="book-stat"><span>Сюжетных глав</span><b>${completedCount} / ${totalMissions}</b></div>
+            <div class="book-stat"><span>Золотых кейсов</span><b>${collectedBriefcases} / 16</b></div>
+            <div class="book-stat"><span>Наличные</span><b>$${this.lastCash.toLocaleString('en-US')}</b></div>
+          </div>
+          <div class="book-note">✍ Заметка бармена: «Эта книжка теперь всегда при тебе. Открывай её в любой момент клавишей <b>[B]</b> — записи обновляются сами по мере того, как ты переписываешь историю города!»</div>
+        `,
+        narration:
+          'Хроники Санта-Веры. Пролог. Город неона, солнца и теней. Корпорация Веритас и Виктор Красс подчинили себе порт, казино и сеть слежки Вера Ай Ди. Но три судьбы — гонщик Матео, хакер Вики и бывший детектив Дэнни — объединяются, чтобы вернуть свободу Санта-Вере.',
+      },
+      {
+        kicker: 'СТРАНИЦА II • АКТ I',
+        title: 'Огни Бэйсайда (Главы 1–5)',
+        html: `
+          <p>Всё начинается в тихом гараже <b>Морро-Сол</b>. Матео просто чинит старый V8 и помогает другу-механику Диме, пока ночной заказ из Бэйсайд-Марины не втягивает их в перестрелку с людьми Красса. Именно здесь герои узнают о цифровом ошейнике VERA-ID и впервые бросают вызов синдикату.</p>
+          <div class="book-mission-list">${renderMissionList(1, 5)}</div>
+        `,
+        narration:
+          'Акт первый. Огни Бэйсайда. Всё начинается в гараже Морро-Сол, когда ночной заказ втягивает Матео и механика Диму в войну против синдиката Виктора Красса и его системы слежки.',
+      },
+      {
+        kicker: 'СТРАНИЦА III • АКТ II',
+        title: 'Цифровой Шторм (Главы 6–10)',
+        html: `
+          <p>Красные фонари <b>Неон-Чайнатауна</b> скрывают подпольный штаб Вики «Вектор» — единственной девушки в городе, способной взломать серверы VERA-ID. Тем временем в пыльном <b>Каньоне-Спидвее</b> на тропу войны выходит Дэнни Кросс, чтобы отомстить за подставленный отдел.</p>
+          <div class="book-mission-list">${renderMissionList(6, 10)}</div>
+        `,
+        narration:
+          'Акт второй. Цифровой Шторм. Под арками Неон-Чайнатауна к делу подключается хакер Вики Вектор, а в Каньоне просыпается бывший детектив Дэнни Кросс. Вместе они наносят удар по серверам и подпольным складам синдиката.',
+      },
+      {
+        kicker: 'СТРАНИЦА IV • АКТ III',
+        title: 'Закат Империи (Главы 11–15)',
+        html: `
+          <p>Когда империя Красса даёт трещину, битва переносится на роскошные холмы <b>Виста-Хайтс</b>, в небо над гаванью <b>Форт-Вера</b> и к подножию стеклянного небоскрёба <b>Торре Веритас</b>. Здесь решается судьба всей Санта-Веры — кто станет новым хозяином залива?</p>
+          <div class="book-mission-list">${renderMissionList(11, 15)}</div>
+        `,
+        narration:
+          'Акт третий. Закат Империи. Противостояние достигает вершины на холмах Виста-Хайтс, в порту Форт-Вера и у небоскрёба Торре Веритас. Решающая битва за будущее всей Санта-Веры.',
+      },
+      {
+        kicker: 'СТРАНИЦА V • ДОСЬЕ',
+        title: 'Ключевые Лица Санта-Веры',
+        html: `
+          <div class="book-dossier-grid">
+            <div class="book-dossier"><b>🚗 Матео «Тигр» Дуарте</b><span>Мастер руля и уличных гонок из Морро-Сол. В критический момент включает «Рефлексы Тигра», замедляя время.</span></div>
+            <div class="book-dossier"><b>💻 Вики «Вектор» Чен</b><span>Кибер-гений из Неон-Чайнатауна. Её ЭМИ-импульс вырубает дроны, полицейские сканеры и электронику врагов.</span></div>
+            <div class="book-dossier"><b>🛡 Дэнни «Бизон» Кросс</b><span>Бывший детектив, скрывающийся в Каньоне. В ярости не чувствует пуль и пробивает любую броню.</span></div>
+            <div class="book-dossier"><b>🔧 Дима (Гараж Морро-Сол)</b><span>Лучший механик побережья. Всегда прикроет спину, соберёт тачку и вытащит из передряги.</span></div>
+            <div class="book-dossier"><b>🍸 Елена и Бармен «Миража»</b><span>Уши и глаза ночной Санта-Веры. За барной стойкой знают всё: от рейдов полиции до тайных прототипов.</span></div>
+            <div class="book-dossier"><b>🕶 Виктор Красс и Комиссар Громов</b><span>Глава синдиката «Веритас» и его карманный командир спецотдела. Безжалостные хозяева VERA-ID.</span></div>
+          </div>
+        `,
+        narration:
+          'Досье ключевых лиц Санта-Веры. Матео Тигр — король уличных гонок. Вики Вектор — гениальный хакер из Чайнатауна. Дэнни Бизон — несокрушимый бывший детектив. Им противостоят Виктор Красс и комиссар Громов.',
+      },
+      {
+        kicker: 'СТРАНИЦА VI • АТЛАС ГОРОДА',
+        title: '25 Районов Великой Санта-Веры',
+        html: `
+          <p>От золотого песка <b>Сол-Бич</b> и пастельных отелей <b>Северной Ривьеры Вайс-Пойнт</b> до королевских вилл <b>Острова Звёзд</b> — город огромен и живёт своей жизнью круглосуточно:</p>
+          <ul class="book-list">
+            <li><b>🌴 Остров Звёзд (Юго-Восток)</b> — особняки миллионеров, два моста через лазурную бухту и личная пристань.</li>
+            <li><b>🌆 Северная Ривьера «Вайс-Пойнт» (Северо-Восток)</b> — легендарный Оушен-Драйв, отель «Оушен-Вью» и торговый центр.</li>
+            <li><b>🎺 Маленькая Гавана (Юго-Запад)</b> — джазовый клуб «Тропикана», яркие террасы и мастерская «Гавана Кастомс».</li>
+            <li><b>🎬 Киностудия «Вера Интерглобал» (Северо-Запад)</b> — павильоны блокбастеров, декорации и красная дорожка.</li>
+            <li><b>🏝 Остров Пальма-Кис и Золотой Мост</b> — Гранд-отель, бутики, яхты и вид на маяк в океане.</li>
+            <li><b>⛰ Серра-Альта и Обсерватория (Север)</b> — панорама всего города с высоты холмов… и нечто скрытое за куполом.</li>
+          </ul>
+        `,
+        narration:
+          'Атлас Санта-Веры. Двадцать пять живых районов — от пляжа Сол-Бич и Северной Ривьеры Вайс-Пойнт до Острова Звёзд, Маленькой Гаваны, Киностудии и холмов Серра-Альта.',
+      },
+      {
+        kicker: 'СТРАНИЦА VII • СЕКРЕТНАЯ ЗАПИСКА БАРМЕНА',
+        title: '⚠ ЗАСЕКРЕЧЕНО: «ПРОЕКТ X-86»',
+        html: `
+          <div class="book-secret-box">
+            <div class="book-secret-stamp">TOP SECRET • 1986</div>
+            <p>«Тсс… эту страницу я вклеил от руки. Говорят, инженеры аэропорта SVX и корпорации „Веритас“ тайно собрали экспериментальную <b>летающую машину „Вера-Аэро X-86“</b> на базе титанового спорткупе с четырьмя грави-турбинами.»</p>
+            <p><b>Где её спрятали?</b> Когда проект заморозили, прототип отогнали далеко от любопытных глаз — <b>на северные холмы Серра-Альта, на секретную площадку прямо ПОЗАДИ купола Обсерватории</b> (держись западнее Обсерватории среди деревьев, ориентир — бирюзово-розовое свечение посадочной платформы!).</p>
+            <p><b>Управление полётом в X-86:</b> <b>[ПРОБЕЛ]</b> — взлёт вверх (до 88 м над небоскрёбами!), <b>[C / X / Ctrl]</b> — плавное снижение, <b>[Shift]</b> — турбо-форсаж. На ней можно перелететь океан и добраться до Острова Маяка и Острова Контрабандистов!</p>
+          </div>
+          <div class="book-note">💼 А ещё по всему городу разбросаны <b>16 золотых кейсов синдиката</b> — в каждом лежит щедрая пачка наличных.</div>
+        `,
+        narration:
+          'Секретная записка бармена. Проект Икс восемьдесят шесть. Ходят слухи, что экспериментальную летающую машину Вера Аэро Икс восемьдесят шесть спрятали на холмах Серра-Альта, на тайной площадке позади купола Обсерватории. Пробел — взлёт вверх, клавиша С или Контрол — снижение. Удачной охоты, друг!',
+      },
+    ];
+
+    const idx = Math.max(0, Math.min(pages.length - 1, this.storyBookPage));
+    this.storyBookPage = idx;
+    const cur = pages[idx];
+
+    this.storyBookBodyEl.innerHTML = `
+      <div class="book-page-card">
+        <div class="book-page-top">
+          <span class="book-page-kicker">${cur.kicker}</span>
+          <button id="btn-book-speak" class="btn-mini btn-accent" type="button">🔊 Озвучить страницу</button>
+        </div>
+        <h3 class="book-page-title">${cur.title}</h3>
+        <div class="book-page-content">${cur.html}</div>
+      </div>
+      <div class="book-nav-bar">
+        <button id="btn-book-prev" class="btn-mini ${idx === 0 ? 'btn-muted' : 'btn-accent'}" type="button" ${idx === 0 ? 'disabled' : ''}>◀ Предыдущая</button>
+        <div class="book-dots">
+          ${pages.map((_, pIdx) => `<button class="book-dot ${pIdx === idx ? 'active' : ''}" data-bpage="${pIdx}" type="button" title="Стр. ${pIdx + 1}">${pIdx + 1}</button>`).join('')}
+        </div>
+        <button id="btn-book-next" class="btn-mini ${idx === pages.length - 1 ? 'btn-muted' : 'btn-accent'}" type="button" ${idx === pages.length - 1 ? 'disabled' : ''}>Следующая ▶</button>
+      </div>
+    `;
+
+    this.storyBookBodyEl.querySelector('#btn-book-prev')?.addEventListener('click', () => {
+      if (this.storyBookPage > 0) {
+        this.storyBookPage--;
+        this.renderStoryBook(collectedBriefcases);
+      }
+    });
+    this.storyBookBodyEl.querySelector('#btn-book-next')?.addEventListener('click', () => {
+      if (this.storyBookPage < pages.length - 1) {
+        this.storyBookPage++;
+        this.renderStoryBook(collectedBriefcases);
+      }
+    });
+    this.storyBookBodyEl.querySelector('#btn-book-speak')?.addEventListener('click', () => {
+      this.cb.onSpeakStoryPage(cur.narration);
+    });
+    this.storyBookBodyEl.querySelectorAll<HTMLButtonElement>('[data-bpage]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.storyBookPage = Number(btn.dataset.bpage) || 0;
+        this.renderStoryBook(collectedBriefcases);
+      });
+    });
   }
 }

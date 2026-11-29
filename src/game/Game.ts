@@ -88,6 +88,7 @@ const SAVE_KEY = 'vera_noir_santa_vera_save_v3';
 const SETTINGS_KEY = 'vera_noir_settings_v1';
 
 const BARTENDER_RUMORS = [
+  'Шепну по секрету: за куполом Обсерватории Серра-Альта спрятана тайная площадка «Проекта X-86» с экспериментальной ЛЕТАЮЩЕЙ машиной! Возьми у меня на стойке книгу с сюжетом — на последней странице всё расписано.',
   'Говорят, в центре парка припарковано редкое коллекционное купе «Вера GT-Классик» — идеальная машина для ночных заездов по трассе «Вера-Ринг»!',
   'На конце длинного Пирса Сол-Бич у Колеса обозрения пришвартована жёлтая субмарина «Нептун-7». На ней можно доплыть до Острова Маяка и Острова Контрабандистов!',
   'На западной окраине открыт Международный аэропорт SVX — на взлётной полосе стоят трамплины для прыжков и ангар с редким спорткаром.',
@@ -117,6 +118,8 @@ export class Game {
   private petDog: PetCompanion | null = null;
 
   private isDoorTransitioning = false;
+  private hasStoryBook = false;
+  private lastCutsceneSpokenKey = '';
   private clubBeatTimer = 0;
   private clubBeatStep = 0;
   private livingEventTimer = 28;
@@ -477,8 +480,14 @@ export class Game {
         this.exitPointerLock();
         this.setMode('menu');
       },
-      onCutsceneNext: () => this.cutscenes.advanceShot(this.world),
-      onCutsceneSkip: () => this.cutscenes.skip(),
+      onCutsceneNext: () => {
+        this.audio.stopVoice();
+        this.cutscenes.advanceShot(this.world);
+      },
+      onCutsceneSkip: () => {
+        this.audio.stopVoice();
+        this.cutscenes.skip();
+      },
       onCloseInterior: () => {
         this.audio.playUiClick();
         this.setMode('playing');
@@ -499,6 +508,12 @@ export class Game {
       onMpStartRoomRace: () => this.launchMultiplayerRoomRace(),
       onMpStartCoopMission: (missionId) => this.launchCoopStoryMission(missionId),
       onMpSendChat: (text) => this.mp.sendChat(text),
+      onOpenStoryBook: () => this.openStoryBookReader(),
+      onCloseStoryBook: () => this.closeStoryBookReader(),
+      onSpeakStoryPage: (text) => {
+        this.audio.unlock();
+        this.audio.speakDialogue(text, 'narrator');
+      },
     });
 
     this.minimap = new MinimapRenderer(this.hud.minimapCanvas);
@@ -565,10 +580,12 @@ export class Game {
     this.spawnVehicle('sports', LANDMARKS.veraRingStart.x - 4, LANDMARKS.veraRingStart.z + 5, Math.PI / 2, 'parked', 0x22d3ee);
     this.spawnVehicle('sports', LANDMARKS.veraRingStart.x - 14, LANDMARKS.veraRingStart.z, Math.PI / 2, 'parked', 0xa855f7);
 
-    // 3. Serra Alta Hills & Observatory (North): Luxury cliffside supercars & Observatory GT coupe!
+    // 3. Serra Alta Hills & Observatory (North): Luxury cliffside supercars, Observatory GT & SECRET FLYING AEROCAR!
     this.spawnVehicle('sports', LANDMARKS.hillsVilla.x - 24, LANDMARKS.hillsVilla.z + 20, Math.PI / 2, 'parked', 0xf43f5e);
     this.spawnVehicle('suv', LANDMARKS.hillsVilla.x + 14, LANDMARKS.hillsVilla.z + 12, -Math.PI / 2, 'parked', 0x0f172a);
     this.spawnVehicle('hovercar', LANDMARKS.observatory.x + 28, LANDMARKS.observatory.z + 22, Math.PI, 'parked', 0xf59e0b);
+    // Secret hidden flying prototype «Вера-Аэро X-86» tucked behind Observatory Hill!
+    this.spawnVehicle('aerocar', LANDMARKS.secretAerocar.x, LANDMARKS.secretAerocar.z, 0.35, 'parked', 0xdbe4ee);
 
     // 4. Smuggler's Island (Southeast Ocean): Hidden contraband sub + getaway SUV!
     const smugglerSub = this.spawnVehicle('sub', LANDMARKS.smugglersIsland.x - 42, LANDMARKS.smugglersIsland.z, -Math.PI / 2, 'parked', 0x22c55e);
@@ -1068,9 +1085,32 @@ export class Game {
       ownedOutfits: this.ownedOutfits,
       activeOutfit: this.player.activeOutfit,
       hasPetDog: !!this.petDog,
+      hasStoryBook: this.hasStoryBook,
       inVehicle: hasCarForTuning,
       wantedLevel: this.wantedLevel,
     };
+  }
+
+  private openStoryBookReader(initialPage?: number): void {
+    this.audio.unlock();
+    this.audio.playUiClick();
+    this.exitPointerLock();
+    if (this.mode === 'interior') {
+      this.setMode('playing');
+    }
+    this.hud.openStoryBook(
+      this.missions.completedMissions,
+      this.missions.activeMission?.id ?? null,
+      this.collectedBriefcases.size,
+      this.cash,
+      initialPage
+    );
+  }
+
+  private closeStoryBookReader(): void {
+    this.audio.stopVoice();
+    this.audio.playUiClick();
+    this.hud.closeStoryBook();
   }
 
   private handleContextualInteract(): void {
@@ -1234,6 +1274,7 @@ export class Game {
         van: 1800,
         sub: 2000,
         hovercar: 1900,
+        aerocar: 99999,
         police: 2500,
         swat: 7200,
         boss: 5000,
@@ -1283,7 +1324,31 @@ export class Game {
       const tip = BARTENDER_RUMORS[this.rumorIndex % BARTENDER_RUMORS.length];
       this.rumorIndex++;
       this.audio.playUiClick();
+      this.audio.speakDialogue(tip, 'bartender');
       return `🍸 Бармен: «${tip}»`;
+    }
+
+    if (action === 'club_story_book') {
+      const firstTime = !this.hasStoryBook;
+      this.hasStoryBook = true;
+      this.hud.setHasStoryBook(true);
+      this.audio.playPickup();
+      if (firstTime) {
+        this.saveProgress();
+        this.queueDialogue([
+          {
+            speaker: 'dima',
+            speakerName: 'Бармен клуба',
+            role: 'Хранитель тайн Санта-Веры',
+            text: 'Держи, друг! Я годами собирал «Хроники Санта-Веры» — тут весь сюжет, досье на героев и на последней странице одна очень горячая тайна. Теперь книга всегда с тобой — открывай в любой момент клавишей [B]!',
+            duration: 6.2,
+            voiceKey: 'bartender',
+          },
+        ]);
+        this.hud.showToast('📖 Вы взяли у бармена книгу с сюжетом «Хроники Санта-Веры»! Открыть в любое время: [B]', '#fde047');
+      }
+      this.openStoryBookReader(firstTime ? 0 : undefined);
+      return;
     }
 
     if (action === 'tune_repair') {
@@ -1524,6 +1589,10 @@ export class Game {
     this.syncBriefcaseVisibility();
     this.ownedBusinesses.clear();
     this.ownedOutfits = new Set(['default']);
+    this.hasStoryBook = false;
+    this.hud.setHasStoryBook(false);
+    this.hud.closeStoryBook();
+    this.audio.stopVoice();
     this.cash = 900;
     this.wantedLevel = 0;
     this.player.setProtagonist('mateo');
@@ -2454,13 +2523,40 @@ export class Game {
       line = heroLines[Math.floor(Math.random() * heroLines.length)];
     }
 
+    const femaleRoll = npc.id % 2 === 0;
+    const npcVoiceKey =
+      npc.appearance === 'suit'
+        ? 'npc_suit'
+        : npc.appearance === 'skater'
+        ? 'npc_skater'
+        : npc.appearance === 'vendor'
+        ? 'npc_vendor'
+        : npc.appearance === 'bodyguard'
+        ? 'npc_bodyguard'
+        : npc.appearance === 'beach'
+        ? femaleRoll
+          ? 'npc_beach_f'
+          : 'npc_beach_m'
+        : npc.appearance === 'tourist'
+        ? femaleRoll
+          ? 'npc_tourist_f'
+          : 'npc_tourist_m'
+        : npc.appearance === 'clubber'
+        ? femaleRoll
+          ? 'npc_clubber_f'
+          : 'npc_clubber_m'
+        : femaleRoll
+        ? 'npc_civilian_f'
+        : 'npc_civilian_m';
+
     this.queueDialogue([
       {
-        speaker: 'elena',
+        speaker: femaleRoll ? 'elena' : 'dima',
         speakerName: `Житель (${district.name})`,
         role: 'Разговор на улице',
         text: `«${line}»`,
-        duration: 3.6,
+        duration: 4.4,
+        voiceKey: npcVoiceKey,
       },
     ]);
   }
@@ -2688,10 +2784,20 @@ export class Game {
       if (this.mode === 'cutscene') {
         if (code === 'Space') {
           e.preventDefault();
+          this.audio.stopVoice();
           this.cutscenes.advanceShot(this.world);
         } else if (code === 'Enter' || code === 'Escape') {
           e.preventDefault();
+          this.audio.stopVoice();
           this.cutscenes.skip();
+        }
+        return;
+      }
+
+      if (this.hud.isStoryBookOpen()) {
+        if (code === 'Escape' || code === 'KeyB') {
+          e.preventDefault();
+          this.closeStoryBookReader();
         }
         return;
       }
@@ -2827,13 +2933,21 @@ export class Game {
       } else if (code === 'KeyL' && this.player.vehicle) {
         this.toggleVehicleLights();
       } else if (code === 'KeyC') {
-        this.cycleCameraView();
+        if (!this.player.vehicle?.spec.canFly) {
+          this.cycleCameraView();
+        }
       } else if (code === 'KeyT') {
         this.cycleProtagonist();
       } else if (code === 'KeyV') {
         this.activateSpecialAbility();
       } else if (code === 'KeyB') {
-        this.togglePolicePatrol();
+        if (this.player.vehicle?.role === 'police' || this.vigilanteActive) {
+          this.togglePolicePatrol();
+        } else if (this.hasStoryBook) {
+          this.openStoryBookReader();
+        } else {
+          this.hud.showToast('📖 Зайди в Ночной клуб «Мираж» (или «Тропикана») и возьми у бармена книгу с сюжетом!', '#fbbf24');
+        }
       } else if (code === 'KeyR' && this.player.vehicle) {
         const st = this.audio.cycleRadio();
         this.hud.showToast(`♫ ${st.name} — ${st.genre}`, st.accent);
@@ -3122,7 +3236,13 @@ export class Game {
     this.audio.playCarDoor(false);
     this.exitPointerLock();
 
-    if (v.spec.isAquatic) {
+    if (v.spec.canFly) {
+      this.audio.playMissionComplete();
+      this.hud.showToast(
+        '🚀 СЕКРЕТНЫЙ АЭРОКАР «Вера-Аэро X-86»! [ПРОБЕЛ] — взлёт вверх • [C / X / Ctrl] — снижение • [Shift] — форсаж!',
+        '#22d3ee'
+      );
+    } else if (v.spec.isAquatic) {
       this.hud.showToast('🌊 Субмарина «Нептун-7»: X — Погружение, Пробел — Всплытие!', '#facc15');
     } else if (v.role === 'police') {
       this.addCrime(1, 'Угон патрульной машины! Свободный патруль выехал на перехват.', false);
@@ -3985,6 +4105,14 @@ export class Game {
     if (this.mode === 'cutscene') {
       const snap = this.cutscenes.update(dt, this.elapsed, this.camera, this.world);
       this.hud.updateCutscene(snap);
+      const spokenKey = snap.active && snap.subtitle ? `${snap.chapterLabel}:${snap.shotIndex}:${snap.subtitle}` : '';
+      if (spokenKey && spokenKey !== this.lastCutsceneSpokenKey) {
+        this.lastCutsceneSpokenKey = spokenKey;
+        this.audio.speakDialogue(snap.subtitle, snap.speaker ?? 'mateo');
+      } else if (!snap.active && this.lastCutsceneSpokenKey) {
+        this.lastCutsceneSpokenKey = '';
+        this.audio.stopVoice();
+      }
       this.updateTrafficOnly(dt);
       this.particles.update(dt, this.elapsed);
       this.audio.update(dt, false, 0, false, false, 0, true);
@@ -3995,6 +4123,7 @@ export class Game {
     if (
       this.hud.isSettingsOpen() ||
       this.hud.isMultiplayerOpen() ||
+      this.hud.isStoryBookOpen() ||
       this.mode === 'paused' ||
       this.mode === 'phone' ||
       this.mode === 'interior' ||
@@ -4523,7 +4652,14 @@ export class Game {
     let verticalInput = 0;
     if (v.spec.canFly || v.spec.isAquatic) {
       if (this.keys.has('Space')) verticalInput += 1;
-      if (this.keys.has('KeyX') || this.keys.has('ControlLeft')) verticalInput -= 1;
+      if (
+        this.keys.has('KeyX') ||
+        this.keys.has('KeyC') ||
+        this.keys.has('ControlLeft') ||
+        this.keys.has('ControlRight')
+      ) {
+        verticalInput -= 1;
+      }
     }
 
     v.driveWithControls(
@@ -5510,15 +5646,20 @@ export class Game {
   private updateDialogue(dt: number): void {
     if (this.activeDialogue) {
       this.dialogueTimer -= dt;
-      if (this.dialogueTimer <= 0) {
+      // Keep the current dialogue card visible cleanly while voice finishes (max +3.5s grace)
+      if (this.dialogueTimer <= 0 && (!this.audio.isVoiceSpeaking() || this.dialogueTimer <= -3.5)) {
         this.activeDialogue = null;
         this.hud.showDialogue(null);
       }
     }
     if (!this.activeDialogue && this.dialogueQueue.length > 0) {
       this.activeDialogue = this.dialogueQueue.shift()!;
-      this.dialogueTimer = this.activeDialogue.duration;
+      this.dialogueTimer = Math.max(this.activeDialogue.duration, 2.8);
       this.hud.showDialogue(this.activeDialogue);
+      const voiceKey = this.activeDialogue.voiceKey ?? this.activeDialogue.speaker ?? 'mateo';
+      this.audio.speakDialogue(this.activeDialogue.text, voiceKey, {
+        isPhone: this.activeDialogue.isPhone,
+      });
     }
   }
 
@@ -5706,7 +5847,10 @@ export class Game {
     const myPassengers = pv && this.mp.isConnected() ? this.mp.getPassengersOfDriver(this.mp.getSelfId()) : [];
 
     let vehicleExtraHint = '';
-    if (pv?.spec.isAquatic) {
+    if (pv?.spec.canFly) {
+      const alt = Math.max(0, Math.round(pv.y));
+      vehicleExtraHint = `🚀 АЭРО-ПОЛЁТ • Высота: ${alt} м • [Пробел] ↑ [C/X/Ctrl] ↓ • [Shift] Турбо`;
+    } else if (pv?.spec.isAquatic) {
       vehicleExtraHint = `🌊 Глубина: ${pv.y < -0.2 ? `${Math.abs(pv.y).toFixed(1)}м` : 'Поверхность'} • X ↓ / Пробел ↑`;
     } else if (pv?.type === 'police') {
       vehicleExtraHint = this.vigilanteActive ? '🚓 ПАТРУЛЬ АКТИВЕН [B — стоп]' : '🚓 Нажми [B] для режима Патруля';
@@ -6732,6 +6876,7 @@ export class Game {
         ownedOutfits: Array.from(this.ownedOutfits),
         activeOutfit: this.player.activeOutfit,
         hasPetDog: !!this.petDog,
+        hasStoryBook: this.hasStoryBook,
         activeProtagonist: this.player.protagonist,
         unlockedProtagonists: Array.from(this.unlockedProtagonists),
         timeOfDay: this.world.timeOfDay,
@@ -6761,6 +6906,8 @@ export class Game {
       this.ownedBusinesses = new Set(data.ownedBusinesses ?? []);
       this.ownedOutfits = new Set(data.ownedOutfits ?? ['default']);
       if (data.hasPetDog) this.spawnPetDog();
+      this.hasStoryBook = Boolean(data.hasStoryBook);
+      this.hud.setHasStoryBook(this.hasStoryBook);
       if (Array.isArray(data.unlockedProtagonists) && data.unlockedProtagonists.length > 0) {
         this.unlockedProtagonists = new Set(data.unlockedProtagonists);
       } else {

@@ -42,7 +42,17 @@ export class AudioSystem {
   private lastWeaponSoundTime = 0;
   private lastTrafficHornTime = 0;
 
+  // Multi-Character Russian Voice Acting System (Web Speech API + Formant Fallback + Music Ducking)
+  private cachedRuVoices: SpeechSynthesisVoice[] = [];
+  private cachedMaleRuVoices: SpeechSynthesisVoice[] = [];
+  private cachedFemaleRuVoices: SpeechSynthesisVoice[] = [];
+  private voiceSpeaking = false;
+  private voiceToken = 0;
+  private voiceDuckRestoreTimer: number | null = null;
+  private activeUtterance: SpeechSynthesisUtterance | null = null;
+
   public unlock(): void {
+    this.initVoiceCasting();
     if (!this.ctx) {
       const AudioCtx =
         window.AudioContext ||
@@ -267,11 +277,15 @@ export class AudioSystem {
         this.sfxGain.gain.setTargetAtTime(this.sfxVolume, now, 0.04);
       }
       if (this.musicGain) {
-        this.musicGain.gain.setTargetAtTime(this.musicVolume * 0.44, now, 0.04);
+        const duck = this.voiceSpeaking ? 0.42 : 1.0;
+        this.musicGain.gain.setTargetAtTime(this.musicVolume * 0.44 * duck, now, 0.04);
       }
       if (this.vehicleBusGain) {
         this.vehicleBusGain.gain.setTargetAtTime(this.engineVolume, now, 0.04);
       }
+    }
+    if (this.muted) {
+      this.stopVoice();
     }
   }
 
@@ -279,6 +293,9 @@ export class AudioSystem {
     this.muted = muted;
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(muted ? 0 : this.masterVolume, this.ctx.currentTime, 0.04);
+    }
+    if (muted) {
+      this.stopVoice();
     }
   }
 
@@ -947,5 +964,283 @@ export class AudioSystem {
       osc.start(start);
       osc.stop(end + 0.02);
     });
+  }
+
+  // =========================================================================
+  // MULTI-CHARACTER DIALOGUE VOICE ACTING ENGINE (Distinct Voice per Character!)
+  // =========================================================================
+  private static readonly VOICE_CAST: Record<
+    string,
+    {
+      gender: 'male' | 'female';
+      slot: number;
+      pitch: number;
+      rate: number;
+      baseHz: number;
+      f1: number;
+      f2: number;
+    }
+  > = {
+    // Core Protagonists & Story Cast — each with distinct pitch, cadence & voice slot!
+    mateo: { gender: 'male', slot: 0, pitch: 0.92, rate: 1.04, baseHz: 118, f1: 520, f2: 1180 },
+    max: { gender: 'male', slot: 0, pitch: 0.92, rate: 1.04, baseHz: 118, f1: 520, f2: 1180 },
+    viki: { gender: 'female', slot: 0, pitch: 1.24, rate: 1.11, baseHz: 235, f1: 720, f2: 1850 },
+    danny: { gender: 'male', slot: 1, pitch: 0.72, rate: 0.93, baseHz: 94, f1: 440, f2: 960 },
+    dima: { gender: 'male', slot: 2, pitch: 1.09, rate: 1.09, baseHz: 142, f1: 590, f2: 1380 },
+    elena: { gender: 'female', slot: 1, pitch: 1.08, rate: 0.99, baseHz: 212, f1: 680, f2: 1680 },
+    krass: { gender: 'male', slot: 3, pitch: 0.58, rate: 0.86, baseHz: 80, f1: 390, f2: 880 },
+    gromov: { gender: 'male', slot: 1, pitch: 0.78, rate: 0.96, baseHz: 102, f1: 470, f2: 1060 },
+    police: { gender: 'female', slot: 0, pitch: 1.02, rate: 1.13, baseHz: 196, f1: 660, f2: 1620 },
+    bartender: { gender: 'male', slot: 2, pitch: 0.83, rate: 0.93, baseHz: 106, f1: 480, f2: 1120 },
+    narrator: { gender: 'male', slot: 1, pitch: 0.85, rate: 0.95, baseHz: 108, f1: 490, f2: 1140 },
+    // Living-City Street NPC Cast (varied male & female residents!)
+    npc_beach_f: { gender: 'female', slot: 0, pitch: 1.28, rate: 1.1, baseHz: 244, f1: 740, f2: 1900 },
+    npc_beach_m: { gender: 'male', slot: 2, pitch: 1.04, rate: 1.06, baseHz: 134, f1: 560, f2: 1320 },
+    npc_tourist_f: { gender: 'female', slot: 1, pitch: 1.18, rate: 1.05, baseHz: 222, f1: 700, f2: 1760 },
+    npc_tourist_m: { gender: 'male', slot: 0, pitch: 0.98, rate: 1.02, baseHz: 126, f1: 540, f2: 1240 },
+    npc_suit: { gender: 'male', slot: 3, pitch: 0.84, rate: 1.01, baseHz: 108, f1: 495, f2: 1140 },
+    npc_clubber_f: { gender: 'female', slot: 0, pitch: 1.32, rate: 1.14, baseHz: 252, f1: 760, f2: 1940 },
+    npc_clubber_m: { gender: 'male', slot: 2, pitch: 1.12, rate: 1.12, baseHz: 146, f1: 600, f2: 1400 },
+    npc_skater: { gender: 'male', slot: 2, pitch: 1.16, rate: 1.14, baseHz: 152, f1: 610, f2: 1460 },
+    npc_vendor: { gender: 'male', slot: 1, pitch: 0.9, rate: 0.97, baseHz: 114, f1: 510, f2: 1180 },
+    npc_bodyguard: { gender: 'male', slot: 3, pitch: 0.66, rate: 0.9, baseHz: 88, f1: 420, f2: 920 },
+    npc_civilian_f: { gender: 'female', slot: 1, pitch: 1.14, rate: 1.03, baseHz: 218, f1: 690, f2: 1720 },
+    npc_civilian_m: { gender: 'male', slot: 0, pitch: 0.95, rate: 1.01, baseHz: 122, f1: 530, f2: 1210 },
+  };
+
+  private initVoiceCasting(): void {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const populate = () => {
+      const voices = window.speechSynthesis.getVoices() || [];
+      const ru = voices.filter((v) => /^ru/i.test(v.lang) || /russian|русск/i.test(v.name));
+      this.cachedRuVoices = ru;
+      const femaleRe = /irina|milena|svetlana|elena|katya|tatyana|dariya|anna|natasha|alina|olga|mariya|female|woman|женск/i;
+      const maleRe = /pavel|yuri|dmitry|maxim|aleksandr|artem|boris|sergey|ivan|nicolai|mikhail|male|man|мужск/i;
+      this.cachedFemaleRuVoices = ru.filter((v) => femaleRe.test(v.name) || (!maleRe.test(v.name) && /google/i.test(v.name)));
+      this.cachedMaleRuVoices = ru.filter((v) => maleRe.test(v.name));
+    };
+    populate();
+    if (typeof window.speechSynthesis.addEventListener === 'function') {
+      window.speechSynthesis.addEventListener('voiceschanged', populate);
+    } else {
+      window.speechSynthesis.onvoiceschanged = populate;
+    }
+  }
+
+  private cleanTextForSpeech(raw: string): string {
+    return raw
+      .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, ' ')
+      .replace(/\$([0-9,]+)/g, (_, num: string) => `${num.replace(/,/g, '')} долларов`)
+      .replace(/\[([A-Za-zА-Яа-я0-9/+\s-]+)\]/g, ' клавишу $1 ')
+      .replace(/[«»"„“•★☆▶◀✓🔒→←↑↓]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  private setMusicDucking(ducked: boolean): void {
+    this.voiceSpeaking = ducked;
+    if (this.voiceDuckRestoreTimer !== null) {
+      window.clearTimeout(this.voiceDuckRestoreTimer);
+      this.voiceDuckRestoreTimer = null;
+    }
+    if (this.ctx && this.musicGain) {
+      const target = this.musicVolume * 0.44 * (ducked ? 0.42 : 1.0);
+      this.musicGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.08);
+    }
+  }
+
+  public isVoiceSpeaking(): boolean {
+    return this.voiceSpeaking;
+  }
+
+  public stopVoice(): void {
+    this.voiceToken++;
+    this.activeUtterance = null;
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore browser speech cancel edge cases
+      }
+    }
+    this.setMusicDucking(false);
+  }
+
+  public speakDialogue(
+    text: string,
+    speakerKey = 'mateo',
+    opts?: { isPhone?: boolean; onEnd?: () => void }
+  ): void {
+    if (this.muted || this.masterVolume <= 0.02) return;
+    const clean = this.cleanTextForSpeech(text);
+    if (!clean) return;
+
+    this.initVoiceCasting();
+    const profile =
+      AudioSystem.VOICE_CAST[speakerKey] ??
+      AudioSystem.VOICE_CAST[speakerKey.split('_')[0]] ??
+      AudioSystem.VOICE_CAST.mateo;
+
+    // Cancel any previous line cleanly before starting the new character's voice
+    this.stopVoice();
+    const token = ++this.voiceToken;
+    this.setMusicDucking(true);
+
+    // Subtle ear-safe radio/phone click before phone calls
+    if (opts?.isPhone && this.ctx && this.sfxGain) {
+      this.playToneSequence([520, 680], 0.045, 'sine', 0.045);
+    }
+
+    const canUseSpeech =
+      typeof window !== 'undefined' &&
+      'speechSynthesis' in window &&
+      typeof SpeechSynthesisUtterance !== 'undefined';
+
+    if (canUseSpeech) {
+      try {
+        const utter = new SpeechSynthesisUtterance(clean);
+        utter.lang = 'ru-RU';
+
+        // Pick a genuine gender-matched & character-slotted Russian system voice when available
+        const pool =
+          profile.gender === 'female'
+            ? this.cachedFemaleRuVoices.length > 0
+              ? this.cachedFemaleRuVoices
+              : this.cachedRuVoices
+            : this.cachedMaleRuVoices.length > 0
+            ? this.cachedMaleRuVoices
+            : this.cachedRuVoices;
+
+        let chosenVoice: SpeechSynthesisVoice | null = null;
+        if (pool.length > 0) {
+          chosenVoice = pool[profile.slot % pool.length];
+          utter.voice = chosenVoice;
+        }
+
+        // If the browser only provides a single female-sounding voice (e.g. Google Russian),
+        // widen male/female pitch separation subtly so every character still has a distinct voice!
+        const singleFallbackPool =
+          profile.gender === 'male' &&
+          this.cachedMaleRuVoices.length === 0 &&
+          this.cachedRuVoices.length > 0;
+        const pitchOffset = singleFallbackPool ? -0.14 : 0;
+        utter.pitch = Math.max(0.48, Math.min(1.65, profile.pitch + pitchOffset));
+        utter.rate = Math.max(0.75, Math.min(1.3, profile.rate));
+        utter.volume = Math.max(0.15, Math.min(1.0, this.masterVolume * Math.max(0.72, this.sfxVolume)));
+
+        let started = false;
+        let finished = false;
+        const finishLine = () => {
+          if (finished || token !== this.voiceToken) return;
+          finished = true;
+          this.activeUtterance = null;
+          this.setMusicDucking(false);
+          opts?.onEnd?.();
+        };
+
+        utter.onstart = () => {
+          started = true;
+        };
+        utter.onend = finishLine;
+        utter.onerror = () => {
+          if (!started && token === this.voiceToken) {
+            this.playFormantVoiceFallback(clean, profile, token, finishLine);
+          } else {
+            finishLine();
+          }
+        };
+
+        this.activeUtterance = utter;
+        window.speechSynthesis.speak(utter);
+
+        // Safety watchdog: if headless/restricted browser silently stalls speechSynthesis,
+        // automatically trigger warm character formant speech & restore music cleanly!
+        const estMs = Math.max(2200, Math.min(18000, clean.length * 78 + 1400));
+        window.setTimeout(() => {
+          if (token !== this.voiceToken || finished) return;
+          if (!started && !window.speechSynthesis.speaking) {
+            this.playFormantVoiceFallback(clean, profile, token, finishLine);
+          }
+        }, 420);
+        this.voiceDuckRestoreTimer = window.setTimeout(finishLine, estMs);
+        return;
+      } catch {
+        // Fall through to warm WebAudio formant synthesis
+      }
+    }
+
+    this.playFormantVoiceFallback(clean, profile, token, () => {
+      if (token === this.voiceToken) {
+        this.setMusicDucking(false);
+        opts?.onEnd?.();
+      }
+    });
+  }
+
+  /**
+   * Warm, character-distinct WebAudio vowel-formant voice fallback
+   * (Used only if browser TTS voices are unavailable — routed through ear-comfort EQ!)
+   */
+  private playFormantVoiceFallback(
+    text: string,
+    profile: { baseHz: number; f1: number; f2: number; rate: number },
+    token: number,
+    onDone: () => void
+  ): void {
+    if (!this.ctx || !this.sfxGain || this.muted) {
+      onDone();
+      return;
+    }
+    const words = text.split(/\s+/).filter(Boolean).slice(0, 14);
+    const step = 0.145 / Math.max(0.8, profile.rate);
+    const now = this.ctx.currentTime + 0.02;
+
+    words.forEach((word, idx) => {
+      const start = now + idx * step;
+      const dur = Math.min(0.16, 0.075 + Math.min(6, word.length) * 0.012);
+      const hash = (word.charCodeAt(0) + idx * 17) % 7;
+      const pitchShift = 0.92 + (hash / 6) * 0.18 - (idx === words.length - 1 ? 0.08 : 0);
+
+      const osc = this.ctx!.createOscillator();
+      const sub = this.ctx!.createOscillator();
+      const f1 = this.ctx!.createBiquadFilter();
+      const f2 = this.ctx!.createBiquadFilter();
+      const gain = this.ctx!.createGain();
+
+      osc.type = 'sawtooth';
+      sub.type = 'triangle';
+      const f0 = profile.baseHz * pitchShift;
+      osc.frequency.setValueAtTime(f0, start);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(55, f0 * 0.94), start + dur);
+      sub.frequency.setValueAtTime(f0 * 0.5, start);
+
+      f1.type = 'bandpass';
+      f1.frequency.value = profile.f1 * (0.88 + (hash % 3) * 0.12);
+      f1.Q.value = 3.2;
+
+      f2.type = 'lowpass';
+      f2.frequency.value = profile.f2;
+      f2.Q.value = 0.9;
+
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.linearRampToValueAtTime(0.095, start + 0.018);
+      gain.gain.exponentialRampToValueAtTime(0.0008, start + dur);
+
+      osc.connect(f1);
+      sub.connect(f1);
+      f1.connect(f2);
+      f2.connect(gain);
+      gain.connect(this.sfxGain!);
+
+      osc.start(start);
+      sub.start(start);
+      osc.stop(start + dur + 0.02);
+      sub.stop(start + dur + 0.02);
+    });
+
+    const totalMs = Math.max(450, Math.round((words.length * step + 0.25) * 1000));
+    this.voiceDuckRestoreTimer = window.setTimeout(() => {
+      if (token === this.voiceToken) onDone();
+    }, totalMs);
   }
 }

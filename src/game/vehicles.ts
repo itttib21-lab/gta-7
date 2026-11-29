@@ -244,8 +244,23 @@ export class Vehicle {
       return;
     }
 
-    // Diving (Submarine) or Grounded Stunt Ramp / Gravity Physics (no unbalanced flying cars!)
-    if (this.spec.isAquatic) {
+    // Flight (Secret Aerocar), Diving (Submarine), or Grounded Stunt Ramp / Gravity Physics
+    if (this.spec.canFly) {
+      this.justLandedAirTime = 0;
+      const climbSpeed = this.isNitroActive ? 19.5 : 14.5;
+      if (verticalInput > 0.1) {
+        this.vy = THREE.MathUtils.lerp(this.vy, climbSpeed, Math.min(1, dt * 6.5));
+      } else if (verticalInput < -0.1) {
+        this.vy = THREE.MathUtils.lerp(this.vy, -15.0, Math.min(1, dt * 6.5));
+      } else {
+        // Smooth anti-gravity hover hold when airborne!
+        this.vy *= Math.exp(-7.5 * dt);
+      }
+      const minAlt = world.isInWater(this.x, this.z) ? 1.15 : 0;
+      this.y = THREE.MathUtils.clamp(this.y + this.vy * dt, minAlt, 88);
+      if (this.y <= minAlt + 0.02 && this.vy < 0) this.vy = 0;
+      this.airTime = this.y > 0.8 ? this.airTime + dt : 0;
+    } else if (this.spec.isAquatic) {
       if (verticalInput > 0.1) {
         this.vy = THREE.MathUtils.lerp(this.vy, 5.5, Math.min(1, dt * 6));
       } else if (verticalInput < -0.1) {

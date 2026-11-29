@@ -29,6 +29,7 @@ export type VehicleType =
   | 'van'
   | 'boss'
   | 'hovercar'
+  | 'aerocar'
   | 'sub'
   | 'muscle'
   | 'supercar'
@@ -184,6 +185,7 @@ export interface DialogueLine {
   text: string;
   duration: number;
   isPhone?: boolean;
+  voiceKey?: string;
 }
 
 export interface CutsceneActorSpec {
@@ -467,6 +469,7 @@ export interface SaveData {
   ownedOutfits?: OutfitStyleId[];
   activeOutfit?: OutfitStyleId;
   hasPetDog?: boolean;
+  hasStoryBook?: boolean;
   activeProtagonist?: ProtagonistId;
   unlockedProtagonists?: ProtagonistId[];
   timeOfDay?: number;

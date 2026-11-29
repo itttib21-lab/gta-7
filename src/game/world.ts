@@ -698,14 +698,6 @@ export class CityWorld {
         this.scene.add(m);
       }
     }
-
-    const railMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.5, metalness: 0.6 });
-    const span = maxCoord - minCoord + 44;
-    const westRail = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.9, span), railMat);
-    westRail.position.set(-264, 0.45, 0);
-    const northRail = new THREE.Mesh(new THREE.BoxGeometry(span, 0.9, 0.6), railMat);
-    northRail.position.set(0, 0.45, -264);
-    this.scene.add(westRail, northRail);
   }
 
   private getPooledFacadeMaterial(
@@ -1321,14 +1313,49 @@ export class CityWorld {
     }
 
     this.scene.add(group);
-    this.colliders.push({
-      minX: x - w * 0.5,
-      maxX: x + w * 0.5,
-      minZ: z - d * 0.5,
-      maxZ: z + d * 0.5,
-      height: topH,
-      tag: landmark ?? 'building',
-    });
+    const colTag = landmark ?? 'building';
+    if (shape === 'l_wing') {
+      // Two exact wing colliders so the open L-courtyard has ZERO invisible wall!
+      const wA = w * 0.54;
+      const wB = w * 0.52;
+      const dB = d * 0.54;
+      this.colliders.push({
+        minX: x - w * 0.23 - wA * 0.5,
+        maxX: x - w * 0.23 + wA * 0.5,
+        minZ: z - d * 0.5,
+        maxZ: z + d * 0.5,
+        height: topH,
+        tag: colTag,
+      });
+      this.colliders.push({
+        minX: x + w * 0.24 - wB * 0.5,
+        maxX: x + w * 0.24 + wB * 0.5,
+        minZ: z + d * 0.22 - dB * 0.5,
+        maxZ: z + d * 0.22 + dB * 0.5,
+        height: Math.max(8, h * 0.58),
+        tag: colTag,
+      });
+    } else if (shape === 'cylindrical' || shape === 'tapered_prism') {
+      // Inscribed collider matching circular/hexagonal base (no invisible square corners!)
+      const rad = Math.min(w, d) * 0.46;
+      this.colliders.push({
+        minX: x - rad,
+        maxX: x + rad,
+        minZ: z - rad,
+        maxZ: z + rad,
+        height: topH,
+        tag: colTag,
+      });
+    } else {
+      this.colliders.push({
+        minX: x - w * 0.5,
+        maxX: x + w * 0.5,
+        minZ: z - d * 0.5,
+        maxZ: z + d * 0.5,
+        height: topH,
+        tag: colTag,
+      });
+    }
 
     const colorStr =
       landmark === 'garage'
@@ -2799,8 +2826,67 @@ export class CityWorld {
     this.scene.add(obsDome, obsSlit);
     this.addSignBoard(-95, 10.2, -402.5, 22, 3.8, 0, 'ОБСЕРВАТОРИЯ', 'СЕРРА-АЛЬТА • ПАНОРАМА', '#0f172a', '#e0f2fe', '#38bdf8');
 
+    // === SECRET PROTOTYPE HANGAR PAD («ПРОЕКТ X-86» — Secret Flying Aerocar Cove behind Observatory!) ===
+    const sx = LANDMARKS.secretAerocar.x;
+    const sz = LANDMARKS.secretAerocar.z;
+    const secretPad = new THREE.Mesh(
+      new THREE.CylinderGeometry(11.5, 12.6, 0.32, 18),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55, metalness: 0.45 })
+    );
+    secretPad.position.set(sx, 0.16, sz);
+    secretPad.receiveShadow = true;
+    const padGlowOuter = new THREE.Mesh(
+      new THREE.TorusGeometry(9.6, 0.22, 8, 32),
+      this.getNeonTrimMaterial(0x05d9e8)
+    );
+    padGlowOuter.rotation.x = Math.PI / 2;
+    padGlowOuter.position.set(sx, 0.36, sz);
+    const padGlowInner = new THREE.Mesh(
+      new THREE.TorusGeometry(5.8, 0.14, 8, 28),
+      this.getNeonTrimMaterial(0xff2a6d)
+    );
+    padGlowInner.rotation.x = Math.PI / 2;
+    padGlowInner.position.set(sx, 0.36, sz);
+    // Secret hidden dirt/concrete access path connecting Observatory (-95, -385) -> Secret Cove (-162, -424)
+    const secretRoad = new THREE.Mesh(
+      new THREE.BoxGeometry(78, 0.14, 8.2),
+      concreteMat
+    );
+    secretRoad.position.set(-128, 0.07, -405);
+    secretRoad.rotation.y = Math.atan2(39, 67);
+    secretRoad.receiveShadow = true;
+    // Open steel arch gantry framing the secret prototype (high clearance 9m, open roof for vertical takeoff!)
+    const gantryMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.72 });
+    for (const ax of [-10.5, 10.5]) {
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.1, 8.5, 1.1), gantryMat);
+      pillar.position.set(sx + ax, 4.25, sz - 7.5);
+      this.scene.add(pillar);
+    }
+    const archBeam = new THREE.Mesh(new THREE.BoxGeometry(22.2, 1.1, 1.2), gantryMat);
+    archBeam.position.set(sx, 8.6, sz - 7.5);
+    // Top-secret equipment crates flanking the pad (outside flight zone)
+    const crateMat = new THREE.MeshStandardMaterial({ color: 0x3f6212, roughness: 0.8 });
+    for (const [cxOff, czOff] of [[-12.8, 2.5], [12.8, -2.0], [13.2, 3.2]]) {
+      const crate = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.6, 2.2), crateMat);
+      crate.position.set(sx + cxOff, 0.8, sz + czOff);
+      this.scene.add(crate);
+    }
+    this.scene.add(secretPad, padGlowOuter, padGlowInner, secretRoad, archBeam);
+    this.addSignBoard(sx, 7.6, sz - 6.8, 16, 2.6, 0, 'ПРОЕКТ X-86', 'СЕКРЕТНЫЙ ПРОТОТИП • 1986', '#020617', '#22d3ee', '#ff2a6d');
+    // Concealing grove of pines & palms shielding the secret cove from the main highway
+    for (const [tx, tz] of [
+      [sx - 18, sz + 11],
+      [sx - 8, sz + 16],
+      [sx + 8, sz + 16],
+      [sx + 19, sz + 8],
+      [sx - 19, sz - 9],
+      [sx + 18, sz - 12],
+    ]) {
+      this.addLeafyTree(tx, tz);
+    }
+
     // 3 Luxury Mediterranean Cliffside Mansions with Turquoise Pools!
-    // Center Villa at (115, -360) hosts the interactive 'Вилла Серра-Альта' safehouse at (115, -334)!
+    // Positioned cleanly north of Vista Blvd (z=-352) so ZERO walls intrude on the road!
     const poolMat = new THREE.MeshStandardMaterial({
       color: 0x06b6d4,
       emissive: 0x0891b2,
@@ -2809,9 +2895,9 @@ export class CityWorld {
       metalness: 0.4,
     });
     const villas: [number, number, string?][] = [
-      [115, -362, 'safehouse'],
-      [18, -365, undefined],
-      [212, -362, undefined],
+      [115, -376, 'safehouse'],
+      [18, -376, undefined],
+      [212, -376, undefined],
     ];
     for (const [vx, vz, tag] of villas) {
       const drive = new THREE.Mesh(new THREE.BoxGeometry(12, 0.2, 46), concreteMat);
@@ -2831,7 +2917,7 @@ export class CityWorld {
       this.addLeafyTree(vx - 19, vz - 16);
       this.addLeafyTree(vx + 19, vz - 16);
     }
-    this.addSignBoard(115, 9.2, -349.4, 20, 3.4, 0, 'ВИЛЛА СЕРРА-АЛЬТА', 'УБЕЖИЩЕ НА ХОЛМАХ', '#052e16', '#86efac', '#4ade80');
+    this.addSignBoard(115, 9.2, -363.4, 20, 3.4, 0, 'ВИЛЛА СЕРРА-АЛЬТА', 'УБЕЖИЩЕ НА ХОЛМАХ', '#052e16', '#86efac', '#4ade80');
 
     // Lush hillside cypress/boulevard groves along the Northern Highway
     for (let gx = -260; gx <= 260; gx += 46) {
@@ -3162,7 +3248,7 @@ export class CityWorld {
       [-478, 374, 22, 18, 10.5, 0xa7f3d0, 0x2dd4bf],
       [-392, 452, 26, 20, 11.5, 0xfde68a, 0xf97316],
       [-468, 452, 22, 18, 10, 0xfbcfe8, 0xec4899],
-      [-642, 415, 16, 26, 9, 0xbfdbfe, 0x38bdf8],
+      [-652, 374, 16, 20, 9, 0xbfdbfe, 0x38bdf8],
     ];
     for (const [bx, bz, bw, bd, bh, tint, neon] of havanaBlocks) {
       this.addBuilding(bx, bz, bw, bd, bh, 'mediterranean', tint, 'havana', neon, { pitchedRoof: true, balconies: true });
@@ -3412,9 +3498,9 @@ export class CityWorld {
     const lanternMat = this.getNeonTrimMaterial(0xf43f5e);
     const goldNeon = this.getNeonTrimMaterial(0xfacc15);
 
-    // Ceremonial Paifang Gate spanning the Chinatown avenue (x = -175, z = -175)
+    // Ceremonial Paifang Gate spanning the Chinatown avenue north of the z=-175 intersection!
     const gx = LANDMARKS.chinatownArch.x;
-    const gz = LANDMARKS.chinatownArch.z;
+    const gz = LANDMARKS.chinatownArch.z - 19;
     for (const sx of [-9.5, 9.5]) {
       const col = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.8, 12.5, 10), redMat);
       col.position.set(gx + sx, 6.25, gz);
@@ -3624,7 +3710,7 @@ export class CityWorld {
       [148, -395, 26, 20, 13, 'cantilever'],
       [265, -395, 32, 22, 16, 'l_wing'], // Krass Financier Villa (M11 target!)
       [325, -335, 24, 22, 14, 'cantilever'],
-      [148, -305, 22, 18, 12, 'l_wing'],
+      [148, -329, 22, 18, 12, 'l_wing'],
     ];
     for (const [vx, vz, vw, vd, vh, shape] of villas) {
       this.addBuilding(vx, vz, vw, vd, vh, 'modern', 0xf8fafc, undefined, 0xa855f7, { archShape: shape });
@@ -3943,12 +4029,12 @@ export class CityWorld {
       }
     }
 
-    // Bridge side guardrails (keep cars cleanly on the bridge from boardwalk to island!)
+    // Bridge side guardrails strictly over the ocean water span (x: 346..462) so Sol-Beach sand is 100% open!
     for (const rz of [-150.2, -129.8]) {
-      const curb = new THREE.Mesh(new THREE.BoxGeometry(208, 1.35, 0.85), railMat);
-      curb.position.set(368, 0.9, rz);
+      const curb = new THREE.Mesh(new THREE.BoxGeometry(118, 1.35, 0.85), railMat);
+      curb.position.set(404, 0.9, rz);
       this.scene.add(curb);
-      this.colliders.push({ minX: 266, maxX: 470, minZ: rz - 0.5, maxZ: rz + 0.5, height: 2.2, tag: 'bridge_rail' });
+      this.colliders.push({ minX: 346, maxX: 462, minZ: rz - 0.5, maxZ: rz + 0.5, height: 2.2, tag: 'bridge_rail' });
     }
 
     // Two Iconic 42m Golden-Gate / Cable-Stayed Towers at x = 338 & x = 412 with fanned diagonal cables!
@@ -4039,32 +4125,32 @@ export class CityWorld {
     this.scene.add(plazaPad, fountainBasin, fountainWater, fountainSpire);
     this.colliders.push({ minX: 559.5, maxX: 576.5, minZ: -90.5, maxZ: -73.5, height: 6, tag: 'fountain' });
 
-    // Гранд-Отель «Пальма-Кис» (Twin White Luxury Resort Towers + Grounded Lobby Podium + Skybridge!)
-    this.addBuilding(598, -196, 22, 22, 38, 'modern', 0xffffff, 'safehouse', 0x2dd4bf, { balconies: true, stepped: true });
-    this.addBuilding(634, -196, 22, 22, 34, 'modern', 0xffffff, 'safehouse', 0x38bdf8, { balconies: true, stepped: true });
+    // Гранд-Отель «Пальма-Кис» (Twin White Luxury Resort Towers + Grounded Lobby Podium — clear of East Ave x=632!)
+    this.addBuilding(568, -196, 22, 22, 38, 'modern', 0xffffff, 'safehouse', 0x2dd4bf, { balconies: true, stepped: true });
+    this.addBuilding(604, -196, 22, 22, 34, 'modern', 0xffffff, 'safehouse', 0x38bdf8, { balconies: true, stepped: true });
     // Luxury Grand Lobby Podium uniting both hotel towers (so the Grand Hotel sign is solidly mounted!)
     const lobbyPodium = new THREE.Mesh(
       new THREE.BoxGeometry(36, 13.2, 20),
       new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.35, metalness: 0.25 })
     );
-    lobbyPodium.position.set(616, 6.6, -196);
+    lobbyPodium.position.set(586, 6.6, -196);
     lobbyPodium.castShadow = true;
     lobbyPodium.receiveShadow = true;
     const lobbyGlass = new THREE.Mesh(
       new THREE.BoxGeometry(26, 7.2, 20.3),
       new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.14, metalness: 0.85 })
     );
-    lobbyGlass.position.set(616, 4.2, -196);
+    lobbyGlass.position.set(586, 4.2, -196);
     this.scene.add(lobbyPodium, lobbyGlass);
-    this.colliders.push({ minX: 598, maxX: 634, minZ: -206, maxZ: -186, height: 13.2, tag: 'palma_lobby' });
+    this.colliders.push({ minX: 568, maxX: 604, minZ: -206, maxZ: -186, height: 13.2, tag: 'palma_lobby' });
 
     const skybridge = new THREE.Mesh(
       new THREE.BoxGeometry(20, 4.2, 9),
       new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.18, metalness: 0.82 })
     );
-    skybridge.position.set(616, 24, -196);
+    skybridge.position.set(586, 24, -196);
     this.scene.add(skybridge);
-    this.addSignBoard(616, 10.8, -185.7, 24, 4.0, 0, 'ГРАНД-ОТЕЛЬ ПАЛЬМА-КИС', 'ЛЮКСЫ • ПЛЯЖ • УБЕЖИЩЕ', '#0f172a', '#5eead4', '#2dd4bf');
+    this.addSignBoard(586, 10.8, -185.7, 24, 4.0, 0, 'ГРАНД-ОТЕЛЬ ПАЛЬМА-КИС', 'ЛЮКСЫ • ПЛЯЖ • УБЕЖИЩЕ', '#0f172a', '#5eead4', '#2dd4bf');
 
     // Бутик «Пальма-Люкс» (entrance at 520, -38)
     this.addBuilding(534, -54, 24, 18, 12, 'deco', 0xfce7f3, 'shop', 0xf472b6, { awningColor: 0xf472b6 });
@@ -4258,8 +4344,8 @@ export class CityWorld {
       }
     }
     this.scene.add(shipG);
-    this.colliders.push({ minX: -215, maxX: -108, minZ: 477, maxZ: 499, height: 25, tag: 'cargo_ship' });
-    this.footprints.push({ x: -162, z: 488, w: 96, d: 22, color: '#991b1b' });
+    this.colliders.push({ minX: -210, maxX: -120, minZ: 489, maxZ: 507, height: 25, tag: 'cargo_ship' });
+    this.footprints.push({ x: -165, z: 498, w: 92, d: 18, color: '#991b1b' });
 
     // === 2. NAVAL RADAR DOME, COMMAND WAREHOUSE & GANTRY CRANES (150, 445) ===
     const baseBunker = new THREE.Mesh(

@@ -897,9 +897,47 @@ export class InteriorManager {
     this.addInteriorNpc(-1.9, 1.7, 2.4, 'clubber', 'dance', 8, false);
     this.addInteriorNpc(2.1, 1.6, -2.2, 'clubber', 'dance', 13, false);
 
-    // Neon Bar Counter on West side + Bartender
+    // Neon Bar Counter on West side + Bartender + Story Book «Хроники Санта-Веры» on the counter!
     this.addPropBox(-8.2, -1.0, 1.6, 1.15, 7.2, 0x3b0764, { emissive: 0xff2a6d, emissiveIntensity: 0.35 });
     this.addInteriorNpc(-9.6, -1.0, Math.PI * 0.5, 'elena', 'wave', 4, true);
+
+    // 3D Hardcover Story Book with golden spine & pages resting on the bar counter!
+    const bookGroup = new THREE.Group();
+    const bookCover = new THREE.Mesh(
+      new THREE.BoxGeometry(0.46, 0.1, 0.62),
+      new THREE.MeshStandardMaterial({
+        color: 0x7c2d12,
+        emissive: 0xd97706,
+        emissiveIntensity: 0.32,
+        roughness: 0.42,
+        metalness: 0.35,
+      })
+    );
+    const bookPages = new THREE.Mesh(
+      new THREE.BoxGeometry(0.42, 0.08, 0.57),
+      new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.8 })
+    );
+    bookPages.position.set(0.025, 0, 0);
+    const bookGoldEmblem = new THREE.Mesh(
+      new THREE.BoxGeometry(0.24, 0.02, 0.34),
+      new THREE.MeshStandardMaterial({
+        color: 0xfacc15,
+        emissive: 0xfbbf24,
+        emissiveIntensity: 0.85,
+        roughness: 0.25,
+        metalness: 0.78,
+      })
+    );
+    bookGoldEmblem.position.set(0, 0.055, 0);
+    const bookBookmark = new THREE.Mesh(
+      new THREE.BoxGeometry(0.06, 0.02, 0.16),
+      new THREE.MeshStandardMaterial({ color: 0xe11d48, emissive: 0xf43f5e, emissiveIntensity: 0.4 })
+    );
+    bookBookmark.position.set(0.08, 0.045, 0.32);
+    bookGroup.add(bookCover, bookPages, bookGoldEmblem, bookBookmark);
+    bookGroup.position.set(ox - 7.85, 1.21, oz + 1.6);
+    bookGroup.rotation.y = 0.26;
+    this.group.add(bookGroup);
 
     // VIP Lounge Sofa on East side
     this.addPropBox(8.5, -1.0, 1.6, 0.9, 5.5, 0x831843);
@@ -907,11 +945,21 @@ export class InteriorManager {
     this.addStation({
       id: 'club_bar',
       x: ox - 6.0,
-      z: oz - 1.0,
-      radius: 2.3,
-      prompt: 'Нажми [E] — 🍸 Неоновый Бар: Коктейль «Санта-Вера» и слухи города',
+      z: oz - 1.4,
+      radius: 2.1,
+      prompt: 'Нажми [E] — 🍸 Бармен: Коктейль, слухи и 📖 Книга с сюжетом',
       colorHex: 0xff2a6d,
       kind: 'modal',
+    });
+    this.addStation({
+      id: 'club_story_book',
+      x: ox - 6.0,
+      z: oz + 1.6,
+      radius: 2.0,
+      prompt: 'Нажми [E] — 📖 Взять у бармена книгу с сюжетом «Хроники Санта-Веры»',
+      colorHex: 0xfacc15,
+      kind: 'instant',
+      instantAction: 'club_story_book',
     });
     this.addStation({
       id: 'club_rumor_quick',

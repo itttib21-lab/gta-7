@@ -1355,12 +1355,13 @@ export function createVehicleMesh(type: VehicleType, colorHex?: number, isTaxi =
     type === 'boss' ||
     type === 'moto' ||
     type === 'muscle' ||
-    type === 'hovercar';
+    type === 'hovercar' ||
+    type === 'aerocar';
   const paintMat = new THREE.MeshStandardMaterial({
     color,
-    roughness: isGlossy ? 0.14 : 0.24,
-    metalness: isGlossy ? 0.72 : 0.48,
-    envMapIntensity: 1.45,
+    roughness: type === 'aerocar' ? 0.14 : isGlossy ? 0.14 : 0.24,
+    metalness: type === 'aerocar' ? 0.88 : isGlossy ? 0.72 : 0.48,
+    envMapIntensity: type === 'aerocar' ? 1.85 : 1.45,
   });
   const paintMaterials = [paintMat];
 
@@ -1801,6 +1802,83 @@ export function createVehicleMesh(type: VehicleType, colorHex?: number, isTaxi =
     underglow = new THREE.Mesh(new THREE.PlaneGeometry(0.9, l * 0.85), glowMat);
     underglow.rotation.x = -Math.PI / 2;
     underglow.position.y = 0.06;
+    root.add(underglow);
+  } else if (type === 'aerocar') {
+    // Secret 1986 DeLorean / Deluxo Flying Prototype («Вера-Аэро X-86»)!
+    const cyanGlowMat = new THREE.MeshStandardMaterial({
+      color: 0x05d9e8,
+      emissive: 0x06b6d4,
+      emissiveIntensity: 2.2,
+      roughness: 0.12,
+      metalness: 0.5,
+    });
+    const pinkGlowMat = new THREE.MeshStandardMaterial({
+      color: 0xff2a6d,
+      emissive: 0xff2a6d,
+      emissiveIntensity: 1.8,
+      roughness: 0.15,
+      metalness: 0.4,
+    });
+    const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.32, metalness: 0.85 });
+
+    // Side retro-futuristic neon light-lines (cyan & Vice City magenta)
+    const sideLineL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.09, l * 0.88), cyanGlowMat);
+    sideLineL.position.set(-w * 0.505, 0.72, 0);
+    const sideLineR = sideLineL.clone();
+    sideLineR.position.x = w * 0.505;
+    const lowerPinkL = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.06, l * 0.76), pinkGlowMat);
+    lowerPinkL.position.set(-w * 0.505, 0.52, 0);
+    const lowerPinkR = lowerPinkL.clone();
+    lowerPinkR.position.x = w * 0.505;
+
+    // Rear slatted louvers + Twin Reactor Vents + Glowing Flux Core!
+    for (let i = 0; i < 4; i++) {
+      const slat = new THREE.Mesh(new THREE.BoxGeometry(w * 0.76, 0.05, 0.18), darkMetalMat);
+      slat.position.set(0, 1.06 + i * 0.06, -l * 0.22 - i * 0.22);
+      slat.rotation.x = 0.22;
+      bodyGroup.add(slat);
+    }
+    const fluxCore = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.42, 10), cyanGlowMat);
+    fluxCore.position.set(0, 1.15, -l * 0.34);
+
+    // Twin Jet Thruster Nozzles at rear with glowing plasma rings!
+    for (const sx of [-0.46, 0.46]) {
+      const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 0.55, 12), darkMetalMat);
+      nozzle.rotation.x = Math.PI / 2;
+      nozzle.position.set(sx, 0.84, -l * 0.5 - 0.12);
+      const flame = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.06, 0.48, 10), cyanGlowMat);
+      flame.rotation.x = Math.PI / 2;
+      flame.position.set(sx, 0.84, -l * 0.5 - 0.36);
+      bodyGroup.add(nozzle, flame);
+    }
+
+    // 4 Illuminated Hover-Turbine Thruster Rings under corners (repulsor pads!)
+    for (const [hx, hz] of [
+      [-w * 0.46, l * 0.34],
+      [w * 0.46, l * 0.34],
+      [-w * 0.46, -l * 0.34],
+      [w * 0.46, -l * 0.34],
+    ]) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.06, 8, 16), cyanGlowMat);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.set(hx, 0.16, hz);
+      bodyGroup.add(ring);
+    }
+
+    // Compact retractable aero-wing fins on rear fenders
+    const finL = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.06, 1.15), paintMat);
+    finL.position.set(-w * 0.62, 0.78, -l * 0.22);
+    finL.rotation.z = -0.14;
+    const finR = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.06, 1.15), paintMat);
+    finR.position.set(w * 0.62, 0.78, -l * 0.22);
+    finR.rotation.z = 0.14;
+
+    bodyGroup.add(sideLineL, sideLineR, lowerPinkL, lowerPinkR, fluxCore, finL, finR);
+
+    const glowMat = new THREE.MeshBasicMaterial({ color: 0x05d9e8, transparent: true, opacity: 0.62 });
+    underglow = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.45, l * 1.05), glowMat);
+    underglow.rotation.x = -Math.PI / 2;
+    underglow.position.y = 0.07;
     root.add(underglow);
   }
 
