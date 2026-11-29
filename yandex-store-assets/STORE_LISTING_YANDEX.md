@@ -23,51 +23,47 @@
 - **Короткий вариант:** `Вера Ноар: Санта-Вера`
 - **Максимально кликабельный для каталога:** `Вера Ноар: Открытый Мир и Тачки`
 
-### SEO-описание (краткое, до 100 символов — ровно 96 символов)
+### SEO-описание (краткое, 63 символа — строго до лимита 70 символов)
 ```text
-3D-экшен в открытом мире: гонки на спорткарах, погони от полиции, 3 героя и сюжет в неоновом городе!
+3D-экшен в открытом городе: гонки, погони от полиции и 3 героя!
 ```
 
-### Об игре (подробное описание)
+### Об игре (915 символов — строго до лимита 1000 символов)
 ```text
-Добро пожаловать в Санта-Веру — огромный солнечный и неоновый прибрежный мегаполис с полной свободой действий!
+Добро пожаловать в Санта-Веру — солнечный и неоновый мегаполис на берегу океана с полной свободой действий!
 
-«Вера Ноар» — это динамичный 3D-экшен с открытым миром, погонями, гонками, перестрелками и захватывающей криминальной историей. Исследуйте оживлённые районы Даунтауна, золотые пляжи Сол-Бич с колесом обозрения, промышленный порт, аэропорт и мосты через залив — днём, на закате или под проливным дождём ночью!
+«Вера Ноар» — это 3D-экшен в открытом мире с погонями, уличными гонками, перестрелками и захватывающим сюжетом. Исследуйте небоскрёбы Даунтауна, пляж Сол-Бич с колесом обозрения, порт, аэропорт и мосты днём, на закате или в ночной грозе.
 
-Что вас ждёт в игре:
-• Огромный открытый 3D-город: живой трафик, пешеходы, динамическая смена времени суток и погоды (солнце, закат, неон-ночь, ливень, шторм).
-• Сюжетная кампания и свободный режим: проходите сюжетные миссии, угоняйте редкие машины, участвуйте в уличных гонках, доставках и штурмах, или просто исследуйте город без ограничений.
-• Три уникальных героя: переключайтесь между Матео, Вики и Дэнни — у каждого своя особая способность.
-• Автопарк и тюнинг: спорткары, гиперкары, внедорожники, мотоциклы, полицейские перехватчики, лодки и вертолёты. Заезжайте в мастерскую Pay'n'Spray, чтобы перекрасить машину, починить кузов и сбросить розыск!
-• Система розыска и умная полиция: до 5 звёзд розыска — от патрульных экипажей до спецназа, блокпостов и полицейского вертолёта.
-• Жизнь в городе: заходите в здания, качайтесь в спортзале, перекусывайте в бургерной, покупайте бизнес ради пассивного дохода, заводите верного пса-напарника и собирайте свой отряд!
-• Полная поддержка ПК и смартфонов: удобное управление клавиатурой и мышью или адаптивный сенсорный джойстик на телефоне и планшете.
+Особенности игры:
+• Открытый 3D-город: живой трафик, пешеходы, смена времени суток и погоды.
+• Сюжет и свободный режим: проходите миссии, угоняйте машины и участвуйте в гонках.
+• Три героя: переключайтесь между Матео, Вики и Дэнни — у каждого своя способность.
+• Большой автопарк: спорткары, мотоциклы, лодки и вертолёты. Перекрашивайте авто в гараже, чтобы починить кузов и сбросить розыск!
+• Полицейские погони до 5 звёзд: патрули, спецназ, блокпосты и вертолёты.
+• Жизнь в городе: покупайте бизнес, заходите в здания, заводите пса-напарника и собирайте свой отряд!
 ```
 
-### Как играть (инструкция для поля «Как играть»)
+### Как играть (800 символов — строго до лимита 1000 символов)
 ```text
 Управление на ПК:
-• W / A / S / D или Стрелки — бег или вождение автомобиля
-• Мышь — обзор камеры и прицеливание
-• ЛКМ — стрельба / ближний бой
-• ПКМ — точное прицеливание
-• E / F — сесть в машину или выйти / взаимодействие со зданиями
-• Пробел — прыжок (пешком) или ручной тормоз / дрифт (в машине)
-• Shift — ускорение (бег) или Нитро (в авто)
-• 1–6 или Колёсико мыши — смена оружия
-• L — переключение фар (ближний / дальний / выкл.)
-• Q — особая способность героя
-• G — позвать отряд союзников
-• M — открыть смартфон (миссии, магазин, телепорт, награды)
-• Tab — быстрая смена героя
-• Esc / P — пауза и настройки графики
+• W / A / S / D или Стрелки — бег и вождение
+• Мышь — камера и прицеливание
+• ЛКМ — огонь / удар, ПКМ — точный прицел
+• E / F — сесть в авто, выйти или войти в здание
+• Пробел — прыжок (пешком) или ручной тормоз / дрифт (в авто)
+• Shift — бег или Нитро в машине
+• 1–6 / Колёсико — выбор оружия
+• L — фары (ближний / дальний / выкл.)
+• Q — способность героя, Tab — смена героя
+• G — позвать отряд, M — смартфон (миссии и награды)
+• Esc / P — пауза и настройки
 
 Управление на телефоне и планшете:
-• Левый виртуальный джойстик — движение и руление
-• Свайп по правой части экрана — вращение камеры
-• Кнопки справа — Огонь, Сесть в авто, Прыжок / Нитро, Смена оружия, Отряд и Смартфон.
+• Левый джойстик — движение и руление
+• Свайп по экрану справа — поворот камеры
+• Кнопки справа — Огонь, Вход в авто, Прыжок / Нитро, Оружие, Отряд и Смартфон.
 
-Совет: если за вами гонится полиция, заезжайте в гараж перекраски (значок баллончика на миникарте), чтобы мгновенно отремонтировать авто и сбросить звёзды розыска!
+Совет: заезжайте в гараж перекраски (значок баллончика на миникарте), чтобы мгновенно починить авто и сбросить звёзды розыска!
 ```
 
 ---
@@ -78,49 +74,47 @@
 - **Primary:** `Vera Noir: Neon Open City 3D`
 - **Short:** `Vera Noir: Santa Vera`
 
-### Short / SEO Description (97 chars)
+### Short / SEO Description (67 chars — strictly under 70)
 ```text
-3D open-world action sandbox: drive supercars, escape police chases, switch 3 heroes & rule the city!
+3D open-world action: supercars, police chases & 3 playable heroes!
 ```
 
-### About the Game
+### About the Game (941 chars — strictly under 1000)
 ```text
-Welcome to Santa Vera — a vast sun-soaked, neon-lit coastal metropolis with total freedom!
+Welcome to Santa Vera — a vibrant neon coastal metropolis with total open-world freedom!
 
-Vera Noir is a fast-paced 3D open-world action and driving game packed with high-speed street chases, story missions, shootouts, and free-roam exploration. Cruise through Downtown skyscrapers, Sol Beach boardwalk with its Ferris wheel, the harbor docks, airport runways, and bay bridges — under bright sunshine, golden sunset, neon night, or tropical storms.
+Vera Noir is a fast-paced 3D action & driving game featuring police chases, street races, shootouts, and a thrilling story. Explore Downtown skyscrapers, Sol Beach boardwalk, the harbor, airport, and bridges through sunny days, sunsets, and neon nights.
 
 Key Features:
-• Living 3D Open World: dynamic traffic, crowds, day-night cycle, and weather effects.
-• Story Missions & Free Roam: complete heist and action missions, street races, and side jobs, or explore freely at your own pace.
-• 3 Playable Heroes: switch between Mateo, Viki, and Danny, each with a unique special ability.
-• Vehicles & Upgrades: supercars, muscle cars, motorcycles, police cruisers, boats, and helicopters. Visit Pay'n'Spray garages to repair, repaint, and clear your wanted stars!
-• 5-Star Police Pursuit System: escalate from patrol cars to SWAT roadblocks and police helicopters.
-• City Life: enter shops and interiors, hit the gym, buy businesses for passive income, adopt a loyal guard dog, and recruit your own squad.
-• Play Anywhere: full keyboard + mouse controls on desktop and adaptive touch controls on mobile & tablet.
+• Living 3D Open World: traffic, pedestrians, dynamic day-night cycle, and weather.
+• Story & Free Roam: complete heist missions, street races, and side jobs, or explore freely.
+• 3 Playable Heroes: switch between Mateo, Viki, and Danny, each with a unique ability.
+• Huge Vehicle Fleet: supercars, motorcycles, boats, and helicopters. Visit spray garages to repair, repaint, and clear your wanted stars!
+• 5-Star Police Chases: patrol cars, SWAT roadblocks, and police helicopters.
+• City Life: buy businesses for income, enter interiors, adopt a loyal dog, and recruit your squad!
 ```
 
-### How to Play
+### How to Play (802 chars — strictly under 1000)
 ```text
 Desktop Controls:
-• W / A / S / D or Arrow Keys — Move / Drive
-• Mouse — Look & Aim
-• Left Click — Shoot / Attack
-• Right Click — Aim Down Sights
-• E / F — Enter or Exit Vehicle / Interact
-• Space — Jump (on foot) / Handbrake Drift (driving)
-• Shift — Sprint / Car Nitro Boost
-• 1–6 or Mouse Wheel — Switch Weapons
-• L — Toggle Headlights (Low / High / Off)
-• Q — Hero Special Ability
-• G — Call Squad Backup
-• M — Open Smartphone (Missions, Upgrades, Rewards)
-• Tab — Switch Hero
-• Esc / P — Pause & Graphics Settings
+• W / A / S / D or Arrows — Move and drive
+• Mouse — Look around and aim
+• Left Click — Shoot / Attack, Right Click — Precision aim
+• E / F — Enter or exit vehicle / Interact
+• Space — Jump (on foot) or Handbrake drift (in car)
+• Shift — Sprint or Nitro boost
+• 1–6 / Mouse Wheel — Switch weapons
+• L — Toggle headlights (Low / High / Off)
+• Q — Hero special ability, Tab — Switch hero
+• G — Call squad, M — Smartphone (missions & rewards)
+• Esc / P — Pause and settings
 
 Mobile & Tablet Controls:
-• Left Virtual Joystick — Move / Steer
-• Drag Right Side of Screen — Rotate Camera
-• On-screen buttons for Shoot, Enter Vehicle, Jump/Nitro, Weapons, Squad, and Smartphone.
+• Left virtual joystick — Move and steer
+• Drag right side of screen — Rotate camera
+• On-screen buttons — Shoot, Enter Car, Jump / Nitro, Weapons, Squad & Phone.
+
+Tip: drive into a spray garage (spray-can icon on the minimap) to repair your car and instantly clear police wanted stars!
 ```
 
 ---
