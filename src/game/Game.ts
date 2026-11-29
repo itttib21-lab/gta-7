@@ -3560,10 +3560,7 @@ export class Game {
       this.player.yaw = this.sittingBench.yaw;
       this.player.rootGroup.position.set(this.player.x, 0.25, this.player.z);
       this.player.rootGroup.rotation.y = this.player.yaw;
-      this.player.rig.leftLeg.rotation.x = -1.25;
-      this.player.rig.rightLeg.rotation.x = -1.25;
-      this.player.rig.leftArm.rotation.x = -0.35;
-      this.player.rig.rightArm.rotation.x = -0.35;
+      this.player.rig.animate(dt, 0, false, 0, 'bench_sit');
 
       this.sittingHealTimer += dt;
       if (this.sittingHealTimer >= 1.2 && this.player.hp < this.player.maxHp) {
@@ -5716,7 +5713,8 @@ export class Game {
       this.player.rootGroup.visible = true;
       const sinY = Math.sin(v.yaw);
       const cosY = Math.cos(v.yaw);
-      this.player.rootGroup.position.set(v.x - sinY * 0.14, v.y + 0.16, v.z - cosY * 0.14);
+      // Anchor pelvis directly over the black saddle (local z = -0.27, seat top y = 0.95)
+      this.player.rootGroup.position.set(v.x - sinY * 0.27, v.y + 0.21, v.z - cosY * 0.27);
       this.player.rootGroup.rotation.set(0, v.yaw, 0);
       this.player.rig.root.rotation.z = v.rig.bodyGroup.rotation.z;
       this.player.rig.animate(dt, 0, false, 0, 'bike_ride', steer);

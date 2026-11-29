@@ -138,7 +138,8 @@ export type IdlePose =
   | 'inspect_map'
   | 'draw_weapon'
   | 'brace_cover'
-  | 'toast_drink';
+  | 'toast_drink'
+  | 'bench_sit';
 
 export interface PetDogRig {
   root: THREE.Group;
@@ -523,8 +524,8 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
     appearance === 'bodyguard';
   const hasHolster = appearance === 'player' || appearance === 'mateo' || appearance === 'viki' || appearance === 'danny' || appearance === 'police' || appearance === 'gromov' || appearance === 'swat' || appearance === 'syndicate' || appearance === 'boss' || appearance === 'bodyguard';
 
-  // === SMOOTH SCULPTED ARTICULATED LEGS ===
-  const buildLeg = (side: -1 | 1): THREE.Group => {
+  // === SMOOTH SCULPTED ARTICULATED LEGS (WITH REAL KNEE JOINTS!) ===
+  const buildLeg = (side: -1 | 1): { leg: THREE.Group; kneeGroup: THREE.Group } => {
     const leg = new THREE.Group();
     leg.position.set(side * (isFemale ? 0.12 : 0.135), 0.79, 0);
 
@@ -535,31 +536,34 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
     thigh.position.y = -0.2;
     thigh.castShadow = true;
 
+    const kneeGroup = new THREE.Group();
+    kneeGroup.position.set(0, -0.37, 0);
+
     const knee = new THREE.Mesh(new THREE.SphereGeometry(0.083, 14, 12), pantsMat);
-    knee.position.y = -0.37;
+    knee.position.y = 0;
 
     const calf = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.062, 0.34, 16), pantsMat);
-    calf.position.y = -0.54;
+    calf.position.y = -0.17;
     calf.castShadow = true;
 
     // Smooth sculpted sneaker/boot with beveled upper, rounded toe cap & sole
     const shoeUpper = new THREE.Mesh(new RoundedBoxGeometry(0.155, 0.1, 0.27, 3, 0.032), shoeMat);
-    shoeUpper.position.set(0, -0.715, 0.04);
+    shoeUpper.position.set(0, -0.345, 0.04);
     const shoeToe = new THREE.Mesh(new THREE.SphereGeometry(0.076, 14, 10), shoeMat);
     shoeToe.scale.set(1.0, 0.65, 1.12);
-    shoeToe.position.set(0, -0.725, 0.16);
+    shoeToe.position.set(0, -0.355, 0.16);
     const shoeSole = new THREE.Mesh(
       new RoundedBoxGeometry(0.165, 0.036, 0.31, 2, 0.012),
       isSuited || appearance === 'swat' ? leatherMat : soleMat
     );
-    shoeSole.position.set(0, -0.768, 0.055);
+    shoeSole.position.set(0, -0.398, 0.055);
 
-    leg.add(hipCap, thigh, knee, calf, shoeUpper, shoeToe, shoeSole);
+    kneeGroup.add(knee, calf, shoeUpper, shoeToe, shoeSole);
 
     if (appearance === 'swat') {
       const kneePad = new THREE.Mesh(new RoundedBoxGeometry(0.13, 0.12, 0.09, 2, 0.025), leatherMat);
-      kneePad.position.set(0, -0.37, 0.07);
-      leg.add(kneePad);
+      kneePad.position.set(0, 0, 0.07);
+      kneeGroup.add(kneePad);
     } else if (appearance === 'skater') {
       // Glowing neon quad-roller wheels under each shoe!
       const wheelMat = new THREE.MeshStandardMaterial({
@@ -571,15 +575,17 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
       for (const wz of [-0.04, 0.14]) {
         const wMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.19, 12), wheelMat);
         wMesh.rotation.z = Math.PI / 2;
-        wMesh.position.set(0, -0.8, wz);
-        leg.add(wMesh);
+        wMesh.position.set(0, -0.43, wz);
+        kneeGroup.add(wMesh);
       }
     }
-    return leg;
+
+    leg.add(hipCap, thigh, kneeGroup);
+    return { leg, kneeGroup };
   };
 
-  const leftLeg = buildLeg(-1);
-  const rightLeg = buildLeg(1);
+  const { leg: leftLeg, kneeGroup: leftKnee } = buildLeg(-1);
+  const { leg: rightLeg, kneeGroup: rightKnee } = buildLeg(1);
 
   // === SMOOTH SCULPTED ANATOMICAL TORSO, TAILORED JACKET, COLLAR & BELT ===
   const pelvis = new THREE.Mesh(new THREE.CylinderGeometry(isFemale ? 0.21 : 0.22, isFemale ? 0.2 : 0.21, 0.16, 18), pantsMat);
@@ -870,8 +876,8 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
     head.add(lensL, lensR, bridge);
   }
 
-  // === SMOOTH SCULPTED ARTICULATED ARMS ===
-  const buildArm = (side: -1 | 1): THREE.Group => {
+  // === SMOOTH SCULPTED ARTICULATED ARMS (WITH REAL ELBOW JOINTS!) ===
+  const buildArm = (side: -1 | 1): { arm: THREE.Group; elbowGroup: THREE.Group } => {
     const arm = new THREE.Group();
     arm.position.set(side * (isFemale ? 0.3 : 0.335), 1.38, 0);
 
@@ -880,31 +886,35 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
     upperArm.position.y = -0.14;
     upperArm.castShadow = true;
 
+    const elbowGroup = new THREE.Group();
+    elbowGroup.position.set(0, -0.275, 0);
+
     const elbow = new THREE.Mesh(new THREE.SphereGeometry(0.067, 12, 10), torsoMat);
-    elbow.position.y = -0.275;
+    elbow.position.y = 0;
 
     const forearmMat = appearance === 'dima' || appearance === 'beach' ? skinMat : torsoMat;
     const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.066, 0.052, 0.25, 16), forearmMat);
-    forearm.position.y = -0.4;
+    forearm.position.y = -0.125;
     forearm.castShadow = true;
 
     const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.054, 0.04, 14), side === -1 ? goldMat : accentMat);
-    cuff.position.y = -0.51;
+    cuff.position.y = -0.235;
 
     const hand = new THREE.Mesh(new THREE.SphereGeometry(0.064, 12, 10), skinMat);
     hand.scale.set(0.88, 1.12, 0.78);
-    hand.position.y = -0.565;
+    hand.position.y = -0.29;
 
-    arm.add(shoulder, upperArm, elbow, forearm, cuff, hand);
-    return arm;
+    elbowGroup.add(elbow, forearm, cuff, hand);
+    arm.add(shoulder, upperArm, elbowGroup);
+    return { arm, elbowGroup };
   };
 
-  const leftArm = buildArm(-1);
-  const rightArm = buildArm(1);
+  const { arm: leftArm, elbowGroup: leftElbow } = buildArm(-1);
+  const { arm: rightArm, elbowGroup: rightElbow } = buildArm(1);
 
   const weaponMount = new THREE.Group();
-  weaponMount.position.set(0, -0.56, 0.07);
-  rightArm.add(weaponMount);
+  weaponMount.position.set(0, -0.285, 0.07);
+  rightElbow.add(weaponMount);
 
   const weaponMeshes = makeWeaponMeshes();
   for (const wMesh of Object.values(weaponMeshes)) {
@@ -925,10 +935,10 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
     new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
   );
   propPhone.add(phoneBody, phoneScreen);
-  propPhone.position.set(0.02, -0.56, 0.06);
+  propPhone.position.set(0.02, -0.285, 0.06);
   propPhone.rotation.set(0.3, -0.4, 0.1);
   propPhone.visible = false;
-  rightArm.add(propPhone);
+  rightElbow.add(propPhone);
 
   const propTablet = new THREE.Group();
   const tabBody = new THREE.Mesh(
@@ -946,10 +956,10 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
   tabHolo.position.y = 0.12;
   tabHolo.rotation.x = Math.PI;
   propTablet.add(tabBody, tabScreen, tabHolo);
-  propTablet.position.set(0.06, -0.56, 0.14);
+  propTablet.position.set(0.06, -0.285, 0.14);
   propTablet.rotation.set(0.55, 0.25, 0.05);
   propTablet.visible = false;
-  leftArm.add(propTablet);
+  leftElbow.add(propTablet);
 
   const propDrink = new THREE.Group();
   const glassStem = new THREE.Mesh(
@@ -974,10 +984,10 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
   straw.position.set(0.025, 0.12, 0);
   straw.rotation.z = -0.35;
   propDrink.add(glassStem, glassCup, straw);
-  propDrink.position.set(0, -0.57, 0.07);
+  propDrink.position.set(0, -0.295, 0.07);
   propDrink.rotation.x = Math.PI * 0.48;
   propDrink.visible = false;
-  rightArm.add(propDrink);
+  rightElbow.add(propDrink);
 
   body.add(leftLeg, rightLeg, head, leftArm, rightArm);
 
@@ -1022,8 +1032,17 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
     body.rotation.x *= 0.78;
     body.rotation.y *= 0.78;
     body.rotation.z *= 0.78;
+    body.position.z *= 0.78;
     leftArm.rotation.z *= 0.78;
     rightArm.rotation.z *= 0.78;
+    leftArm.rotation.y *= 0.78;
+    rightArm.rotation.y *= 0.78;
+    leftElbow.rotation.x *= 0.78;
+    rightElbow.rotation.x *= 0.78;
+    leftLeg.rotation.z *= 0.78;
+    rightLeg.rotation.z *= 0.78;
+    leftKnee.rotation.x *= 0.78;
+    rightKnee.rotation.x *= 0.78;
     head.rotation.x *= 0.8;
     head.rotation.z *= 0.8;
 
@@ -1033,9 +1052,9 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
         weaponMount.rotation.set(0, 0, 0);
         return;
       }
-      // Counter-rotate BOTH torso pitch (body.rotation.x) AND shoulder pitch (rightArm.rotation.x)
+      // Counter-rotate BOTH torso pitch (body.rotation.x) AND shoulder+elbow pitch
       // so the weapon barrel is ALWAYS dead-level horizontal (+Z) even while sprinting!
-      const parentPitchX = body.rotation.x + rightArm.rotation.x;
+      const parentPitchX = body.rotation.x + rightArm.rotation.x + rightElbow.rotation.x;
       if (isAimingPose) {
         weaponMount.rotation.x = -parentPitchX - recoilKick * 0.11;
         weaponMount.rotation.y = 0;
@@ -1064,18 +1083,63 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
     }
 
     if (idlePose === 'bike_ride') {
-      // Aggressive cyber-bike riding posture leaning over handlebars!
-      const lean = Math.sin(idlePhase * 0.5) * 0.02;
-      body.rotation.x = 0.34 + lean;
-      body.position.y = -0.18;
-      leftArm.rotation.x = -1.25;
-      rightArm.rotation.x = -1.25;
-      leftArm.rotation.z = -0.22;
-      rightArm.rotation.z = 0.22;
-      leftLeg.rotation.x = -0.92;
-      rightLeg.rotation.x = -0.92;
-      head.rotation.x = -0.22;
-      head.rotation.y = 0;
+      // Anatomically accurate sportbike posture:
+      // Pelvis firmly on black saddle, torso leaning forward over tank, knees straddling frame,
+      // calves bent back onto footpegs, hands gripping the left & right clip-on handlebars!
+      const steerTilt = Math.max(-1, Math.min(1, actionProgress));
+      const torsoPitch = 0.56 + Math.sin(idlePhase * 0.5) * 0.015;
+      body.rotation.x = torsoPitch;
+      body.rotation.y = steerTilt * 0.08;
+      body.rotation.z = -steerTilt * 0.06;
+      // Compensate pivot around y=0 so pelvis (at local y=0.81) stays pinned exactly on the saddle!
+      body.position.y = 0.81 * (1 - Math.cos(torsoPitch)) - 0.02;
+      body.position.z = -0.81 * Math.sin(torsoPitch);
+
+      // Shoulders reach forward-down toward clip-on grips + natural relaxed elbow bend
+      leftArm.rotation.x = -1.16 + steerTilt * 0.08;
+      rightArm.rotation.x = -1.16 - steerTilt * 0.08;
+      leftArm.rotation.z = -0.02;
+      rightArm.rotation.z = 0.02;
+      leftArm.rotation.y = 0.04;
+      rightArm.rotation.y = -0.04;
+      leftElbow.rotation.x = -0.4;
+      rightElbow.rotation.x = -0.4;
+
+      // Thighs spread slightly outward around frame/tank, knees bent back onto footpegs!
+      leftLeg.rotation.x = -1.34;
+      rightLeg.rotation.x = -1.34;
+      leftLeg.rotation.z = -0.36;
+      rightLeg.rotation.z = 0.36;
+      leftKnee.rotation.x = 1.48;
+      rightKnee.rotation.x = 1.48;
+
+      // Head lifted level looking ahead down the road & into corners
+      head.rotation.x = -torsoPitch * 0.84;
+      head.rotation.y = steerTilt * 0.24;
+      head.rotation.z = steerTilt * 0.08;
+      syncWeaponOrientation(false);
+      return;
+    }
+
+    if (idlePose === 'bench_sit') {
+      // Natural seated bench posture with 90-degree bent knees & relaxed arms
+      body.rotation.x = -0.06;
+      body.position.y = -0.34;
+      body.position.z = 0;
+      leftLeg.rotation.x = -1.42;
+      rightLeg.rotation.x = -1.42;
+      leftLeg.rotation.z = -0.06;
+      rightLeg.rotation.z = 0.06;
+      leftKnee.rotation.x = 1.44;
+      rightKnee.rotation.x = 1.44;
+      leftArm.rotation.x = -0.32;
+      rightArm.rotation.x = -0.32;
+      leftArm.rotation.z = -0.08;
+      rightArm.rotation.z = 0.08;
+      leftElbow.rotation.x = -0.42;
+      rightElbow.rotation.x = -0.42;
+      head.rotation.x = 0.04;
+      head.rotation.y = Math.sin(idlePhase * 0.3) * 0.22;
       syncWeaponOrientation(false);
       return;
     }
@@ -1767,7 +1831,22 @@ export function createVehicleMesh(type: VehicleType, colorHex?: number, isTaxi =
 
     const handlebar = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.78, 14), trimMat);
     handlebar.rotation.z = Math.PI / 2;
-    handlebar.position.set(0, 1.06, l * 0.24);
+    handlebar.position.set(0, 1.09, l * 0.19);
+
+    // Rubber handlebar grips & rider chrome footpegs aligned with sportbike seating posture
+    const gripGeo = new THREE.CylinderGeometry(0.032, 0.032, 0.16, 12);
+    gripGeo.rotateZ(Math.PI / 2);
+    const gripL = new THREE.Mesh(gripGeo, trimMat);
+    gripL.position.set(-0.34, 1.09, l * 0.19);
+    const gripR = gripL.clone();
+    gripR.position.x = 0.34;
+
+    const pegGeo = new THREE.CylinderGeometry(0.022, 0.022, 0.16, 10);
+    pegGeo.rotateZ(Math.PI / 2);
+    const footpegL = new THREE.Mesh(pegGeo, chromeMat);
+    footpegL.position.set(-0.30, 0.385, -0.25);
+    const footpegR = footpegL.clone();
+    footpegR.position.x = 0.30;
 
     const motoHeadlight = new THREE.Mesh(new RoundedBoxGeometry(0.32, 0.15, 0.1, 2, 0.04), headlightMat);
     motoHeadlight.position.set(0, 0.9, l * 0.44);
@@ -1792,6 +1871,10 @@ export function createVehicleMesh(type: VehicleType, colorHex?: number, isTaxi =
       forkL,
       forkR,
       handlebar,
+      gripL,
+      gripR,
+      footpegL,
+      footpegR,
       motoHeadlight,
       motoTail,
       mPipeL,
