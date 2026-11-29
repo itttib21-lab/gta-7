@@ -55,6 +55,75 @@ export interface GamePushAnalytics {
   goal?: (event: string, value?: string | number) => void;
 }
 
+// Official GamePush Channels API (https://docs.gamepush.com/docs/channels/)
+export interface GamePushChannelInfo {
+  id: number;
+  name?: string;
+  description?: string;
+  tags?: string[];
+  capacity?: number;
+  membersCount?: number;
+  private?: boolean;
+  visible?: boolean;
+  hasPassword?: boolean;
+  isJoined?: boolean;
+  ownerId?: number;
+}
+
+export interface GamePushChannelsAPI {
+  fetchChannel?: (query: { channelId: number }) => Promise<GamePushChannelInfo>;
+  fetchChannels?: (filter?: {
+    ids?: number[];
+    tags?: string[];
+    search?: string;
+    onlyJoined?: boolean;
+    onlyOwned?: boolean;
+    limit?: number;
+    offset?: number;
+  }) => Promise<{ items?: GamePushChannelInfo[]; canLoadMore?: boolean } | GamePushChannelInfo[]>;
+  createChannel?: (opts: {
+    template?: string | number;
+    tags?: string[];
+    capacity?: number;
+    name?: string;
+    description?: string;
+    private?: boolean;
+    visible?: boolean;
+    password?: string;
+  }) => Promise<GamePushChannelInfo>;
+  join?: (opts: { channelId: number; password?: string }) => Promise<unknown>;
+  leave?: (opts: { channelId: number }) => Promise<unknown>;
+  on?: (event: string, cb: (...args: unknown[]) => void) => void;
+  off?: (event: string, cb: (...args: unknown[]) => void) => void;
+}
+
+// Official GamePush Multiplayer API (https://docs.gamepush.com/docs/multiplayer/)
+export interface GamePushMultiplayerMessage {
+  eventName: string;
+  senderId: number | string;
+  data: unknown;
+  timestamp?: number;
+}
+
+export interface GamePushMultiplayerAPI {
+  isConnected?: boolean;
+  isHost?: boolean;
+  connectedPlayers?: Array<{ id?: number | string; playerId?: number | string; name?: string; ping?: number }>;
+  networkStats?: { ping?: number; rtt?: number; latency?: number };
+  connect?: (opts: { channelId: number }) => Promise<unknown>;
+  disconnect?: (opts?: { channelId?: number }) => Promise<unknown>;
+  setMode?: (mode: 'smooth' | 'fast') => void;
+  sendMessage?: (
+    eventName: string,
+    data: unknown,
+    targetOrOpts?: 'all' | number | string | { target?: 'all' | number | string; echo?: boolean }
+  ) => void;
+  onMessage?: (cb: (msg: GamePushMultiplayerMessage) => void) => void;
+  offMessage?: (cb: (msg: GamePushMultiplayerMessage) => void) => void;
+  on?: (event: string, cb: (...args: unknown[]) => void) => void;
+  off?: (event: string, cb: (...args: unknown[]) => void) => void;
+}
+
 export interface GamePushSDK {
   language?: string;
   isMobile?: boolean;
@@ -62,6 +131,8 @@ export interface GamePushSDK {
   platform?: GamePushPlatform;
   player: GamePushPlayer;
   ads: GamePushAds;
+  channels?: GamePushChannelsAPI;
+  multiplayer?: GamePushMultiplayerAPI;
   achievements?: GamePushAchievements;
   app?: GamePushApp;
   analytics?: GamePushAnalytics;
@@ -112,6 +183,7 @@ export class GamePushBridge {
   private lastCloudSaveMs = 0;
   private lastScore = -1;
   private reviewRequested = false;
+  private readyWaiters: Array<(sdk: GamePushSDK) => void> = [];
 
   public isReady = false;
   public lang = 'ru';
@@ -193,6 +265,17 @@ export class GamePushBridge {
     this.platformType = String(gp.platform?.type || 'NONE').toUpperCase();
     if (gp.language) {
       this.lang = gp.language.toLowerCase().slice(0, 2);
+    }
+
+    if (this.readyWaiters.length > 0) {
+      const waiters = this.readyWaiters.splice(0, this.readyWaiters.length);
+      for (const fn of waiters) {
+        try {
+          fn(gp);
+        } catch {
+          // ignore
+        }
+      }
     }
 
     // Bind mandatory pause/resume & ad lifecycle listeners
@@ -404,6 +487,55 @@ export class GamePushBridge {
     } catch {
       // ignore
     }
+  }
+
+  /** Returns the live GamePush SDK instance when initialized (used by GamePush Multiplayer). */
+  public getRawSdk(): GamePushSDK | null {
+    return this.gp;
+  }
+
+  /** True when GamePush SDK is active and exposes both `gp.multiplayer` and `gp.channels`. */
+  public hasMultiplayerSupport(): boolean {
+    return Boolean(this.gp?.multiplayer?.connect && this.gp?.channels);
+  }
+
+  public getPlayerId(): number | string | null {
+    return this.gp?.player?.id ?? null;
+  }
+
+  public getPlayerName(): string | null {
+    const raw = this.gp?.player?.name;
+    if (typeof raw === 'string' && raw.trim()) return raw.trim().slice(0, 18);
+    return null;
+  }
+
+  /** Waits briefly for GamePush SDK to finish loading if still booting, then returns `gp` or null. */
+  public async ensureSdkReady(timeoutMs = 4500): Promise<GamePushSDK | null> {
+    if (this.gp && this.isReady) return this.gp;
+    if (typeof window !== 'undefined' && window.__gpInstance && !this.attached) {
+      await this.attach(window.__gpInstance);
+      return this.gp;
+    }
+    if (this.gp) return this.gp;
+
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = (sdk: GamePushSDK | null) => {
+        if (settled) return;
+        settled = true;
+        resolve(sdk);
+      };
+      const timer = setTimeout(() => {
+        const idx = this.readyWaiters.indexOf(onReady);
+        if (idx >= 0) this.readyWaiters.splice(idx, 1);
+        done(this.gp);
+      }, timeoutMs);
+      const onReady = (sdk: GamePushSDK) => {
+        clearTimeout(timer);
+        done(sdk);
+      };
+      this.readyWaiters.push(onReady);
+    });
   }
 }
 

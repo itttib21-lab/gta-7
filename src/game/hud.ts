@@ -291,7 +291,7 @@ export class HudManager {
   private lastHasStoryBook = false;
   private unlockedAchievements: Set<AchievementId> = new Set();
   private chatInputOpen = false;
-  private mpDraftMode: MpTransportMode = 'quick_cloud';
+  private mpDraftMode: MpTransportMode = 'gamepush';
   private mpDraftRoom = 'SANTA-VERA';
   private mpDraftName = '';
   private mpDraftCustomUrl = '';
@@ -941,12 +941,10 @@ export class HudManager {
     this.mobileControlsEl.classList.toggle('hidden', !enabled || this.currentMode !== 'playing');
   }
 
-  public setYandexPlatformMode(isYandex: boolean): void {
-    if (isYandex) {
-      this.mpHudBtnEl.classList.add('hidden');
-      const menuMpBtn = this.root.querySelector('#btn-menu-mp');
-      if (menuMpBtn) menuMpBtn.classList.add('hidden');
-    }
+  public setYandexPlatformMode(hideMultiplayer: boolean): void {
+    this.mpHudBtnEl.classList.toggle('hidden', hideMultiplayer);
+    const menuMpBtn = this.root.querySelector('#btn-menu-mp');
+    if (menuMpBtn) menuMpBtn.classList.toggle('hidden', hideMultiplayer);
   }
 
   private bindMobileTouchControls(): void {
@@ -2995,9 +2993,14 @@ export class HudManager {
 
     const modeOptions: { id: MpTransportMode; label: string; desc: string }[] = [
       {
+        id: 'gamepush',
+        label: '🎮 GamePush',
+        desc: 'Официальный мультиплеер GamePush (Каналы + Комнаты) — Яндекс Игры, VK Play, CrazyGames и ПК! Введи код комнаты или ID канала.',
+      },
+      {
         id: 'quick_cloud',
-        label: '⚡ Быстрый онлайн',
-        desc: 'Самый лёгкий способ! Без сервера и настроек — работает на разных ПК и даже из файла VERA_NOIR_PLAY.html!',
+        label: '⚡ Облако + P2P',
+        desc: 'Резервный онлайн без сервера — работает на разных ПК и даже из локального файла VERA_NOIR_PLAY.html!',
       },
       { id: 'auto_ws', label: '🌐 Сервер сайта', desc: 'Встроенный WebSocket сервер (для LAN / локального npm run dev)' },
       { id: 'local_tabs', label: '🖥 Вкладки ПК', desc: 'Без интернета — открой игру во 2-й вкладке этого же браузера' },
@@ -3136,6 +3139,16 @@ export class HudManager {
         </div>
 
         ${
+          this.mpDraftMode === 'gamepush'
+            ? `
+          <div class="mp-empty-hint" style="margin:8px 0 4px;border-color:rgba(74,222,128,.35);background:rgba(20,83,45,.22);color:#dcfce7">
+            🎮 <b>GamePush Multiplayer:</b> использует каналы GamePush (шаблон <code>vera_room</code> или общий публичный канал проекта). Можно ввести код комнаты (<code>SANTA-VERA</code>) или напрямую числовой <b>ID канала</b>.
+          </div>
+        `
+            : ''
+        }
+
+        ${
           this.mpDraftMode === 'custom_ws'
             ? `
           <div class="setting-row">
@@ -3169,7 +3182,7 @@ export class HudManager {
       this.mpBodyEl.querySelector('#btn-mp-copy-link')?.addEventListener('click', () => {
         const url = new URL(window.location.href);
         url.searchParams.set('room', snap.roomCode);
-        if (snap.mode === 'auto_ws' || snap.mode === 'quick_cloud') {
+        if (snap.mode === 'gamepush' || snap.mode === 'auto_ws' || snap.mode === 'quick_cloud') {
           url.searchParams.set('mp', snap.mode);
         }
         navigator.clipboard?.writeText(url.toString()).catch(() => {});

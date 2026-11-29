@@ -723,9 +723,9 @@ export class Game {
       if (inviteRoom && inviteRoom.trim()) {
         const mpParam = params.get('mp');
         const inviteMode: MpTransportMode =
-          mpParam === 'auto_ws' || mpParam === 'local_tabs' || mpParam === 'quick_cloud'
+          mpParam === 'gamepush' || mpParam === 'auto_ws' || mpParam === 'local_tabs' || mpParam === 'quick_cloud'
             ? mpParam
-            : 'quick_cloud';
+            : 'gamepush';
         const savedName = this.mp.getHudSnapshot().playerName;
         this.connectMultiplayer({
           mode: inviteMode,
@@ -2270,7 +2270,8 @@ export class Game {
 
     const syncPlatformState = async () => {
       this.hud.setTouchControlsEnabled(yandexSdk.isMobileOrTablet);
-      this.hud.setYandexPlatformMode(yandexSdk.isYandexPlatform);
+      // Keep Multiplayer visible when running on GamePush (official GamePush Multiplayer is platform-approved)
+      this.hud.setYandexPlatformMode(yandexSdk.isYandexPlatform && !yandexSdk.isGamePushPlatform);
       // Apply GamePush / Yandex environment language if player hasn't manually picked one yet
       applyEnvironmentDefaultLanguage(yandexSdk.lang);
       this.hud.syncLanguageButtons();

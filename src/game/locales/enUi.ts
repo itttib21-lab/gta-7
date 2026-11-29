@@ -456,9 +456,25 @@ export const EN_UI: Record<string, string> = {
   'Очистить сохранение': 'Clear Save',
 
   // === MULTIPLAYER MODAL ===
+  '🎮 GamePush': '🎮 GamePush',
+  'Официальный мультиплеер GamePush (Каналы + Комнаты) — Яндекс Игры, VK Play, CrazyGames и ПК! Введи код комнаты или ID канала.':
+    'Official GamePush Multiplayer (Channels + Rooms) — Yandex Games, VK Play, CrazyGames & PC! Enter a room code or Channel ID.',
+  '⚡ Облако + P2P': '⚡ Cloud + P2P',
+  'Резервный онлайн без сервера — работает на разных ПК и даже из локального файла VERA_NOIR_PLAY.html!':
+    'Fallback zero-setup online — works across PCs and even from offline VERA_NOIR_PLAY.html!',
   '⚡ Быстрый онлайн': '⚡ Quick Online',
   'Самый лёгкий способ! Без сервера и настроек — работает на разных ПК и даже из файла VERA_NOIR_PLAY.html!':
     'Easiest way! Zero setup — works across PCs and even from offline VERA_NOIR_PLAY.html!',
+  '🎮 Подключение к GamePush SDK...': '🎮 Connecting to GamePush SDK...',
+  '🎮 Подключение к GamePush Multiplayer...': '🎮 Connecting to GamePush Multiplayer...',
+  '👑 Вы стали хостом комнаты GamePush!': '👑 You are now the GamePush room host!',
+  '👑 Вы теперь хост комнаты (симуляция мира на вас)': '👑 You are now room host (world simulation migrated to you)',
+  '🔄 Хост комнаты передан другому игроку.': '🔄 Room host migrated to another player.',
+  'Соединение с GamePush Multiplayer прервано': 'Disconnected from GamePush Multiplayer',
+  'GamePush SDK не загружен (откройте игру на платформе или используйте «⚡ Облако + P2P»)':
+    'GamePush SDK not loaded (open on platform or switch to "⚡ Cloud + P2P")',
+  'Модуль GamePush Multiplayer недоступен в текущей сборке SDK — проверьте включение «Мультиплеер» в панели GamePush':
+    'GamePush Multiplayer module unavailable — enable "Multiplayer" in GamePush dashboard',
   '🌐 Сервер сайта': '🌐 Site Server',
   'Встроенный WebSocket сервер (для LAN / локального npm run dev)': 'Built-in WebSocket server (for LAN / local npm run dev)',
   '🖥 Вкладки ПК': '🖥 Browser Tabs',

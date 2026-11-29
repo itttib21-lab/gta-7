@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OUTFIT_STYLES, VEHICLE_SPECS } from './constants';
+import { GamePushMultiplayerTransport } from './gamepushMultiplayer';
 import { MqttWsClient } from './mqtt-ws';
 import { P2PRtcMesh, RtcSignalPayload } from './p2p-rtc';
 import { CharacterRig, createCharacterMesh, createVehicleMesh, VehicleRig } from './models';
@@ -315,6 +316,9 @@ export class MultiplayerManager {
   private bc: BroadcastChannel | null = null;
   private mqtt: MqttWsClient | null = null;
   private rtc: P2PRtcMesh | null = null;
+  private gpMp: GamePushMultiplayerTransport | null = null;
+  private gpChannelId: number | null = null;
+  private gpDedicatedChannel = true;
   private cloudTopic = '';
   private selfJoinedAt = 0;
   private peerJoinedAt = new Map<string, number>();
@@ -324,7 +328,7 @@ export class MultiplayerManager {
 
   private connected = false;
   private connecting = false;
-  private mode: MpTransportMode = 'quick_cloud';
+  private mode: MpTransportMode = 'gamepush';
   private roomCode = 'SANTA-VERA';
   private playerName = `Агент-${Math.floor(100 + Math.random() * 899)}`;
   private customUrl = '';
@@ -539,11 +543,24 @@ export class MultiplayerManager {
   public getHudSnapshot(): MpHudSnapshot {
     const p2pCount = this.rtc ? this.rtc.getDirectPeerCount() : 0;
     const directPing = this.rtc ? this.rtc.getAverageDirectPing() : null;
-    const effectivePing = directPing !== null ? directPing : this.pingMs;
+    const gpPing = this.gpMp ? this.gpMp.getPingMs() : null;
+    const effectivePing =
+      this.mode === 'gamepush'
+        ? gpPing !== null
+          ? gpPing
+          : this.pingMs
+        : directPing !== null
+        ? directPing
+        : this.pingMs;
 
     let transportLabel = '🌐 Сервер';
-    if (this.mode === 'local_tabs') transportLabel = '🖥 Вкладки';
-    else if (this.mode === 'quick_cloud') transportLabel = p2pCount > 0 ? '⚡ P2P' : '☁️ Облако';
+    if (this.mode === 'gamepush') {
+      transportLabel = this.gpChannelId != null ? `🎮 GamePush #${this.gpChannelId}` : '🎮 GamePush';
+    } else if (this.mode === 'local_tabs') {
+      transportLabel = '🖥 Вкладки';
+    } else if (this.mode === 'quick_cloud') {
+      transportLabel = p2pCount > 0 ? '⚡ P2P' : '☁️ Облако';
+    }
 
     return {
       connected: this.connected,
@@ -590,6 +607,11 @@ export class MultiplayerManager {
       localStorage.setItem('vera_noir_mp_name', this.playerName);
     } catch {
       // ignore
+    }
+
+    if (this.mode === 'gamepush') {
+      this.connectGamePush(initialState);
+      return;
     }
 
     if (this.mode === 'quick_cloud') {
@@ -846,7 +868,180 @@ export class MultiplayerManager {
     client.connect();
   }
 
+  private wrapGamePushPayload(obj: Record<string, unknown>): Record<string, unknown> {
+    if (this.gpDedicatedChannel) return obj;
+    return { ...obj, _r: this.roomCode };
+  }
+
+  private applyGamePushHostBadge(hostId: string | null): void {
+    for (const r of this.remotes.values()) {
+      const nextHost = hostId !== null && r.id === hostId;
+      if (r.isHost !== nextHost) {
+        r.isHost = nextHost;
+        this.redrawNametag(r);
+      }
+    }
+  }
+
+  private connectGamePush(initialState: LocalPlayerNetSnapshot): void {
+    const palette = ['#05d9e8', '#ff2a6d', '#4ade80', '#facc15', '#c084fc', '#fb923c', '#38bdf8'];
+    this.selfId = `gp_${Math.random().toString(36).slice(2, 8)}`;
+    this.selfColor = palette[Math.floor(Math.random() * palette.length)];
+    this.selfJoinedAt = Date.now();
+    this.peerJoinedAt.clear();
+    this.gpChannelId = null;
+    this.gpDedicatedChannel = true;
+    this.isHost = false;
+    this.connected = false;
+    this.connecting = true;
+    this.pingMs = 0;
+    this.statusText = '🎮 Подключение к GamePush Multiplayer...';
+    this.cb.onStateChange();
+
+    const transport = new GamePushMultiplayerTransport(this.roomCode, {
+      onStatus: (st) => {
+        if (this.gpMp !== transport) return;
+        this.statusText = st;
+        this.cb.onStateChange();
+      },
+      onConnect: (info) => {
+        if (this.gpMp !== transport) return;
+        this.selfId = info.playerId;
+        this.gpChannelId = info.channelId;
+        this.gpDedicatedChannel = info.dedicatedChannel;
+        // Adopt GamePush player name automatically if player hasn't customized one yet
+        if (info.playerName && /^Агент-\d+$/.test(this.playerName)) {
+          this.playerName = info.playerName;
+        }
+        this.isHost = info.dedicatedChannel ? info.isHost : true;
+        this.connected = true;
+        this.connecting = false;
+        this.pingMs = transport.getPingMs() ?? info.connectMs;
+        this.statusText = `🎮 GamePush #${info.channelId} • Комната ${this.roomCode}`;
+
+        // Announce presence & sync host flag to existing room members
+        this.sendReliableBroadcast({
+          type: 'tab_hello',
+          name: this.playerName,
+          color: this.selfColor,
+          joinedAt: this.selfJoinedAt,
+          isSdkHost: this.isHost,
+          state: this.lastLocalState || initialState,
+        });
+        if (this.gpDedicatedChannel && this.isHost) {
+          this.sendReliableBroadcast({ type: 'gp_host_sync', hostId: this.selfId });
+        }
+        transport.sendEchoPing(performance.now());
+
+        const chNote = info.dedicatedChannel
+          ? `канал GamePush #${info.channelId}`
+          : `общий канал GamePush #${info.channelId}`;
+        this.pushSystemChat(
+          `🎮 GamePush Multiplayer подключён (${chNote}, комната «${this.roomCode}»)${this.isHost ? ' • 👑 Вы хост' : ''}!`
+        );
+        this.cb.onToast(`🎮 GamePush: комната «${this.roomCode}» (#${info.channelId}) активна!`, '#4ade80');
+        this.cb.onStateChange();
+      },
+      onMessage: (eventName, senderGpId, rawData) => {
+        if (this.gpMp !== transport) return;
+
+        // Echo ping measurement for live HUD latency when networkStats.ping isn't populated
+        if (eventName === 'gp_ping') {
+          const obj = (rawData && typeof rawData === 'object' ? rawData : null) as { ts?: number } | null;
+          if (obj && typeof obj.ts === 'number') {
+            const rtt = Math.max(1, Math.round(performance.now() - obj.ts));
+            this.pingMs = this.pingMs > 0 ? Math.round(this.pingMs * 0.65 + rtt * 0.35) : rtt;
+            this.cb.onStateChange();
+          }
+          return;
+        }
+
+        let msg: Record<string, unknown> | null = null;
+        if (typeof rawData === 'string') {
+          try {
+            msg = JSON.parse(rawData) as Record<string, unknown>;
+          } catch {
+            return;
+          }
+        } else if (rawData && typeof rawData === 'object') {
+          msg = rawData as Record<string, unknown>;
+        }
+        if (!msg) return;
+
+        // Room isolation when sharing a single public GamePush channel across multiple room codes
+        if (!this.gpDedicatedChannel && msg._r !== this.roomCode) {
+          return;
+        }
+
+        // Compact kinematic packet
+        if (eventName === 'p' || msg.t === 'p') {
+          const sid = String(msg.s || senderGpId || '');
+          if (!sid || sid === this.selfId) return;
+          this.applyCompactKinematics(sid, msg);
+          return;
+        }
+
+        const effectiveSender = String(msg.senderId || senderGpId || '');
+        if (!effectiveSender || effectiveSender === this.selfId) return;
+        if (!msg.senderId) {
+          msg = { ...msg, senderId: effectiveSender };
+        }
+
+        if (msg.type === 'gp_host_sync' && this.gpDedicatedChannel) {
+          const hostId = String(msg.hostId || '');
+          if (hostId) {
+            this.applyGamePushHostBadge(hostId);
+            this.cb.onStateChange();
+          }
+          return;
+        }
+
+        this.handleLocalTabMessage(msg);
+      },
+      onHostChange: (isHost, reason) => {
+        if (this.gpMp !== transport) return;
+        if (!this.gpDedicatedChannel) return;
+        const prevHost = this.isHost;
+        this.isHost = isHost;
+        if (isHost) {
+          if (!prevHost) {
+            this.clearSyncedWorld();
+            this.pushSystemChat('👑 Вы стали хостом комнаты GamePush!');
+            this.cb.onToast('👑 Вы теперь хост комнаты (симуляция мира на вас)', '#facc15');
+          }
+          this.applyGamePushHostBadge(null);
+          this.sendReliableBroadcast({ type: 'gp_host_sync', hostId: this.selfId });
+        } else if (prevHost && reason === 'becamePeer') {
+          this.pushSystemChat('🔄 Хост комнаты передан другому игроку.');
+        }
+        this.cb.onStateChange();
+      },
+      onDisconnect: (reason) => {
+        if (this.gpMp !== transport) return;
+        const wasConnected = this.connected;
+        this.gpMp = null;
+        this.gpChannelId = null;
+        this.connected = false;
+        this.connecting = false;
+        this.isHost = false;
+        this.activeCoopMissionTitle = null;
+        this.clearAllRemotes();
+        this.clearSyncedWorld();
+        this.statusText = reason;
+        this.cb.onToast(wasConnected ? `⚠️ ${reason}` : `❌ ${reason}`, '#f59e0b');
+        this.cb.onStateChange();
+      },
+    });
+
+    this.gpMp = transport;
+    void transport.connect();
+  }
+
   private recomputePeerHost(): void {
+    // On a dedicated GamePush room channel, GamePush SDK owns host election & host migration
+    if (this.gpMp && this.gpDedicatedChannel) {
+      return;
+    }
     let hostId = this.selfId;
     let earliest = this.selfJoinedAt || Number.MAX_SAFE_INTEGER;
     for (const [id, ts] of this.peerJoinedAt.entries()) {
@@ -930,6 +1125,27 @@ export class MultiplayerManager {
         // ignore
       }
     }
+    if (this.gpMp) {
+      const gpTransport = this.gpMp;
+      this.gpMp = null;
+      this.gpChannelId = null;
+      try {
+        if (gpTransport.isConnected()) {
+          gpTransport.send(
+            'm',
+            this.wrapGamePushPayload({
+              type: 'tab_bye',
+              senderId: this.selfId,
+              senderName: this.playerName,
+              name: this.playerName,
+            })
+          );
+        }
+        gpTransport.disconnect(true);
+      } catch {
+        // ignore
+      }
+    }
     if (this.mqtt) {
       const m = this.mqtt;
       this.mqtt = null;
@@ -971,10 +1187,10 @@ export class MultiplayerManager {
   }
 
   private isPeerBusMode(): boolean {
-    return this.bc !== null || this.mqtt !== null;
+    return this.bc !== null || this.mqtt !== null || this.gpMp !== null;
   }
 
-  /** Reliable broadcast: prefers direct WebRTC reliable channel for all covered peers, falls back to cloud/WS/BC */
+  /** Reliable broadcast: prefers GamePush Multiplayer / direct WebRTC reliable channel, falls back to cloud/WS/BC */
   private sendReliableBroadcast(payload: Record<string, unknown>): void {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(payload));
@@ -986,6 +1202,10 @@ export class MultiplayerManager {
       senderName: this.playerName,
       senderColor: this.selfColor,
     };
+    if (this.gpMp && this.connected) {
+      this.gpMp.send('m', this.wrapGamePushPayload(wrapped));
+      return;
+    }
     if (this.bc && this.connected) {
       this.bc.postMessage(wrapped);
       return;
@@ -1008,8 +1228,8 @@ export class MultiplayerManager {
     this.sendReliableBroadcast(payload);
   }
 
-  /** Compact ~65-byte kinematic array: [seq, x, y, z, yaw, vx, vz, speed, steer, flags] */
-  private buildCompactKinematics(st: LocalPlayerNetSnapshot): string {
+  /** Compact kinematic packet object: { t: 'p', s, q, d: [x, y, z, yaw, vx, vz, speed, steer, flags] } */
+  private buildCompactKinematicsObj(st: LocalPlayerNetSnapshot): Record<string, unknown> {
     const seq = this.outSeq++;
     const seatBits = ((st.seatIdx || 0) & 3) << 5;
     const flags =
@@ -1019,7 +1239,7 @@ export class MultiplayerManager {
       (st.vehicleNitro ? 8 : 0) |
       (st.leaningOut ? 16 : 0) |
       seatBits;
-    return JSON.stringify({
+    return {
       t: 'p',
       s: this.selfId,
       q: seq,
@@ -1034,7 +1254,12 @@ export class MultiplayerManager {
         Math.round(st.steer * 100) / 100,
         flags,
       ],
-    });
+    };
+  }
+
+  /** Compact ~65-byte serialized kinematic array */
+  private buildCompactKinematics(st: LocalPlayerNetSnapshot): string {
+    return JSON.stringify(this.buildCompactKinematicsObj(st));
   }
 
   private sendSlowMetaIfNeeded(st: LocalPlayerNetSnapshot, force = false): void {
@@ -1141,6 +1366,8 @@ export class MultiplayerManager {
 
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(msgObj));
+    } else if (this.gpMp && this.connected) {
+      this.gpMp.send('w', this.wrapGamePushPayload(msgObj));
     } else if (this.bc) {
       this.bc.postMessage(msgObj);
     } else if (this.mqtt && this.cloudTopic) {
@@ -1553,6 +1780,36 @@ export class MultiplayerManager {
             );
           }
         }
+      } else if (this.gpMp) {
+        const hasPeers = this.remotes.size > 0;
+        this.metaSyncAccum += dt;
+        const forceMeta = this.metaSyncAccum >= 2.8;
+        if (forceMeta) this.metaSyncAccum = 0;
+        this.sendSlowMetaIfNeeded(localState, forceMeta);
+
+        this.sendAccum += dt;
+        this.idleHeartbeatAccum += dt;
+        const fastTickDue = moved ? this.sendAccum >= 0.045 : this.idleHeartbeatAccum >= 0.65;
+        if (fastTickDue && hasPeers) {
+          this.sendAccum = 0;
+          if (!moved) this.idleHeartbeatAccum = 0;
+          this.lastSentX = localState.x;
+          this.lastSentZ = localState.z;
+          this.lastSentYaw = localState.yaw;
+          this.gpMp.send('p', this.wrapGamePushPayload(this.buildCompactKinematicsObj(localState)));
+        }
+
+        this.pingAccum += dt;
+        if (this.pingAccum >= 4.5) {
+          this.pingAccum = 0;
+          const nativePing = this.gpMp.getPingMs();
+          if (nativePing !== null) {
+            this.pingMs = nativePing;
+            this.cb.onStateChange();
+          } else {
+            this.gpMp.sendEchoPing(performance.now());
+          }
+        }
       } else {
         this.sendAccum += dt;
         this.idleHeartbeatAccum += dt;
@@ -1951,7 +2208,7 @@ export class MultiplayerManager {
         name: senderName,
         color: senderColor,
         kills: 0,
-        isHost: false,
+        isHost: Boolean(msg.isSdkHost),
         state: msg.state,
       });
       this.recomputePeerHost();
@@ -1962,6 +2219,7 @@ export class MultiplayerManager {
         name: this.playerName,
         color: this.selfColor,
         joinedAt: this.selfJoinedAt,
+        isSdkHost: this.isHost,
         state: this.lastLocalState,
       });
       this.pushSystemChat(`🟢 ${senderName} зашёл в комнату!`);
@@ -1978,7 +2236,7 @@ export class MultiplayerManager {
         name: senderName,
         color: senderColor,
         kills: 0,
-        isHost: false,
+        isHost: Boolean(msg.isSdkHost),
         state: msg.state,
       });
       this.recomputePeerHost();
