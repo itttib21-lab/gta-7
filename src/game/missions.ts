@@ -244,7 +244,7 @@ export class MissionManager {
     host.unlockWeapon('pistol', 140);
     host.grantArmor(60);
 
-    host.spawnVehicle('muscle', LANDMARKS.chinatownArch.x + 14, LANDMARKS.chinatownArch.z + 14, Math.PI, 'mission_ally', 0xf59e0b);
+    host.spawnVehicle('muscle', LANDMARKS.chinatownArch.x + 10, LANDMARKS.chinatownArch.z + 6, Math.PI, 'mission_ally', 0xf59e0b);
 
     const sx = 28;
     const sz = 290;
@@ -288,7 +288,7 @@ export class MissionManager {
     this.objectiveText = 'Взломай 1-й узел слежки «Эгида» у Федерального Банка (1 / 3)';
     this.subText = 'Тихая операция Вики: подъедь к голубому маяку и удерживай позицию 5 сек';
 
-    host.spawnVehicle('sports', LANDMARKS.vikiHideout.x + 16, LANDMARKS.vikiHideout.z + 10, Math.PI / 2, 'mission_ally', 0x05d9e8);
+    host.spawnVehicle('sports', LANDMARKS.vikiHideout.x + 35, LANDMARKS.vikiHideout.z + 5, Math.PI / 2, 'mission_ally', 0x05d9e8);
 
     host.queueDialogue([
       {
@@ -307,8 +307,8 @@ export class MissionManager {
       { x: 265, z: -345, label: 'Бульвар Виста-Хайтс' },
       { x: 175, z: -245, label: 'Спуск к Неон-Драйв' },
       { x: 245, z: -35, label: 'Казино Палас' },
-      { x: 385, z: 35, label: 'Золотой Мост (Восток)' },
-      { x: 525, z: 105, label: 'Остров Пальма-Кис' },
+      { x: 385, z: -140, label: 'Золотой Мост (Восток)' },
+      { x: 505, z: -85, label: 'Остров Пальма-Кис' },
       { x: 245, z: 185, label: 'Бэйсайд-Марина' },
       { x: 70, z: -35, label: 'Финиш: Клуб Мираж' },
     ];
@@ -530,7 +530,7 @@ export class MissionManager {
   private setupMission13(host: MissionHost): void {
     host.setWeather('storm');
     this.checkpoints = [
-      { x: 0, z: -70, label: 'Энергоузел 1: Торре-Веритас' },
+      { x: 0, z: -42, label: 'Энергоузел 1: Торре-Веритас' },
       { x: 105, z: -35, label: 'Энергоузел 2: Неон-Драйв' },
       { x: -70, z: -120, label: 'Энергоузел 3: Щит Банка' },
     ];
@@ -568,7 +568,7 @@ export class MissionManager {
     this.objectiveText = 'ФИНАЛ: В ураган перехвати броневик Виктора Красса «Цербер V12»!';
     this.subText = 'Красс бежит от Торре-Веритас к вертолёту в Порту — остановите его втроём!';
 
-    host.spawnVehicle('supercar', 12, -52, 0, 'mission_ally', 0xfacc15);
+    host.spawnVehicle('supercar', 12, -42, 0, 'mission_ally', 0xfacc15);
     host.grantArmor(100);
     host.unlockWeapon('rifle', 250);
     host.unlockWeapon('grenade', 10);
@@ -862,8 +862,8 @@ export class MissionManager {
         ]);
       }
     } else {
-      this.markers = [{ x: LANDMARKS.dannyBunker.x, z: LANDMARKS.dannyBunker.z, radius: 6.5, color: 0xfacc15, type: 'goto', label: 'Бункер Дэнни' }];
-      if (this.distToAnyPlayer(host, LANDMARKS.dannyBunker.x, LANDMARKS.dannyBunker.z) < 11.5) {
+      this.markers = [{ x: LANDMARKS.dannyBunker.x, z: LANDMARKS.dannyBunker.z - 14, radius: 6.5, color: 0xfacc15, type: 'goto', label: 'Бункер Дэнни' }];
+      if (this.distToAnyPlayer(host, LANDMARKS.dannyBunker.x, LANDMARKS.dannyBunker.z - 14) < 11.5) {
         host.setWantedLevel(0);
         host.unlockWeapon('rifle', 160);
         this.completeActiveMission(host);
@@ -886,8 +886,8 @@ export class MissionManager {
         this.subText = 'Отрывайся от патрулей на бронетраке «Голиаф 6x6»';
       }
     } else {
-      this.markers = [{ x: LANDMARKS.dannyBunker.x, z: LANDMARKS.dannyBunker.z, radius: 6.0, color: 0x4ade80, type: 'goto', label: 'Бункер Дэнни' }];
-      if (this.distToAnyPlayer(host, LANDMARKS.dannyBunker.x, LANDMARKS.dannyBunker.z) < 11.0) {
+      this.markers = [{ x: LANDMARKS.dannyBunker.x, z: LANDMARKS.dannyBunker.z - 14, radius: 6.0, color: 0x4ade80, type: 'goto', label: 'Бункер Дэнни' }];
+      if (this.distToAnyPlayer(host, LANDMARKS.dannyBunker.x, LANDMARKS.dannyBunker.z - 14) < 11.0) {
         host.setWantedLevel(0);
         this.completeActiveMission(host);
       }
@@ -1113,8 +1113,8 @@ export class MissionManager {
         this.subText = 'Хватай бронетрак «Голиаф 6x6» и уходи на северо-запад!';
       }
     } else {
-      this.markers = [{ x: LANDMARKS.dannyBunker.x, z: LANDMARKS.dannyBunker.z, radius: 7.0, color: 0x4ade80, type: 'goto', label: 'Бункер Дэнни' }];
-      if (this.distToAnyPlayer(host, LANDMARKS.dannyBunker.x, LANDMARKS.dannyBunker.z) < 12.0) {
+      this.markers = [{ x: LANDMARKS.dannyBunker.x, z: LANDMARKS.dannyBunker.z - 14, radius: 7.0, color: 0x4ade80, type: 'goto', label: 'Бункер Дэнни' }];
+      if (this.distToAnyPlayer(host, LANDMARKS.dannyBunker.x, LANDMARKS.dannyBunker.z - 14) < 12.0) {
         host.setWantedLevel(0);
         this.completeActiveMission(host);
       }

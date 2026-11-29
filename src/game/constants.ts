@@ -1086,7 +1086,7 @@ export const MISSIONS: MissionDef[] = [
     protagonist: 'danny',
     giver: 'danny',
     giverName: 'Дэнни «Кэш» Ковач',
-    startPos: { x: -332, z: -12 },
+    startPos: { x: -346, z: -12 },
     rewardCash: 9200,
     unlockText: 'Воздушный коридор картеля перекрыт • Открыт путь к Виста-Хайтс',
     description:
@@ -1102,7 +1102,7 @@ export const MISSIONS: MissionDef[] = [
     protagonist: 'viki',
     giver: 'elena',
     giverName: 'Елена Вега',
-    startPos: { x: 265, z: -395 },
+    startPos: { x: 265, z: -372 },
     rewardCash: 10500,
     unlockText: 'Добыт биометрический ключ от ячейки №01 «Санта-Вера Федерал»',
     description:
@@ -1168,7 +1168,7 @@ export const MISSIONS: MissionDef[] = [
     protagonist: 'danny',
     giver: 'dima',
     giverName: 'Дима «Гаечный»',
-    startPos: { x: 0, z: -70 },
+    startPos: { x: 0, z: -42 },
     rewardCash: 45000,
     unlockText: '🏆 СЮЖЕТ ПРОЙДЕН! Все герои свободны • Открыты 6 пост-сюжетных контрактов!',
     description:
