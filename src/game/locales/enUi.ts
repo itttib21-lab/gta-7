@@ -789,6 +789,8 @@ export const EN_UI: Record<string, string> = {
   'В Северной Ривьере открылся Мега-Молл «Вайс-Пойнт Плаза» и отель «Оушен-Вью»!': 'Vice Point Plaza Mega-Mall and Ocean View Hotel just opened in North Riviera!',
   'Разговор на улице': 'Street Chat',
   '💡 Фары и подсветка ВКЛ [L]': '💡 Headlights & Neon ON [L]',
+  '💡 Ближний свет и подсветка ВКЛ [L]': '💡 Low Beams & Neon ON [L]',
+  '🔦 Дальний свет ВКЛ [L]': '🔦 High Beams ON [L]',
   '🌑 Фары и подсветка ВЫКЛ [L]': '🌑 Headlights & Neon OFF [L]',
   '🎥 Камера: Классическая': '🎥 Camera: Classic',
   '🎥 Камера: Ближний экшн': '🎥 Camera: Close Action',

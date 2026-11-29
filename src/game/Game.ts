@@ -346,7 +346,11 @@ export class Game {
   private sittingHealTimer = 0;
   private npcTalkCooldown = 0;
   private activeTalkingNpc: { actor: Actor; timer: number } | null = null;
-  private customHeadlightsForced: boolean | null = null;
+  private customHeadlightsMode: 'auto' | 'off' | 'low' | 'high' = 'auto';
+  private lastHeadlightVehicle: Vehicle | null = null;
+  private playerHeadlightL!: THREE.SpotLight;
+  private playerHeadlightR!: THREE.SpotLight;
+  private playerHeadlightFill!: THREE.PointLight;
   private cameraViewMode: 0 | 1 | 2 = 0;
   private lootedBuildings: Set<string> = new Set();
   private combatVoiceCooldown = 0;
@@ -449,6 +453,20 @@ export class Game {
     const textures = createTextureLibrary();
     this.world = new CityWorld(this.scene, textures);
     this.particles = new ParticleSystem(this.scene);
+
+    // Pre-allocated real-time 3D Headlight SpotLights + near-bumper fill light for player's vehicle
+    // (kept permanently in scene at intensity=0 when off so WebGL never stalls recompiling shaders!)
+    this.playerHeadlightL = new THREE.SpotLight(0xfff4d6, 0, 62, 0.56, 0.78, 1.25);
+    this.playerHeadlightR = new THREE.SpotLight(0xfff4d6, 0, 62, 0.56, 0.78, 1.25);
+    this.playerHeadlightFill = new THREE.PointLight(0xfff4d6, 0, 15, 1.45);
+    this.scene.add(
+      this.playerHeadlightL,
+      this.playerHeadlightL.target,
+      this.playerHeadlightR,
+      this.playerHeadlightR.target,
+      this.playerHeadlightFill
+    );
+
     this.audio = new AudioSystem();
     this.missions = new MissionManager();
     this.cutscenes = new CutsceneManager(this.scene);
@@ -2125,6 +2143,9 @@ export class Game {
     this.freeRoamMode = false;
     this.unlockedProtagonists = new Set(['mateo']);
     this.sittingBench = null;
+    this.lastHeadlightVehicle = null;
+    this.customHeadlightsMode = 'auto';
+    this.disablePlayerHeadlightSpots();
     this.missions.completedMissions.clear();
     this.completedSideMissions.clear();
     this.collectedBriefcases.clear();
@@ -2318,6 +2339,9 @@ export class Game {
     this.mode = newMode;
     this.hud.setMode(newMode);
     yandexSdk.setGameplayActive(newMode === 'playing' && !this.platformPaused);
+    if (newMode === 'menu' || newMode === 'cutscene') {
+      this.disablePlayerHeadlightSpots();
+    }
     if (newMode !== 'playing') {
       this.keys.clear();
       this.mouseDown = false;
@@ -3824,15 +3848,35 @@ export class Game {
   }
 
   private toggleVehicleLights(): void {
-    if (!this.player.vehicle) return;
-    const currentlyOn =
-      this.customHeadlightsForced !== null ? this.customHeadlightsForced : this.world.nightFactor > 0.28;
-    this.customHeadlightsForced = !currentlyOn;
+    const v = this.player.vehicle;
+    if (!v) return;
+    const fogBoost =
+      this.world.weather === 'fog'
+        ? 0.9
+        : this.world.weather === 'storm'
+        ? 0.85
+        : this.world.weather === 'rain'
+        ? 0.55
+        : 0;
+    const currentEffective: 'off' | 'low' | 'high' =
+      this.customHeadlightsMode !== 'auto'
+        ? this.customHeadlightsMode
+        : this.world.nightFactor > 0.22 || fogBoost > 0.25
+        ? 'low'
+        : 'off';
+
+    // Cycle: Off -> Low Beam -> High Beam -> Off
+    if (currentEffective === 'off') {
+      this.customHeadlightsMode = 'low';
+      this.hud.showToast('💡 Ближний свет и подсветка ВКЛ [L]', '#fde047');
+    } else if (currentEffective === 'low') {
+      this.customHeadlightsMode = 'high';
+      this.hud.showToast('🔦 Дальний свет ВКЛ [L]', '#7dd3fc');
+    } else {
+      this.customHeadlightsMode = 'off';
+      this.hud.showToast('🌑 Фары и подсветка ВЫКЛ [L]', '#94a3b8');
+    }
     this.audio.playUiClick();
-    this.hud.showToast(
-      this.customHeadlightsForced ? '💡 Фары и подсветка ВКЛ [L]' : '🌑 Фары и подсветка ВЫКЛ [L]',
-      this.customHeadlightsForced ? '#fde047' : '#94a3b8'
-    );
   }
 
   private cycleCameraView(): void {
@@ -5842,6 +5886,7 @@ export class Game {
     }
 
     if (this.mode === 'cutscene') {
+      this.disablePlayerHeadlightSpots();
       const snap = this.cutscenes.update(dt, this.elapsed, this.camera, this.world);
       this.hud.updateCutscene(snap);
       const spokenKey = snap.active && snap.subtitle ? `${snap.chapterLabel}:${snap.shotIndex}:${snap.subtitle}` : '';
@@ -6518,18 +6563,33 @@ export class Game {
     const px = insideRoom ? this.interiors.returnPos.x : this.player.x;
     const pz = insideRoom ? this.interiors.returnPos.z : this.player.z;
     const guestMirror = this.mp.isGuestMirrorMode();
+    const fogBoost =
+      this.world.weather === 'fog'
+        ? 0.9
+        : this.world.weather === 'storm'
+        ? 0.85
+        : this.world.weather === 'rain'
+        ? 0.55
+        : 0;
+
+    if (this.player.vehicle) {
+      this.lastHeadlightVehicle = this.player.vehicle;
+    }
 
     for (let vi = 0; vi < this.vehicles.length; vi++) {
       const v = this.vehicles[vi];
-      const effectiveNight =
-        v === this.player.vehicle && this.customHeadlightsForced !== null
-          ? this.customHeadlightsForced
-            ? 1.0
-            : 0.0
-          : this.world.nightFactor;
-      if (v === this.player.vehicle) {
+      const isPlayerCar = v === this.player.vehicle;
+      const isRecentPlayerCar =
+        !isPlayerCar &&
+        v === this.lastHeadlightVehicle &&
+        !v.destroyed &&
+        Math.hypot(v.x - px, v.z - pz) < 42;
+      const forcedMode =
+        isPlayerCar || isRecentPlayerCar ? this.customHeadlightsMode : 'auto';
+
+      if (isPlayerCar) {
         v.rig.root.visible = true;
-        v.setNightFactor(effectiveNight);
+        v.setHeadlights(this.world.nightFactor, { forcedMode, fogBoost, isPlayerCar: true });
         continue;
       }
 
@@ -6557,7 +6617,11 @@ export class Game {
         continue;
       }
       if (!v.rig.root.visible) v.rig.root.visible = true;
-      v.setNightFactor(effectiveNight);
+      v.setHeadlights(this.world.nightFactor, {
+        forcedMode,
+        fogBoost,
+        isPlayerCar: isRecentPlayerCar,
+      });
 
       // Freeze traffic/police vehicle AI while player is actively yanking open its door!
       if (this.carjackState && this.carjackState.vehicle === v) {
@@ -6668,6 +6732,111 @@ export class Game {
         }
       }
     }
+
+    this.syncPlayerHeadlightSpots(insideRoom);
+  }
+
+  private disablePlayerHeadlightSpots(): void {
+    this.playerHeadlightL.intensity = 0;
+    this.playerHeadlightR.intensity = 0;
+    this.playerHeadlightFill.intensity = 0;
+  }
+
+  private syncPlayerHeadlightSpots(insideRoom: boolean): void {
+    if (insideRoom || this.mode !== 'playing') {
+      this.disablePlayerHeadlightSpots();
+      return;
+    }
+
+    // Real-time SpotLights follow the active player car (or the recently parked player car if player stands nearby!)
+    let srcCar: Vehicle | null = this.player.vehicle;
+    if (!srcCar && this.lastHeadlightVehicle && !this.lastHeadlightVehicle.destroyed) {
+      const dist = Math.hypot(this.lastHeadlightVehicle.x - this.player.x, this.lastHeadlightVehicle.z - this.player.z);
+      if (dist < 42 && this.lastHeadlightVehicle.headlightState !== 'off') {
+        srcCar = this.lastHeadlightVehicle;
+      }
+    }
+
+    if (!srcCar || srcCar.destroyed || srcCar.headlightState === 'off' || srcCar.lastHeadlightStrength <= 0.02) {
+      this.disablePlayerHeadlightSpots();
+      return;
+    }
+
+    const hr = srcCar.rig.headlightRig;
+    const high = srcCar.headlightState === 'high';
+    const strength = srcCar.lastHeadlightStrength;
+    const fwdX = Math.sin(srcCar.yaw);
+    const fwdZ = Math.cos(srcCar.yaw);
+    const rightX = Math.cos(srcCar.yaw);
+    const rightZ = -Math.sin(srcCar.yaw);
+    const pitch = srcCar.rig.bodyGroup.rotation.x;
+
+    // Position lamps cleanly at the actual 3D headlight lenses of the current vehicle
+    const mountDist = hr.mountZ + 0.14;
+    const mountY = srcCar.y + hr.mountY + 0.08;
+    const aimDist = high ? 34 : 20;
+    const baseAimY = high ? srcCar.y + hr.mountY * 0.72 : Math.max(0.05, srcCar.y + 0.12);
+    const aimY = Math.max(-0.5, baseAimY - Math.sin(pitch) * aimDist * 0.55);
+
+    const lightDist = high ? 86 : 58;
+    const lightAngle = high ? 0.52 : 0.6;
+    const lightPenumbra = high ? 0.66 : 0.8;
+    const useSingleSpot = hr.isSingle || this.settings.graphicsQuality === 'ultra_fps';
+    const perLampIntensity = (high ? 64 : 36) * strength * (useSingleSpot ? 1.5 : 1.0);
+
+    this.playerHeadlightL.color.setHex(hr.tintHex);
+    this.playerHeadlightL.distance = lightDist;
+    this.playerHeadlightL.angle = lightAngle;
+    this.playerHeadlightL.penumbra = lightPenumbra;
+    this.playerHeadlightL.intensity = perLampIntensity;
+
+    if (useSingleSpot) {
+      const lx = srcCar.x + fwdX * mountDist;
+      const lz = srcCar.z + fwdZ * mountDist;
+      this.playerHeadlightL.position.set(lx, mountY, lz);
+      this.playerHeadlightL.target.position.set(lx + fwdX * aimDist, aimY, lz + fwdZ * aimDist);
+      this.playerHeadlightL.target.updateMatrixWorld();
+      this.playerHeadlightR.intensity = 0;
+    } else {
+      const off = hr.offsetX;
+      const spread = high ? 1.85 : 2.35;
+      // Left lamp
+      const lx = srcCar.x + fwdX * mountDist - rightX * off;
+      const lz = srcCar.z + fwdZ * mountDist - rightZ * off;
+      this.playerHeadlightL.position.set(lx, mountY, lz);
+      this.playerHeadlightL.target.position.set(
+        lx + fwdX * aimDist - rightX * spread,
+        aimY,
+        lz + fwdZ * aimDist - rightZ * spread
+      );
+      this.playerHeadlightL.target.updateMatrixWorld();
+
+      // Right lamp
+      const rx = srcCar.x + fwdX * mountDist + rightX * off;
+      const rz = srcCar.z + fwdZ * mountDist + rightZ * off;
+      this.playerHeadlightR.color.setHex(hr.tintHex);
+      this.playerHeadlightR.distance = lightDist;
+      this.playerHeadlightR.angle = lightAngle;
+      this.playerHeadlightR.penumbra = lightPenumbra;
+      this.playerHeadlightR.intensity = perLampIntensity;
+      this.playerHeadlightR.position.set(rx, mountY, rz);
+      this.playerHeadlightR.target.position.set(
+        rx + fwdX * aimDist + rightX * spread,
+        aimY,
+        rz + fwdZ * aimDist + rightZ * spread
+      );
+      this.playerHeadlightR.target.updateMatrixWorld();
+    }
+
+    // Soft local fill light right in front of the front bumper so the road 0-8m ahead has smooth illumination
+    this.playerHeadlightFill.color.setHex(hr.tintHex);
+    this.playerHeadlightFill.distance = high ? 18 : 14;
+    this.playerHeadlightFill.intensity = (high ? 11.5 : 7.5) * strength;
+    this.playerHeadlightFill.position.set(
+      srcCar.x + fwdX * (mountDist + 2.8),
+      srcCar.y + Math.max(0.95, hr.mountY + 0.2),
+      srcCar.z + fwdZ * (mountDist + 2.8)
+    );
   }
 
   private deployPoliceCrewFromVehicle(v: Vehicle): void {

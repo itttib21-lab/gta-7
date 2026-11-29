@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { LANE_OFFSET, ROAD_COORDS, VEHICLE_SPECS } from './constants';
-import { createVehicleMesh, VehicleRig } from './models';
+import { applyVehicleHeadlightVisuals, createVehicleMesh, VehicleRig } from './models';
 import { ParticleSystem } from './particles';
 import { VehicleSpec, VehicleType } from './types';
 import { CityWorld } from './world';
@@ -1223,16 +1223,61 @@ export class Vehicle {
     return false;
   }
 
+  public headlightState: 'off' | 'low' | 'high' = 'off';
+  public lastHeadlightStrength = 0;
+  private isBrakingNow = false;
+
+  public setHeadlights(
+    nightFactor: number,
+    opts?: { forcedMode?: 'auto' | 'off' | 'low' | 'high'; fogBoost?: number; isPlayerCar?: boolean }
+  ): void {
+    const forced = opts?.forcedMode ?? 'auto';
+    const fogBoost = opts?.fogBoost ?? 0;
+
+    if (this.destroyed) {
+      this.headlightState = 'off';
+      this.lastHeadlightStrength = 0;
+      applyVehicleHeadlightVisuals(this.rig, 0, { grounded: false, braking: false, tailActive: false });
+      if (this.rig.underglow) this.rig.underglow.visible = false;
+      return;
+    }
+
+    let mode: 'off' | 'low' | 'high';
+    if (forced !== 'auto') {
+      mode = forced;
+    } else {
+      // Automatically switch on headlights at dusk/night or in rain/storm/fog (parked cars stay off unless occupied/player)
+      const shouldAutoOn = nightFactor > 0.22 || fogBoost > 0.25;
+      const isParkedUnoccupied = this.role === 'parked' && !opts?.isPlayerCar && Math.abs(this.speed) < 0.35;
+      mode = shouldAutoOn && !isParkedUnoccupied ? 'low' : 'off';
+    }
+
+    this.headlightState = mode;
+    const isOn = mode !== 'off';
+    const highBeam = mode === 'high';
+
+    // Visible both at night (full atmospheric intensity) and when manually toggled on in daylight
+    const nightWeight = Math.max(0.32, Math.min(1, nightFactor * 1.15 + fogBoost * 0.45));
+    const strength = isOn ? (forced !== 'auto' ? Math.max(0.55, nightWeight) : nightWeight) : 0;
+    this.lastHeadlightStrength = strength;
+
+    applyVehicleHeadlightVisuals(this.rig, strength, {
+      highBeam,
+      fogBoost,
+      grounded: this.y < 2.2,
+      braking: this.isBrakingNow,
+      tailActive: isOn,
+    });
+
+    if (this.rig.underglow) {
+      this.rig.underglow.visible = isOn && this.y < 2.2;
+      const uMat = this.rig.underglow.material as THREE.MeshBasicMaterial;
+      uMat.opacity = Math.min(0.75, 0.25 + strength * 0.48);
+    }
+  }
+
   public setNightFactor(nightFactor: number): void {
-    const active = nightFactor > 0.28 && !this.destroyed;
-    for (const hl of this.rig.headlights) {
-      hl.emissiveIntensity = active ? 1.2 + nightFactor * 2.6 : 0.45;
-    }
-    if (this.rig.headlightBeams) {
-      this.rig.headlightBeams.visible = active && this.y < 2.2;
-      const mat = this.rig.headlightBeams.material as THREE.MeshBasicMaterial;
-      mat.opacity = Math.min(0.24, nightFactor * 0.24);
-    }
+    this.setHeadlights(nightFactor);
   }
 
   public syncTransform(dt: number, braking: boolean, particles?: ParticleSystem): void {
@@ -1278,9 +1323,21 @@ export class Vehicle {
       fw.rotation.y = this.steerAngle;
     }
 
-    // Brake lights intensity
+    // Brake lights intensity + red asphalt reflection boost
+    this.isBrakingNow = braking && !this.destroyed;
     for (const bl of this.rig.brakeLights) {
-      bl.emissiveIntensity = braking ? 2.6 : 0.65;
+      bl.emissiveIntensity = braking ? 2.8 : this.headlightState !== 'off' ? 1.05 : 0.45;
+    }
+    if (this.rig.headlightRig && !this.destroyed) {
+      const hr = this.rig.headlightRig;
+      const tailOn = this.headlightState !== 'off' || braking;
+      hr.tailGround.visible = tailOn && this.y < 2.2;
+      if (hr.tailGround.visible) {
+        hr.tailGroundMat.opacity = Math.min(
+          0.44,
+          (this.headlightState !== 'off' ? this.lastHeadlightStrength * 0.16 : 0) + (braking ? 0.25 : 0)
+        );
+      }
     }
 
     // Police flashing lightbar

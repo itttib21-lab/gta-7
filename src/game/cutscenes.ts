@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { LANDMARKS } from './constants';
 import {
+  applyVehicleHeadlightVisuals,
   CharacterAppearance,
   CharacterRig,
   createCharacterMesh,
@@ -1052,12 +1053,11 @@ export class CutsceneManager {
         const rig = createVehicleMesh(c.type, c.color);
         rig.root.position.set(c.startX, 0, c.startZ);
         rig.root.rotation.y = c.yaw;
-        for (const hl of rig.headlights) {
-          hl.emissiveIntensity = c.headlights ? 2.8 : 0.4;
-        }
-        if (rig.headlightBeams) {
-          rig.headlightBeams.visible = Boolean(c.headlights);
-        }
+        applyVehicleHeadlightVisuals(rig, c.headlights ? 0.92 : 0, {
+          highBeam: false,
+          fogBoost: 0.22,
+          grounded: true,
+        });
         this.scene.add(rig.root);
         this.stagedCars.push({
           rig,

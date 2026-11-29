@@ -176,6 +176,24 @@ export interface CharacterRig {
   ) => void;
 }
 
+export interface VehicleHeadlightRig {
+  groundMesh: THREE.Mesh;
+  groundMat: THREE.MeshBasicMaterial;
+  coneGroup: THREE.Group;
+  coneMat: THREE.MeshBasicMaterial;
+  flareGroup: THREE.Group;
+  flareMat: THREE.SpriteMaterial;
+  tailGround: THREE.Mesh;
+  tailGroundMat: THREE.MeshBasicMaterial;
+  offsetX: number;
+  mountY: number;
+  mountZ: number;
+  isSingle: boolean;
+  tintHex: number;
+  baseGroundLen: number;
+  baseGroundW: number;
+}
+
 export interface VehicleRig {
   root: THREE.Group;
   bodyGroup: THREE.Group;
@@ -183,7 +201,8 @@ export interface VehicleRig {
   wheels: THREE.Group[];
   frontWheels: THREE.Group[];
   headlights: THREE.MeshStandardMaterial[];
-  headlightBeams?: THREE.Mesh;
+  headlightBeams?: THREE.Object3D;
+  headlightRig: VehicleHeadlightRig;
   brakeLights: THREE.MeshStandardMaterial[];
   paintMaterials: THREE.MeshStandardMaterial[];
   redLightMesh?: THREE.Mesh;
@@ -192,6 +211,279 @@ export interface VehicleRig {
   bossTurret?: THREE.Group;
   bossMuzzle?: THREE.Mesh;
   fireMount: THREE.Vector3;
+}
+
+// ==========================================
+// PROCEDURAL SOFT HEADLIGHT & GLOW TEXTURES
+// ==========================================
+let cachedDualBeamTex: THREE.CanvasTexture | null | undefined;
+let cachedSingleBeamTex: THREE.CanvasTexture | null | undefined;
+let cachedVolConeTex: THREE.CanvasTexture | null | undefined;
+let cachedLensFlareTex: THREE.CanvasTexture | null | undefined;
+let cachedSoftGlowTex: THREE.CanvasTexture | null | undefined;
+
+function smoothstep01(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+function getHeadlightGroundTexture(isSingle: boolean): THREE.CanvasTexture | null {
+  if (isSingle && cachedSingleBeamTex !== undefined) return cachedSingleBeamTex;
+  if (!isSingle && cachedDualBeamTex !== undefined) return cachedDualBeamTex;
+  if (typeof document === 'undefined') {
+    if (isSingle) cachedSingleBeamTex = null;
+    else cachedDualBeamTex = null;
+    return null;
+  }
+  const W = 256;
+  const H = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  if (!ctx || typeof ctx.createImageData !== 'function') {
+    if (isSingle) cachedSingleBeamTex = null;
+    else cachedDualBeamTex = null;
+    return null;
+  }
+  const img = ctx.createImageData(W, H);
+  const data = img.data;
+
+  // Note: PlaneGeometry rotated -PI/2 around X maps cy=0 (v=1) to -Z (bumper) and cy=H-1 (v=0) to +Z (far road ahead).
+  for (let y = 0; y < H; y++) {
+    const t = y / (H - 1); // 0 = right in front of bumper, 1 = far end of light pool
+    const fadeIn = smoothstep01(0.0, 0.085, t);
+    const fadeOut = smoothstep01(1.0, 0.72, t);
+    const distAtten = Math.pow(1 - t, 1.38);
+    const coreAtten = Math.pow(1 - t, 2.35);
+
+    for (let x = 0; x < W; x++) {
+      const u = x / (W - 1);
+      const edgeMask = smoothstep01(0.0, 0.14, u) * smoothstep01(1.0, 0.86, u);
+
+      let sum = 0;
+      let coreSum = 0;
+      if (isSingle) {
+        const sigma = 0.055 + t * 0.25;
+        const dx = (u - 0.5) / sigma;
+        const g = Math.exp(-0.5 * dx * dx);
+        const gc = Math.exp(-0.5 * (dx * 1.95) * (dx * 1.95));
+        sum = g * 1.15;
+        coreSum = gc * 0.9;
+      } else {
+        // Dual headlights: slightly diverging overlapping fan beams with realistic hot center merge
+        const sigma = 0.048 + t * 0.22;
+        const cxL = 0.365 - t * 0.075;
+        const cxR = 0.635 + t * 0.075;
+        const dxL = (u - cxL) / sigma;
+        const dxR = (u - cxR) / sigma;
+        const gL = Math.exp(-0.5 * dxL * dxL);
+        const gR = Math.exp(-0.5 * dxR * dxR);
+        const cL = Math.exp(-0.5 * (dxL * 1.85) * (dxL * 1.85));
+        const cR = Math.exp(-0.5 * (dxR * 1.85) * (dxR * 1.85));
+        // Soft natural compression where left & right cones overlap
+        sum = 1 - Math.exp(-1.12 * (gL + gR));
+        coreSum = 1 - Math.exp(-1.05 * (cL + cR));
+      }
+
+      const raw = (sum * distAtten * 0.82 + coreSum * coreAtten * 0.52) * fadeIn * fadeOut * edgeMask;
+      const intensity = Math.max(0, Math.min(1, raw));
+      const idx = (y * W + x) * 4;
+      // Slightly warmer outer penumbra, crisp white-cream inner hot core
+      const warmth = Math.min(1, coreSum * coreAtten * 1.2);
+      data[idx] = 255;
+      data[idx + 1] = Math.round(244 + warmth * 11);
+      data[idx + 2] = Math.round(220 + warmth * 35);
+      data[idx + 3] = Math.round(intensity * 255);
+    }
+  }
+
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  if (isSingle) cachedSingleBeamTex = tex;
+  else cachedDualBeamTex = tex;
+  return tex;
+}
+
+function getHeadlightConeTexture(): THREE.CanvasTexture | null {
+  if (cachedVolConeTex !== undefined) return cachedVolConeTex;
+  if (typeof document === 'undefined') {
+    cachedVolConeTex = null;
+    return null;
+  }
+  const W = 64;
+  const H = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  if (!ctx || typeof ctx.createImageData !== 'function') {
+    cachedVolConeTex = null;
+    return null;
+  }
+  const img = ctx.createImageData(W, H);
+  const data = img.data;
+  // Cone tip (headlight lens) is at v=1 (cy=0); open wide end is at v=0 (cy=H-1)
+  for (let y = 0; y < H; y++) {
+    const t = y / (H - 1);
+    const fadeIn = smoothstep01(0.0, 0.08, t);
+    const fadeOut = smoothstep01(1.0, 0.78, t);
+    const falloff = Math.pow(1 - t, 2.15);
+    const a = Math.round(Math.max(0, Math.min(1, fadeIn * fadeOut * falloff)) * 255);
+    for (let x = 0; x < W; x++) {
+      const idx = (y * W + x) * 4;
+      data[idx] = 255;
+      data[idx + 1] = 250;
+      data[idx + 2] = 238;
+      data[idx + 3] = a;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  cachedVolConeTex = tex;
+  return tex;
+}
+
+function getHeadlightFlareTexture(): THREE.CanvasTexture | null {
+  if (cachedLensFlareTex !== undefined) return cachedLensFlareTex;
+  if (typeof document === 'undefined') {
+    cachedLensFlareTex = null;
+    return null;
+  }
+  const S = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = S;
+  canvas.height = S;
+  const ctx = canvas.getContext('2d');
+  if (!ctx || typeof ctx.createImageData !== 'function') {
+    cachedLensFlareTex = null;
+    return null;
+  }
+  const img = ctx.createImageData(S, S);
+  const data = img.data;
+  for (let y = 0; y < S; y++) {
+    const ny = (y / (S - 1)) * 2 - 1;
+    for (let x = 0; x < S; x++) {
+      const nx = (x / (S - 1)) * 2 - 1;
+      const r = Math.hypot(nx, ny);
+      const circleFade = smoothstep01(1.0, 0.75, r);
+      const core = Math.exp(-r * r * 14.0);
+      const halo = Math.exp(-r * 3.8) * 0.52;
+      // Subtle horizontal anamorphic headlight streak
+      const streak = Math.exp(-Math.abs(nx) * 3.0 - Math.abs(ny) * 18.0) * 0.42;
+      const val = Math.max(0, Math.min(1, (core + halo + streak) * circleFade));
+      const idx = (y * S + x) * 4;
+      data[idx] = 255;
+      data[idx + 1] = Math.round(248 + core * 7);
+      data[idx + 2] = Math.round(232 + core * 23);
+      data[idx + 3] = Math.round(val * 255);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  cachedLensFlareTex = tex;
+  return tex;
+}
+
+function getSoftGlowTexture(): THREE.CanvasTexture | null {
+  if (cachedSoftGlowTex !== undefined) return cachedSoftGlowTex;
+  if (typeof document === 'undefined') {
+    cachedSoftGlowTex = null;
+    return null;
+  }
+  const S = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = S;
+  canvas.height = S;
+  const ctx = canvas.getContext('2d');
+  if (!ctx || typeof ctx.createImageData !== 'function') {
+    cachedSoftGlowTex = null;
+    return null;
+  }
+  const img = ctx.createImageData(S, S);
+  const data = img.data;
+  for (let y = 0; y < S; y++) {
+    const ny = (y / (S - 1)) * 2 - 1;
+    for (let x = 0; x < S; x++) {
+      const nx = (x / (S - 1)) * 2 - 1;
+      const r = Math.hypot(nx, ny);
+      const v = r >= 1 ? 0 : Math.pow(1 - r, 2.2);
+      const idx = (y * S + x) * 4;
+      data[idx] = 255;
+      data[idx + 1] = 255;
+      data[idx + 2] = 255;
+      data[idx + 3] = Math.round(v * 255);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  cachedSoftGlowTex = tex;
+  return tex;
+}
+
+export function applyVehicleHeadlightVisuals(
+  rig: VehicleRig,
+  strength: number,
+  opts?: { highBeam?: boolean; fogBoost?: number; grounded?: boolean; braking?: boolean; tailActive?: boolean }
+): void {
+  const hr = rig.headlightRig;
+  const high = Boolean(opts?.highBeam);
+  const fog = opts?.fogBoost ?? 0;
+  const grounded = opts?.grounded ?? true;
+  const active = strength > 0.02;
+
+  for (const hl of rig.headlights) {
+    hl.emissiveIntensity = active ? 1.5 + strength * (high ? 3.2 : 2.3) : 0.35;
+  }
+
+  // 1. Soft dual-beam projection on asphalt (AdditiveBlending, zero hard rectangle edges!)
+  hr.groundMesh.visible = active && grounded;
+  if (hr.groundMesh.visible) {
+    const lenMul = high ? 1.38 : 1.0;
+    const widthMul = high ? 1.16 : 1.0;
+    hr.groundMesh.scale.set(widthMul, lenMul, 1);
+    hr.groundMesh.position.z = hr.mountZ + (hr.baseGroundLen * lenMul) * 0.5 - 0.35;
+    hr.groundMat.opacity = Math.min(high ? 0.62 : 0.44, strength * (high ? 0.58 : 0.42));
+  }
+
+  // 2. Subtle volumetric light cones in the air directly from the lenses
+  hr.coneGroup.visible = active;
+  if (active) {
+    const coneLenMul = high ? 1.35 : 1.0;
+    const coneWideMul = high ? 1.15 : 1.0;
+    hr.coneGroup.scale.set(coneWideMul, coneWideMul, coneLenMul);
+    hr.coneMat.opacity = Math.min(0.24, strength * (0.075 + fog * 0.08 + (high ? 0.055 : 0)));
+  }
+
+  // 3. Soft lens glow coronas on the headlight housings
+  hr.flareGroup.visible = active;
+  if (active) {
+    const flareScale = (hr.isSingle ? 0.78 : 0.92) * (high ? 1.32 : 1.0);
+    for (const child of hr.flareGroup.children) {
+      child.scale.set(flareScale * 1.25, flareScale * 0.88, 1);
+    }
+    hr.flareMat.opacity = Math.min(0.92, strength * (high ? 0.88 : 0.66));
+  }
+
+  // 4. Red taillight / brake-light reflection pool on the road behind the car
+  const tailOn = (opts?.tailActive ?? active) || Boolean(opts?.braking);
+  hr.tailGround.visible = tailOn && grounded;
+  if (hr.tailGround.visible) {
+    const brakeBoost = opts?.braking ? 0.24 : 0;
+    hr.tailGroundMat.opacity = Math.min(0.42, (active ? strength * 0.16 : 0) + brakeBoost);
+  }
 }
 
 const CIV_SHIRTS = [0xec4899, 0x06b6d4, 0xf59e0b, 0x10b981, 0x6366f1, 0xf43f5e, 0xe2e8f0, 0x8b5cf6];
@@ -1821,9 +2113,18 @@ export function createVehicleMesh(type: VehicleType, colorHex?: number, isTaxi =
     clearcoatRoughness: 0.04,
     envMapIntensity: 1.9,
   });
+  const isXenonHeadlight =
+    type === 'supercar' ||
+    type === 'sports' ||
+    type === 'police' ||
+    type === 'swat' ||
+    type === 'aerocar' ||
+    type === 'moto' ||
+    type === 'boss';
+  const headlightTintHex = isXenonHeadlight ? 0xeaf6ff : 0xfff0cc;
   const headlightMat = new THREE.MeshStandardMaterial({
-    color: 0xfff8dc,
-    emissive: 0xffe4a0,
+    color: isXenonHeadlight ? 0xf5fbff : 0xfff8dc,
+    emissive: isXenonHeadlight ? 0xcceeff : 0xffe4a0,
     emissiveIntensity: 1.9,
   });
   const headlights = [headlightMat];
@@ -2108,8 +2409,15 @@ export function createVehicleMesh(type: VehicleType, colorHex?: number, isTaxi =
     strutR.position.x = w * 0.32;
     bodyGroup.add(hoodScoop, tailStrip, wing, strutL, strutR);
 
-    const glowMat = new THREE.MeshBasicMaterial({ color: 0x05d9e8, transparent: true, opacity: 0.45 });
-    underglow = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.15, l * 0.92), glowMat);
+    const glowMat = new THREE.MeshBasicMaterial({
+      color: 0x05d9e8,
+      map: getSoftGlowTexture() ?? undefined,
+      transparent: true,
+      opacity: 0.55,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    underglow = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.45, l * 1.15), glowMat);
     underglow.rotation.x = -Math.PI / 2;
     underglow.position.y = 0.08;
     root.add(underglow);
@@ -2327,8 +2635,15 @@ export function createVehicleMesh(type: VehicleType, colorHex?: number, isTaxi =
     sR.position.x = w * 0.38;
     bodyGroup.add(splitter, scoopL, scoopR, v12Glow, tailBlade, gtWing, sL, sR);
 
-    const glowMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.58 });
-    underglow = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.24, l * 0.98), glowMat);
+    const glowMat = new THREE.MeshBasicMaterial({
+      color: 0x22d3ee,
+      map: getSoftGlowTexture() ?? undefined,
+      transparent: true,
+      opacity: 0.65,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    underglow = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.55, l * 1.2), glowMat);
     underglow.rotation.x = -Math.PI / 2;
     underglow.position.y = 0.08;
     root.add(underglow);
@@ -2350,8 +2665,15 @@ export function createVehicleMesh(type: VehicleType, colorHex?: number, isTaxi =
     rollTop.position.set(0, 0.38 + liftY + lowerH + 0.88, -l * 0.18);
     bodyGroup.add(bull, ledBarBase, ledBarGlow, rollL, rollR, rollTop);
   } else if (type === 'moto') {
-    const glowMat = new THREE.MeshBasicMaterial({ color: 0xf43f5e, transparent: true, opacity: 0.5 });
-    underglow = new THREE.Mesh(new THREE.PlaneGeometry(0.9, l * 0.85), glowMat);
+    const glowMat = new THREE.MeshBasicMaterial({
+      color: 0xf43f5e,
+      map: getSoftGlowTexture() ?? undefined,
+      transparent: true,
+      opacity: 0.58,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    underglow = new THREE.Mesh(new THREE.PlaneGeometry(1.35, l * 1.05), glowMat);
     underglow.rotation.x = -Math.PI / 2;
     underglow.position.y = 0.06;
     root.add(underglow);
@@ -2427,8 +2749,15 @@ export function createVehicleMesh(type: VehicleType, colorHex?: number, isTaxi =
 
     bodyGroup.add(sideLineL, sideLineR, lowerPinkL, lowerPinkR, fluxCore, finL, finR);
 
-    const glowMat = new THREE.MeshBasicMaterial({ color: 0x05d9e8, transparent: true, opacity: 0.62 });
-    underglow = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.45, l * 1.05), glowMat);
+    const glowMat = new THREE.MeshBasicMaterial({
+      color: 0x05d9e8,
+      map: getSoftGlowTexture() ?? undefined,
+      transparent: true,
+      opacity: 0.7,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    underglow = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.72, l * 1.25), glowMat);
     underglow.rotation.x = -Math.PI / 2;
     underglow.position.y = 0.07;
     root.add(underglow);
@@ -2519,17 +2848,130 @@ export function createVehicleMesh(type: VehicleType, colorHex?: number, isTaxi =
     if (isFront) frontWheels.push(pivot);
   }
 
-  const beamMat = new THREE.MeshBasicMaterial({
-    color: 0xfff3c4,
+  // === REALISTIC MULTI-LAYER HEADLIGHT SYSTEM (soft dual ground beams + 3D volumetric cones + lens coronas + rear taillight glow) ===
+  const isSingleBeam = type === 'moto';
+  const hlOffsetX = isSingleBeam ? 0 : w * 0.32;
+  const hlMountY = isSingleBeam ? 0.9 : hlY;
+  const hlMountZ = isSingleBeam ? l * 0.46 : l * 0.505;
+  const baseGroundLen = isSingleBeam ? 16.5 : 19.5;
+  const baseGroundW = isSingleBeam ? 6.4 : Math.max(7.6, w * 4.2);
+
+  // 1) Soft additive ground light pool (smooth dual/single diverging beams, fades to 0 on all 4 edges)
+  const groundBeamMat = new THREE.MeshBasicMaterial({
+    color: headlightTintHex,
+    map: getHeadlightGroundTexture(isSingleBeam) ?? undefined,
     transparent: true,
-    opacity: 0.14,
+    opacity: 0.38,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const groundBeamMesh = new THREE.Mesh(new THREE.PlaneGeometry(baseGroundW, baseGroundLen), groundBeamMat);
+  groundBeamMesh.rotation.x = -Math.PI / 2;
+  groundBeamMesh.position.set(0, 0.14, hlMountZ + baseGroundLen * 0.5 - 0.35);
+  groundBeamMesh.renderOrder = 2;
+  groundBeamMesh.visible = false;
+  root.add(groundBeamMesh);
+
+  // 2) Subtle 3D volumetric air cones anchored directly to the headlight lenses (tilted down toward road)
+  const coneGroup = new THREE.Group();
+  const coneLen = isSingleBeam ? 8.2 : 9.6;
+  const coneRadius = isSingleBeam ? 1.55 : 1.72;
+  const coneGeo = new THREE.ConeGeometry(coneRadius, coneLen, 16, 1, true);
+  coneGeo.translate(0, -coneLen * 0.5, 0);
+  coneGeo.rotateX(-Math.PI / 2);
+  const coneMat = new THREE.MeshBasicMaterial({
+    color: headlightTintHex,
+    map: getHeadlightConeTexture() ?? undefined,
+    transparent: true,
+    opacity: 0.08,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
     depthWrite: false,
   });
-  const headlightBeams = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.45, 7.2), beamMat);
-  headlightBeams.rotation.x = -Math.PI / 2;
-  headlightBeams.position.set(0, 0.11, l * 0.5 + 3.6);
-  headlightBeams.visible = false;
-  root.add(headlightBeams);
+  if (isSingleBeam) {
+    const c = new THREE.Mesh(coneGeo, coneMat);
+    c.position.set(0, hlMountY, hlMountZ + 0.04);
+    c.rotation.x = 0.095; // Slight downward aim onto asphalt
+    coneGroup.add(c);
+  } else {
+    for (const side of [-1, 1]) {
+      const c = new THREE.Mesh(coneGeo, coneMat);
+      c.position.set(side * hlOffsetX, hlMountY, hlMountZ + 0.04);
+      c.rotation.x = 0.085;
+      c.rotation.y = side * 0.045; // Subtle outward fan spread
+      coneGroup.add(c);
+    }
+  }
+  coneGroup.renderOrder = 3;
+  coneGroup.visible = false;
+  bodyGroup.add(coneGroup);
+
+  // 3) Soft glowing lens coronas directly over the headlight housings
+  const flareGroup = new THREE.Group();
+  const flareMat = new THREE.SpriteMaterial({
+    color: headlightTintHex,
+    map: getHeadlightFlareTexture() ?? undefined,
+    transparent: true,
+    opacity: 0.65,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  if (isSingleBeam) {
+    const fl = new THREE.Sprite(flareMat);
+    fl.position.set(0, hlMountY, hlMountZ + 0.11);
+    fl.scale.set(0.95, 0.68, 1);
+    flareGroup.add(fl);
+  } else {
+    for (const side of [-1, 1]) {
+      const fl = new THREE.Sprite(flareMat);
+      fl.position.set(side * hlOffsetX, hlMountY, hlMountZ + 0.11);
+      fl.scale.set(1.12, 0.78, 1);
+      flareGroup.add(fl);
+    }
+  }
+  flareGroup.visible = false;
+  bodyGroup.add(flareGroup);
+
+  // 4) Soft red taillight / brake-light asphalt reflection pool behind the car
+  const tailGroundMat = new THREE.MeshBasicMaterial({
+    color: 0xff2a44,
+    map: getSoftGlowTexture() ?? undefined,
+    transparent: true,
+    opacity: 0.16,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const tailGround = new THREE.Mesh(new THREE.PlaneGeometry(w * 2.1, 3.6), tailGroundMat);
+  tailGround.rotation.x = -Math.PI / 2;
+  tailGround.position.set(0, 0.13, -l * 0.5 - 1.25);
+  tailGround.renderOrder = 2;
+  tailGround.visible = false;
+  root.add(tailGround);
+
+  const headlightRig: VehicleHeadlightRig = {
+    groundMesh: groundBeamMesh,
+    groundMat: groundBeamMat,
+    coneGroup,
+    coneMat,
+    flareGroup,
+    flareMat,
+    tailGround,
+    tailGroundMat,
+    offsetX: hlOffsetX,
+    mountY: hlMountY,
+    mountZ: hlMountZ,
+    isSingle: isSingleBeam,
+    tintHex: headlightTintHex,
+    baseGroundLen,
+    baseGroundW,
+  };
+  const headlightBeams: THREE.Object3D = groundBeamMesh;
 
   // Hinged 3D Frameless Flush Driver-Side Door (cleanly flush with body panel — NO floating black glass box!)
   let driverDoorPivot: THREE.Group | undefined;
@@ -2570,6 +3012,8 @@ export function createVehicleMesh(type: VehicleType, colorHex?: number, isTaxi =
   if (blueLightMesh) vehSkip.add(blueLightMesh);
   if (underglow) vehSkip.add(underglow);
   if (bossTurret) vehSkip.add(bossTurret);
+  vehSkip.add(coneGroup);
+  vehSkip.add(flareGroup);
   mergeGroupMeshesByMaterial(bodyGroup, vehSkip, vehDynMats);
   for (const wh of wheels) {
     mergeGroupMeshesByMaterial(wh, undefined, vehDynMats);
@@ -2583,6 +3027,7 @@ export function createVehicleMesh(type: VehicleType, colorHex?: number, isTaxi =
     frontWheels,
     headlights,
     headlightBeams,
+    headlightRig,
     brakeLights,
     paintMaterials,
     redLightMesh,
