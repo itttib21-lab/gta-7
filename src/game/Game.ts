@@ -3682,6 +3682,16 @@ export class Game {
         a.panicTimer = 9;
       }
     }
+    for (const v of this.vehicles) {
+      if (
+        !v.destroyed &&
+        v.role === 'traffic' &&
+        v !== this.player.vehicle &&
+        Math.hypot(v.x - x, v.z - z) < radius * 1.15
+      ) {
+        v.triggerPanic(5.5);
+      }
+    }
   }
 
   private queueDialogue(lines: DialogueLine[]): void {
@@ -4353,7 +4363,24 @@ export class Game {
       }
 
       if (v.role === 'traffic' || v.role === 'vigilante_target') {
-        v.updateTrafficAI(dt, this.world, this.particles, this.vehicles, this.player.x, this.player.z);
+        const footPlayerX = this.player.vehicle ? 9999 : this.player.x;
+        const footPlayerZ = this.player.vehicle ? 9999 : this.player.z;
+        v.updateTrafficAI(
+          dt,
+          this.world,
+          this.particles,
+          this.vehicles,
+          footPlayerX,
+          footPlayerZ,
+          this.actors,
+          (honker) => {
+            if (insideRoom) return;
+            const hd = Math.hypot(honker.x - px, honker.z - pz);
+            if (hd < 42) {
+              this.audio.playTrafficHorn(Math.max(0.1, 1 - hd / 42));
+            }
+          }
+        );
       } else if (v.role === 'police' && this.wantedLevel > 0) {
         v.sirenActive = true;
         const speedCap = v.type === 'swat' ? 16 + this.wantedLevel * 1.1 : 19 + this.wantedLevel * 1.35;
@@ -4372,6 +4399,12 @@ export class Game {
         if (wantsDisembark && !insideRoom) {
           this.deployPoliceCrewFromVehicle(v);
         }
+      } else if (v.role === 'police' && this.wantedLevel === 0 && !v.isRoadblockCar && v.hasNpcDriver) {
+        // Calm road patrol obeying traffic lights, lanes & pedestrians when no crime is active!
+        v.sirenActive = false;
+        const footPlayerX = this.player.vehicle ? 9999 : this.player.x;
+        const footPlayerZ = this.player.vehicle ? 9999 : this.player.z;
+        v.updateTrafficAI(dt, this.world, this.particles, this.vehicles, footPlayerX, footPlayerZ, this.actors);
       } else if (v.role === 'syndicate_chase') {
         v.updatePursuitAI(dt, this.player.x, this.player.z, this.world, this.particles, 29);
       } else if (v.role === 'boss') {
@@ -4418,6 +4451,11 @@ export class Game {
               this.audio.playCrash(Math.min(1, impact / 18));
               this.screenShake = Math.max(this.screenShake, Math.min(0.45, impact / 32));
               this.particles.spawnBurst((a.x + b.x) * 0.5, a.y + 0.9, (a.z + b.z) * 0.5, 0xfbbf24, 6, 7, 0.35, 11, 0.3);
+              const npcCar = a === this.player.vehicle ? b : a;
+              if (npcCar.role === 'traffic' && impact > 7) {
+                npcCar.triggerPanic(4.5);
+                this.audio.playTrafficHorn(0.85);
+              }
               if ((a.role === 'police' || b.role === 'police') && !this.vigilanteActive) {
                 this.addCrime(1, 'ДТП с патрульным автомобилем — патруль требует остановки!', false);
               }
@@ -4547,7 +4585,8 @@ export class Game {
             }
           }
         },
-        policeContext
+        policeContext,
+        this.vehicles
       );
 
       if (!a.alive && a.deadTimer > 12 && a.role !== 'boss') {

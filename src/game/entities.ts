@@ -153,7 +153,8 @@ export class Actor {
       lkpX: number;
       lkpZ: number;
       lethalAllowed: boolean;
-    }
+    },
+    vehicles?: ReadonlyArray<Vehicle>
   ): void {
     if (!this.alive) {
       this.deadTimer += dt;
@@ -332,7 +333,50 @@ export class Actor {
         this.walkDirZ = Math.round(nz);
       }
     } else if (this.role === 'civilian') {
-      if (this.panicTimer > 0) {
+      // 1. Smart Vehicle-Avoidance Reflex: leap sideways out of an oncoming vehicle's path!
+      let dodgingCar = false;
+      if (vehicles) {
+        let bestThreatDist = Infinity;
+        let dodgeX = 0;
+        let dodgeZ = 0;
+        for (let i = 0; i < vehicles.length; i++) {
+          const v = vehicles[i];
+          if (v.destroyed || Math.abs(v.speed) < 3.2) continue;
+          const vdx = this.x - v.x;
+          const vdz = this.z - v.z;
+          const dSq = vdx * vdx + vdz * vdz;
+          if (dSq > 19 * 19) continue;
+          const dirSign = v.speed >= 0 ? 1 : -1;
+          const vFwdX = Math.sin(v.yaw) * dirSign;
+          const vFwdZ = Math.cos(v.yaw) * dirSign;
+          const ahead = vdx * vFwdX + vdz * vFwdZ;
+          if (ahead < 0.2 || ahead > 17.5) continue;
+          const vRightX = -vFwdZ;
+          const vRightZ = vFwdX;
+          const lateral = vdx * vRightX + vdz * vRightZ;
+          if (Math.abs(lateral) < 3.6 && ahead < bestThreatDist) {
+            bestThreatDist = ahead;
+            // If nearly dead-center in front of the bumper, leap right (+1) toward the curb/sidewalk!
+            const side = Math.abs(lateral) < 0.45 ? 1 : lateral > 0 ? 1 : -1;
+            dodgeX = vRightX * side + vFwdX * 0.2;
+            dodgeZ = vRightZ * side + vFwdZ * 0.2;
+          }
+        }
+        if (bestThreatDist < Infinity) {
+          const len = Math.hypot(dodgeX, dodgeZ) || 1;
+          const dodgeSpd = bestThreatDist < 7.5 ? 6.0 : 4.8;
+          moveX = (dodgeX / len) * dodgeSpd;
+          moveZ = (dodgeZ / len) * dodgeSpd;
+          this.yaw = Math.atan2(moveX, moveZ);
+          speed = dodgeSpd;
+          dodgingCar = true;
+          if (this.activity === 'chat') this.activity = 'walk';
+        }
+      }
+
+      if (dodgingCar) {
+        // Already sprinting cleanly out of harm's way!
+      } else if (this.panicTimer > 0) {
         this.panicTimer -= dt;
         const awayX = -dx / Math.max(0.01, dist);
         const awayZ = -dz / Math.max(0.01, dist);
@@ -349,25 +393,89 @@ export class Actor {
       } else if (this.activity === 'chat') {
         this.activityTimer -= dt;
         speed = 0;
+        // Don't stand chatting in the middle of live asphalt lanes — step onto sidewalk!
+        for (let r = 0; r < ROAD_COORDS.length; r++) {
+          const rc = ROAD_COORDS[r];
+          if (Math.abs(this.x - rc) < 5.8 || Math.abs(this.z - rc) < 5.8) {
+            this.activity = 'walk';
+            this.activityTimer = 5;
+            break;
+          }
+        }
         if (this.activityTimer <= 0) {
           this.activity = 'walk';
           this.activityTimer = 7 + Math.random() * 8;
         }
       } else {
         const walkSpd = this.activity === 'jog' ? 4.35 : 2.2;
-        moveX = this.walkDirX * walkSpd;
-        moveZ = this.walkDirZ * walkSpd;
-        this.yaw = Math.atan2(this.walkDirX, this.walkDirZ);
-        speed = walkSpd;
+        let stepX = this.walkDirX;
+        let stepZ = this.walkDirZ;
+
+        // 2. Smart Sidewalk Preference & Look-Before-Crossing Intelligence!
+        let nearRoadX: number = ROAD_COORDS[0];
+        let minDx = Infinity;
+        let nearRoadZ: number = ROAD_COORDS[0];
+        let minDz = Infinity;
+        for (let r = 0; r < ROAD_COORDS.length; r++) {
+          const dRx = Math.abs(this.x - ROAD_COORDS[r]);
+          if (dRx < minDx) {
+            minDx = dRx;
+            nearRoadX = ROAD_COORDS[r];
+          }
+          const dRz = Math.abs(this.z - ROAD_COORDS[r]);
+          if (dRz < minDz) {
+            minDz = dRz;
+            nearRoadZ = ROAD_COORDS[r];
+          }
+        }
+
+        // If walking along Z while drifting inside road X asphalt, gently steer back to sidewalk (±7.6m)
+        if (Math.abs(stepZ) > 0.5 && minDx < 6.0) {
+          const sideSign = this.x >= nearRoadX ? 1 : -1;
+          stepX += sideSign * 0.65;
+        }
+        // If walking along X while drifting inside road Z asphalt, gently steer back to sidewalk (±7.6m)
+        if (Math.abs(stepX) > 0.5 && minDz < 6.0) {
+          const sideSign = this.z >= nearRoadZ ? 1 : -1;
+          stepZ += sideSign * 0.65;
+        }
+
+        // Look-before-crossing curb check: if about to step from curb into live asphalt, wait if car is close!
+        let waitAtCurb = false;
+        const nextX = this.x + stepX * 1.4;
+        const nextZ = this.z + stepZ * 1.4;
+        const steppingIntoXRoad = minDx >= 6.0 && Math.abs(nextX - nearRoadX) < 6.0;
+        const steppingIntoZRoad = minDz >= 6.0 && Math.abs(nextZ - nearRoadZ) < 6.0;
+        if ((steppingIntoXRoad || steppingIntoZRoad) && vehicles) {
+          for (let i = 0; i < vehicles.length; i++) {
+            const v = vehicles[i];
+            if (v.destroyed || Math.abs(v.speed) < 3.0) continue;
+            const dSq = (v.x - this.x) * (v.x - this.x) + (v.z - this.z) * (v.z - this.z);
+            if (dSq < 22 * 22) {
+              waitAtCurb = true;
+              break;
+            }
+          }
+        }
+
+        if (waitAtCurb) {
+          speed = 0;
+        } else {
+          const sLen = Math.hypot(stepX, stepZ) || 1;
+          moveX = (stepX / sLen) * walkSpd;
+          moveZ = (stepZ / sLen) * walkSpd;
+          this.yaw = Math.atan2(moveX, moveZ);
+          speed = walkSpd;
+        }
 
         this.activityTimer -= dt;
-        if (this.activity === 'walk' && this.activityTimer <= 0) {
+        if (this.activity === 'walk' && this.activityTimer <= 0 && minDx > 6.4 && minDz > 6.4) {
           this.activity = 'chat';
           this.activityTimer = 3.5 + Math.random() * 4;
         }
 
-        // Occasional turn at corners
-        if (Math.random() < dt * 0.24) {
+        // Occasional turn at corners (only on sidewalks, never spinning randomly in mid-road!)
+        if (minDx > 6.3 && minDz > 6.3 && Math.random() < dt * 0.24) {
           const rot = Math.random() > 0.5 ? Math.PI / 2 : -Math.PI / 2;
           const nx = this.walkDirX * Math.cos(rot) - this.walkDirZ * Math.sin(rot);
           const nz = this.walkDirX * Math.sin(rot) + this.walkDirZ * Math.cos(rot);

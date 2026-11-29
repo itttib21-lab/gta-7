@@ -43,13 +43,21 @@ export class Vehicle {
   public sirenActive = false;
   public locked = false;
 
-  // Traffic AI state
+  // Traffic AI state (Smart GTA-style road brain!)
   public aiAxis: 'x' | 'z' = 'x';
   public aiDir: 1 | -1 = 1;
   public aiRoadIndex = 2;
   public aiTurnCooldown = 0;
   public aiStuckTimer = 0;
   public aiUnstickSign: 1 | -1 = 1;
+  public aiCruiseSpeed = 12.5;
+  public aiLaneOffset = 0; // smooth lateral shift (+ right yield / - left overtake)
+  public aiBlockedTime = 0;
+  public aiHornCooldown = 0;
+  public aiPanicTimer = 0;
+  public aiRecoverTimer = 0;
+  public aiOvertakeTimer = 0;
+  public aiPlannedTurn: -1 | 0 | 1 = 0; // pre-planned turn at next intersection (-1 left, 0 straight, 1 right)
 
   // Smart Police / SWAT Tactical AI state
   public policeCrewCount = 0;
@@ -111,6 +119,20 @@ export class Vehicle {
       this.policeFlankSide = ([-1, 0, 1] as const)[id % 3];
     }
     this.hasNpcDriver = role === 'traffic' || role === 'vigilante_target' || role === 'police';
+    // Natural driver personality cruise speed by vehicle class
+    const baseCruise =
+      type === 'supercar' || type === 'sports' || type === 'moto' || type === 'hovercar'
+        ? 14.5 + (id % 4) * 0.75
+        : type === 'muscle' || type === 'boss'
+        ? 13.2 + (id % 3) * 0.7
+        : type === 'suv' || type === 'van' || type === 'monster' || type === 'swat'
+        ? 10.6 + (id % 3) * 0.55
+        : 12.0 + (id % 3) * 0.65;
+    this.aiCruiseSpeed = baseCruise;
+  }
+
+  public triggerPanic(duration = 5.5): void {
+    this.aiPanicTimer = Math.max(this.aiPanicTimer, duration);
   }
 
   public getForward(): { x: number; z: number } {
@@ -408,96 +430,370 @@ export class Vehicle {
     particles: ParticleSystem,
     allVehicles: Vehicle[],
     playerX: number,
-    playerZ: number
+    playerZ: number,
+    pedestrians?: ReadonlyArray<{ x: number; z: number; alive: boolean }>,
+    onHonk?: (v: Vehicle) => void
   ): void {
     if (this.destroyed) {
       this.syncTransform(dt, false, particles);
       return;
     }
+
     this.aiTurnCooldown = Math.max(0, this.aiTurnCooldown - dt);
+    this.aiHornCooldown = Math.max(0, this.aiHornCooldown - dt);
+    this.aiPanicTimer = Math.max(0, this.aiPanicTimer - dt);
+    this.aiOvertakeTimer = Math.max(0, this.aiOvertakeTimer - dt);
 
-    const roadCoord = ROAD_COORDS[this.aiRoadIndex] ?? 35;
-    let targetX = this.x;
-    let targetZ = this.z;
-    const lookAhead = 14;
-
-    if (this.aiAxis === 'x') {
-      targetX = this.x + this.aiDir * lookAhead;
-      targetZ = roadCoord + (this.aiDir > 0 ? LANE_OFFSET : -LANE_OFFSET);
-    } else {
-      targetZ = this.z + this.aiDir * lookAhead;
-      targetX = roadCoord + (this.aiDir > 0 ? -LANE_OFFSET : LANE_OFFSET);
+    // 1. Auto-snap to nearest real road if knocked far off-lane by a collision
+    const curRoadCoord = ROAD_COORDS[this.aiRoadIndex] ?? 35;
+    const lateralFromRoad = this.aiAxis === 'x' ? Math.abs(this.z - curRoadCoord) : Math.abs(this.x - curRoadCoord);
+    if (lateralFromRoad > 13.5) {
+      let bestIdx = this.aiRoadIndex;
+      let bestDist = Infinity;
+      const crossPos = this.aiAxis === 'x' ? this.z : this.x;
+      for (let i = 0; i < ROAD_COORDS.length; i++) {
+        const d = Math.abs(crossPos - ROAD_COORDS[i]);
+        if (d < bestDist) {
+          bestDist = d;
+          bestIdx = i;
+        }
+      }
+      this.aiRoadIndex = bestIdx;
     }
 
-    // Check intersection turning
-    if (this.aiTurnCooldown <= 0) {
-      const axisPos = this.aiAxis === 'x' ? this.x : this.z;
-      for (let i = 0; i < ROAD_COORDS.length; i++) {
-        if (Math.abs(axisPos - ROAD_COORDS[i]) < 3.5) {
-          const atEdge =
-            (this.aiDir > 0 && i === ROAD_COORDS.length - 1) ||
-            (this.aiDir < 0 && i === 0);
-          if (atEdge || Math.random() < 0.35) {
-            // Pick perpendicular turn or reverse at edge
-            const possibleDirs: (1 | -1)[] = [];
-            if (this.aiRoadIndex > 0) possibleDirs.push(-1);
-            if (this.aiRoadIndex < ROAD_COORDS.length - 1) possibleDirs.push(1);
-            if (possibleDirs.length > 0) {
-              this.aiAxis = this.aiAxis === 'x' ? 'z' : 'x';
-              this.aiRoadIndex = i;
-              this.aiDir = possibleDirs[Math.floor(Math.random() * possibleDirs.length)];
-              this.aiTurnCooldown = 2.6;
-            }
-          } else {
-            this.aiTurnCooldown = 1.8;
-          }
+    // 2. Smart Stuck-Recovery Maneuver (reverse + steer clear if wedged in a pile-up/wall)
+    if (this.aiRecoverTimer > 0) {
+      this.aiRecoverTimer -= dt;
+      this.driveWithControls(dt, -0.58, this.aiUnstickSign * 0.9, false, false, world, particles);
+      if (this.aiRecoverTimer <= 0) {
+        this.aiStuckTimer = 0;
+        this.aiBlockedTime = 0;
+        this.aiOvertakeTimer = 2.6;
+        this.aiUnstickSign = this.aiUnstickSign > 0 ? -1 : 1;
+      }
+      return;
+    }
+
+    const roadCoord = ROAD_COORDS[this.aiRoadIndex] ?? 35;
+    const fwd = this.getForward();
+    const rightX = -Math.cos(this.yaw);
+    const rightZ = Math.sin(this.yaw);
+
+    // 3. Weather & Panic Cruise Speed Adaptation
+    const weather = world.weather;
+    const weatherSpeedMult =
+      weather === 'storm' || weather === 'fog' ? 0.74 : weather === 'rain' ? 0.84 : 1.0;
+    const weatherGapMult =
+      weather === 'storm' || weather === 'fog' ? 1.35 : weather === 'rain' ? 1.2 : 1.0;
+    const panicMult = this.aiPanicTimer > 0 ? 1.42 : 1.0;
+    let desiredSpd = Math.min(this.spec.maxSpeed * 0.72, this.aiCruiseSpeed * weatherSpeedMult * panicMult);
+    let hardStop = false;
+    let waitingLegally = false;
+    let desiredLaneOffset = this.aiOvertakeTimer > 0 ? -3.35 : 0;
+
+    // 4. Emergency Siren Yielding — pull politely toward right curb for active police sirens!
+    if (this.role === 'traffic' && !this.sirenActive && this.aiPanicTimer <= 0) {
+      for (const other of allVehicles) {
+        if (other.id === this.id || other.destroyed || !other.sirenActive) continue;
+        const dx = other.x - this.x;
+        const dz = other.z - this.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist < 34) {
+          desiredLaneOffset = 1.65;
+          desiredSpd = Math.min(desiredSpd, dist < 18 ? 2.2 : 5.5);
+          waitingLegally = true;
           break;
         }
       }
     }
 
-    // Obstacle / car ahead check
-    const fwd = this.getForward();
-    let blocked = false;
+    // 5. Intelligent Intersection Planning, Cornering Deceleration, Red Lights & Cross-Traffic Yield
+    const axisPos = this.aiAxis === 'x' ? this.x : this.z;
+    let nextInterIdx = -1;
+    let nextInterAhead = Infinity;
+    for (let i = 0; i < ROAD_COORDS.length; i++) {
+      const ahead = (ROAD_COORDS[i] - axisPos) * this.aiDir;
+      if (ahead > -2.5 && ahead < nextInterAhead) {
+        nextInterAhead = ahead;
+        nextInterIdx = i;
+      }
+    }
+
+    if (nextInterIdx !== -1) {
+      const interCoord = ROAD_COORDS[nextInterIdx];
+      const interX = this.aiAxis === 'x' ? interCoord : roadCoord;
+      const interZ = this.aiAxis === 'x' ? roadCoord : interCoord;
+
+      // Pre-decide turn when approaching an intersection so we smoothly slow down for corners!
+      if (this.aiTurnCooldown <= 0 && nextInterAhead < 22 && nextInterAhead > 4 && this.aiPlannedTurn === 0) {
+        const atEdge =
+          (this.aiDir > 0 && nextInterIdx === ROAD_COORDS.length - 1) ||
+          (this.aiDir < 0 && nextInterIdx === 0);
+        if (atEdge || Math.random() < 0.34) {
+          const canNeg = this.aiRoadIndex > 0;
+          const canPos = this.aiRoadIndex < ROAD_COORDS.length - 1;
+          if (canNeg && canPos) {
+            this.aiPlannedTurn = Math.random() < 0.5 ? -1 : 1;
+          } else if (canNeg) {
+            this.aiPlannedTurn = -1;
+          } else if (canPos) {
+            this.aiPlannedTurn = 1;
+          }
+        }
+      }
+
+      // Smooth corner slowdown before turning
+      if (this.aiPlannedTurn !== 0 && nextInterAhead < 18 && nextInterAhead > 1.5) {
+        desiredSpd = Math.min(desiredSpd, 7.2 + (nextInterAhead / 18) * 3.5);
+      }
+
+      // Execute turn cleanly inside the intersection
+      if (this.aiTurnCooldown <= 0 && Math.abs(axisPos - interCoord) < 3.6) {
+        const atEdge =
+          (this.aiDir > 0 && nextInterIdx === ROAD_COORDS.length - 1) ||
+          (this.aiDir < 0 && nextInterIdx === 0);
+        if (this.aiPlannedTurn !== 0 || atEdge) {
+          const possibleDirs: (1 | -1)[] = [];
+          if (this.aiRoadIndex > 0) possibleDirs.push(-1);
+          if (this.aiRoadIndex < ROAD_COORDS.length - 1) possibleDirs.push(1);
+          if (possibleDirs.length > 0) {
+            const chosenDir =
+              this.aiPlannedTurn !== 0 && possibleDirs.includes(this.aiPlannedTurn)
+                ? this.aiPlannedTurn
+                : possibleDirs[Math.floor(Math.random() * possibleDirs.length)];
+            this.aiAxis = this.aiAxis === 'x' ? 'z' : 'x';
+            this.aiRoadIndex = nextInterIdx;
+            this.aiDir = chosenDir;
+            this.aiTurnCooldown = 2.6;
+            this.aiOvertakeTimer = 0;
+          }
+        } else {
+          this.aiTurnCooldown = 1.6;
+        }
+        this.aiPlannedTurn = 0;
+      }
+
+      // Smooth Red Traffic Light stopping (gradual deceleration 10..22m before intersection!)
+      if (
+        this.role === 'traffic' &&
+        this.aiPanicTimer <= 0 &&
+        nextInterAhead > 8.5 &&
+        nextInterAhead < 22 &&
+        world.isTrafficLightRed(this.x, this.z, this.aiAxis)
+      ) {
+        waitingLegally = true;
+        if (nextInterAhead < 13.5) {
+          desiredSpd = 0;
+          hardStop = true;
+        } else {
+          const factor = (nextInterAhead - 13.5) / 8.5;
+          desiredSpd = Math.min(desiredSpd, factor * 8.5);
+        }
+      }
+
+      // Cross-Traffic Right-of-Way Check: yield if a perpendicular car is currently crossing the junction!
+      if (!hardStop && nextInterAhead > 7.5 && nextInterAhead < 18.5 && this.aiPanicTimer <= 0) {
+        for (const other of allVehicles) {
+          if (other.id === this.id || other.destroyed) continue;
+          const oDistInter = Math.hypot(other.x - interX, other.z - interZ);
+          if (oDistInter < 9.5) {
+            const oFwd = other.getForward();
+            const align = Math.abs(oFwd.x * fwd.x + oFwd.z * fwd.z);
+            // Perpendicular vehicle occupying or rushing through intersection
+            if (align < 0.55 && Math.abs(other.speed) > 1.8) {
+              waitingLegally = true;
+              if (nextInterAhead < 12.5) {
+                desiredSpd = 0;
+                hardStop = true;
+              } else {
+                desiredSpd = Math.min(desiredSpd, 4.0);
+              }
+              break;
+            }
+          }
+        }
+      }
+    }
+
+    // 6. Adaptive Cruise Control (IDM Headway) + Stalled Vehicle Detection + Smart Overtaking!
+    const curLaneCoord = this.aiAxis === 'x' ? this.z : this.x;
+    const laneSign = this.aiAxis === 'x' ? (this.aiDir > 0 ? 1 : -1) : (this.aiDir > 0 ? -1 : 1);
+    const baseLaneCoord = roadCoord + laneSign * LANE_OFFSET;
+    const curRightFromBase = (curLaneCoord - baseLaneCoord) * laneSign;
+    const remainingOvertakeShift = this.aiOvertakeTimer > 0 ? desiredLaneOffset - curRightFromBase : 0;
+
+    let closestLeadAhead = Infinity;
+    let closestLeadSpeed = Infinity;
+    let closestLeadBlocked = false;
+    let leftLaneClear = true;
+    const scanDist = 24 * weatherGapMult;
+
     for (const other of allVehicles) {
       if (other.id === this.id) continue;
       const dx = other.x - this.x;
       const dz = other.z - this.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist < 11) {
-        const dot = (dx * fwd.x + dz * fwd.z) / Math.max(0.01, dist);
-        if (dot > 0.72) {
-          blocked = true;
-          break;
+      const distSq = dx * dx + dz * dz;
+      if (distSq > 34 * 34) continue;
+
+      const ahead = dx * fwd.x + dz * fwd.z;
+      const lateral = dx * rightX + dz * rightZ;
+
+      // Check if left overtaking lane is occupied or has fast oncoming traffic
+      if (lateral < -1.35 && lateral > -5.6) {
+        const oFwd = other.getForward();
+        const sameDir = oFwd.x * fwd.x + oFwd.z * fwd.z > 0.3;
+        if (sameDir && ahead > -7 && ahead < 22) {
+          leftLaneClear = false;
+        } else if (!sameDir && ahead > -4 && ahead < 34) {
+          leftLaneClear = false;
         }
       }
-    }
-    const pdx = playerX - this.x;
-    const pdz = playerZ - this.z;
-    const pdist = Math.hypot(pdx, pdz);
-    if (pdist < 9 && (pdx * fwd.x + pdz * fwd.z) / Math.max(0.01, pdist) > 0.7) {
-      blocked = true;
+
+      // Check our planned travel corridor (during active overtake, evaluate the left overtaking corridor!)
+      const effectiveLat = lateral - remainingOvertakeShift;
+      if (ahead > 0.5 && ahead < scanDist && Math.abs(effectiveLat) < 2.25) {
+        const oFwd = other.getForward();
+        const leadVelAlongUs = other.speed * (oFwd.x * fwd.x + oFwd.z * fwd.z);
+        if (ahead < closestLeadAhead) {
+          closestLeadAhead = ahead;
+          closestLeadSpeed = leadVelAlongUs;
+          closestLeadBlocked =
+            other.destroyed || other.role === 'parked' || Math.abs(other.speed) < 1.9;
+        }
+      }
     }
 
-    // Stop cleanly at Red Traffic Lights at signalized intersections!
-    if (!blocked && this.role === 'traffic' && world.isTrafficLightRed(this.x, this.z, this.aiAxis)) {
-      const axisPos = this.aiAxis === 'x' ? this.x : this.z;
-      for (const rc of ROAD_COORDS) {
-        const ahead = (rc - axisPos) * this.aiDir;
-        if (ahead > 9.5 && ahead < 16.0) {
-          blocked = true;
-          break;
+    if (closestLeadAhead < scanDist) {
+      const stopGap = (this.spec.length * 0.5 + 4.4) * weatherGapMult;
+      const cruiseGap = stopGap + 9.5 * weatherGapMult;
+
+      if (closestLeadAhead <= stopGap) {
+        desiredSpd = 0;
+        hardStop = true;
+      } else if (closestLeadAhead < cruiseGap) {
+        const t = (closestLeadAhead - stopGap) / (cruiseGap - stopGap);
+        const matchSpd = Math.max(0, closestLeadSpeed) + t * 5.2;
+        desiredSpd = Math.min(desiredSpd, matchSpd);
+      } else if (closestLeadSpeed < desiredSpd) {
+        // Gentle early matching to slower car ahead (smooth natural flow!)
+        const t = (closestLeadAhead - cruiseGap) / Math.max(1, scanDist - cruiseGap);
+        desiredSpd = Math.min(desiredSpd, THREE.MathUtils.lerp(Math.max(2, closestLeadSpeed), desiredSpd, t));
+      }
+
+      // If stuck behind a stationary/parked/player-abandoned vehicle: politely honk, then OVERTAKE!
+      if (closestLeadBlocked && closestLeadAhead < 14.5 && !waitingLegally) {
+        this.aiBlockedTime += dt;
+        if (this.aiBlockedTime > 0.85 && this.aiHornCooldown <= 0) {
+          this.aiHornCooldown = 7.5 + Math.random() * 5.5;
+          onHonk?.(this);
+        }
+        // Only overtake on straight road segments (away from intersections) when left lane is safe!
+        if (this.aiBlockedTime > 1.25 && leftLaneClear && nextInterAhead > 16) {
+          this.aiOvertakeTimer = 3.8;
+          desiredLaneOffset = -3.6;
+          this.aiBlockedTime = 0;
+          hardStop = false;
+          desiredSpd = Math.max(desiredSpd, 10.5);
+          if (closestLeadAhead < 4.5) {
+            // Too bumper-to-bumper to turn cleanly: back up briefly to make room!
+            this.aiRecoverTimer = 0.45;
+          }
+        }
+      } else if (!closestLeadBlocked) {
+        waitingLegally = true;
+        this.aiBlockedTime = Math.max(0, this.aiBlockedTime - dt * 1.5);
+      }
+    } else {
+      this.aiBlockedTime = Math.max(0, this.aiBlockedTime - dt * 2);
+    }
+
+    // 7. Polite Pedestrian & On-Foot Player Awareness (brake smoothly before crossing pedestrians!)
+    const pdx = playerX - this.x;
+    const pdz = playerZ - this.z;
+    const pAhead = pdx * fwd.x + pdz * fwd.z;
+    const pLat = pdx * rightX + pdz * rightZ;
+    if (pAhead > 0.6 && pAhead < 14.5 && Math.abs(pLat) < 2.2) {
+      waitingLegally = true;
+      if (pAhead < 7.2) {
+        desiredSpd = 0;
+        hardStop = true;
+        if (this.aiHornCooldown <= 0 && this.speed < 2.5) {
+          this.aiHornCooldown = 6.5 + Math.random() * 4;
+          onHonk?.(this);
+        }
+      } else {
+        desiredSpd = Math.min(desiredSpd, ((pAhead - 7.2) / 7.3) * 8.5);
+      }
+    }
+
+    if (pedestrians && !hardStop && this.aiPanicTimer <= 0) {
+      for (let i = 0; i < pedestrians.length; i++) {
+        const ped = pedestrians[i];
+        if (!ped.alive) continue;
+        const dx = ped.x - this.x;
+        const dz = ped.z - this.z;
+        if (dx * dx + dz * dz > 15 * 15) continue;
+        const ahead = dx * fwd.x + dz * fwd.z;
+        if (ahead < 0.8 || ahead > 13.0) continue;
+        const lat = dx * rightX + dz * rightZ;
+        if (Math.abs(lat) < 2.15) {
+          waitingLegally = true;
+          if (ahead < 6.0) {
+            desiredSpd = 0;
+            hardStop = true;
+            break;
+          } else {
+            desiredSpd = Math.min(desiredSpd, ((ahead - 6.0) / 7.0) * 7.5);
+          }
         }
       }
+    }
+
+    // 8. Smooth Lane Offset Interpolation & Target Steering Point
+    this.aiLaneOffset = THREE.MathUtils.lerp(this.aiLaneOffset, desiredLaneOffset, Math.min(1, dt * 3.8));
+    const effectiveLane = LANE_OFFSET + this.aiLaneOffset;
+    const lookAhead =
+      Math.abs(remainingOvertakeShift) > 1.2
+        ? 7.2
+        : THREE.MathUtils.clamp(9 + Math.abs(this.speed) * 0.55, 9, 17);
+
+    let targetX = this.x;
+    let targetZ = this.z;
+    if (this.aiAxis === 'x') {
+      targetX = this.x + this.aiDir * lookAhead;
+      targetZ = roadCoord + (this.aiDir > 0 ? effectiveLane : -effectiveLane);
+    } else {
+      targetZ = this.z + this.aiDir * lookAhead;
+      targetX = roadCoord + (this.aiDir > 0 ? -effectiveLane : effectiveLane);
     }
 
     const desiredYaw = Math.atan2(targetX - this.x, targetZ - this.z);
     const diff = normalizeAngle(desiredYaw - this.yaw);
-    const steer = THREE.MathUtils.clamp(diff * 2.2, -1, 1);
-    const desiredSpd = blocked ? 0 : 12.5;
-    const throttle = blocked ? -0.6 : this.speed < desiredSpd ? 0.52 : 0.1;
+    const steer = THREE.MathUtils.clamp(diff * 2.1, -1, 1);
 
-    this.driveWithControls(dt, throttle, steer, blocked, false, world, particles);
+    // 9. Proportional Smooth Throttle & Braking (no jerky binary slamming!)
+    const speedErr = desiredSpd - this.speed;
+    let throttle = 0;
+    if (hardStop) {
+      throttle = this.speed > 1.2 ? -0.75 : 0;
+    } else if (speedErr > 0.35) {
+      throttle = THREE.MathUtils.clamp(speedErr * 0.14, 0.14, this.aiPanicTimer > 0 ? 0.92 : 0.62);
+    } else if (speedErr < -1.2) {
+      throttle = THREE.MathUtils.clamp(speedErr * 0.12, -0.65, -0.08);
+    }
+
+    // Detect unintended physical wedging (stuck against wall/car when trying to drive)
+    if (!waitingLegally && !hardStop && desiredSpd > 4.0 && Math.abs(this.speed) < 0.9) {
+      this.aiStuckTimer += dt;
+      if (this.aiStuckTimer > 1.65) {
+        this.aiRecoverTimer = 0.92;
+      }
+    } else {
+      this.aiStuckTimer = Math.max(0, this.aiStuckTimer - dt * 2.0);
+    }
+
+    const braking = hardStop || speedErr < -2.2;
+    this.driveWithControls(dt, throttle, steer, braking, false, world, particles);
   }
 
   public updatePursuitAI(
