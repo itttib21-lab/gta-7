@@ -1,5 +1,5 @@
 import { INTERACTIVE_BUILDINGS, LANDMARKS, ROAD_COORDS, ROAD_WIDTH } from './constants';
-import { BuildingFootprint, MinimapBlip, PoliceVisionCone, WantedPhase } from './types';
+import { BuildingFootprint, MinimapBlip, MinimapCrimeZone, PoliceVisionCone, WantedPhase } from './types';
 
 export class MinimapRenderer {
   private ctx: CanvasRenderingContext2D;
@@ -21,8 +21,9 @@ export class MinimapRenderer {
     elapsed: number,
     wantedLevel: number,
     wantedPhase: WantedPhase = 'none',
-    visionCones: PoliceVisionCone[] = [],
-    lastKnownPos: { x: number; z: number } | null = null
+    _visionCones: PoliceVisionCone[] = [],
+    lastKnownPos: { x: number; z: number } | null = null,
+    crimeZones: MinimapCrimeZone[] = []
   ): void {
     const ctx = this.ctx;
     const s = this.size;
@@ -271,88 +272,83 @@ export class MinimapRenderer {
       ctx.restore();
     }
 
-    // Smart Police Directional Vision Cones & Helicopter Searchlight Zones
-    if (wantedLevel > 0 && visionCones.length > 0) {
-      for (const cone of visionCones) {
-        const cx = toX(cone.x);
-        const cy = toY(cone.z);
-        if (Math.hypot(cx, cy) > half + 80) continue;
-
-        if (cone.isChopper) {
-          // Helicopter searchlight disc + rotor cross
-          const r = cone.range * scale;
-          ctx.fillStyle = cone.alert ? 'rgba(239, 68, 68, 0.24)' : 'rgba(56, 189, 248, 0.20)';
-          ctx.strokeStyle = cone.alert ? 'rgba(248, 113, 113, 0.85)' : 'rgba(125, 211, 252, 0.72)';
-          ctx.lineWidth = 1.6;
-          ctx.beginPath();
-          ctx.arc(cx, cy, r, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-
-          // Chopper rotor cross icon
-          ctx.save();
-          ctx.translate(cx, cy);
-          ctx.rotate(elapsed * 5);
-          ctx.strokeStyle = '#ffffff';
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.moveTo(-6, 0);
-          ctx.lineTo(6, 0);
-          ctx.moveTo(0, -6);
-          ctx.lineTo(0, 6);
-          ctx.stroke();
-          ctx.restore();
+    // Police radar & patrol vision cones are intentionally HIDDEN on the minimap —
+    // players must rely on sight (flashing lightbars/searchlight) & sound (sirens/radio)!
+    // Instead, render persistent Crime Zones & severity-scaled Wanted Cordon perimeters!
+    if (crimeZones.length > 0) {
+      for (const cz of crimeZones) {
+        const cx = toX(cz.x);
+        const cy = toY(cz.z);
+        const r = Math.max(12, cz.radius * scale);
+        if (Math.hypot(cx, cy) > half + r + 24) continue;
+        ctx.save();
+        if (cz.isActiveCordon) {
+          const pulse = 0.14 + Math.abs(Math.sin(elapsed * 3.2)) * 0.08;
+          ctx.fillStyle = cz.severity >= 6 ? `rgba(220, 38, 38, ${pulse.toFixed(2)})` : `rgba(239, 68, 68, ${pulse.toFixed(2)})`;
+          ctx.strokeStyle = cz.severity >= 3 ? 'rgba(248, 113, 113, 0.92)' : 'rgba(250, 204, 21, 0.85)';
+          ctx.lineWidth = cz.severity >= 3 ? 2.2 : 1.6;
+          ctx.setLineDash([7, 4]);
         } else {
-          // Directional officer / cruiser vision wedge (forward = (sin(yaw), cos(yaw)))
-          const dirAngle = Math.atan2(Math.cos(cone.yaw), Math.sin(cone.yaw));
-          const r = cone.range * scale;
-          ctx.fillStyle = cone.alert
-            ? 'rgba(239, 68, 68, 0.22)'
-            : 'rgba(96, 165, 250, 0.19)';
-          ctx.strokeStyle = cone.alert
-            ? 'rgba(248, 113, 113, 0.45)'
-            : 'rgba(147, 197, 253, 0.42)';
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(cx, cy);
-          ctx.arc(cx, cy, r, dirAngle - cone.halfAngle, dirAngle + cone.halfAngle);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
+          ctx.fillStyle = 'rgba(249, 115, 22, 0.17)';
+          ctx.strokeStyle = 'rgba(251, 146, 60, 0.78)';
+          ctx.lineWidth = 1.5;
+          ctx.setLineDash([4, 3]);
         }
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.setLineDash([]);
+        // Crime zone center badge
+        if (Math.hypot(cx, cy) < half - 8) {
+          ctx.fillStyle = cz.isActiveCordon ? '#ef4444' : '#f97316';
+          ctx.beginPath();
+          ctx.arc(cx, cy, 6.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#090d16';
+          ctx.font = 'bold 9px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('!', cx, cy + 0.5);
+        }
+        ctx.restore();
       }
     }
 
-    // Last Known Position (LKP) Search Perimeter during 'searching' phase!
+    // Last Known Position (LKP) marker during 'searching' phase (no police positions revealed!)
     if (wantedLevel > 0 && wantedPhase === 'searching' && lastKnownPos) {
       const lx = toX(lastKnownPos.x);
       const ly = toY(lastKnownPos.z);
-      const pulseR = (28 + Math.sin(elapsed * 4) * 3.5) * scale;
+      const cordonRadius =
+        wantedLevel >= 6 ? 480 : wantedLevel >= 5 ? 300 : wantedLevel >= 4 ? 220 : wantedLevel >= 3 ? 165 : wantedLevel === 2 ? 105 : 68;
+      const pulseR = (cordonRadius + Math.sin(elapsed * 3.5) * 4) * scale;
       ctx.save();
-      ctx.strokeStyle = 'rgba(250, 204, 21, 0.85)';
-      ctx.fillStyle = 'rgba(250, 204, 21, 0.10)';
-      ctx.lineWidth = 1.8;
-      ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = wantedLevel >= 3 ? 'rgba(248, 113, 113, 0.85)' : 'rgba(250, 204, 21, 0.85)';
+      ctx.fillStyle = wantedLevel >= 3 ? 'rgba(239, 68, 68, 0.11)' : 'rgba(250, 204, 21, 0.10)';
+      ctx.lineWidth = wantedLevel >= 3 ? 2.1 : 1.7;
+      ctx.setLineDash([6, 4]);
       ctx.beginPath();
       ctx.arc(lx, ly, pulseR, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       ctx.setLineDash([]);
-      // Center '?' beacon
-      ctx.fillStyle = '#facc15';
-      ctx.beginPath();
-      ctx.arc(lx, ly, 7, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#090d16';
-      ctx.font = 'bold 10px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('?', lx, ly + 0.5);
+      if (Math.hypot(lx, ly) < half - 8) {
+        ctx.fillStyle = '#facc15';
+        ctx.beginPath();
+        ctx.arc(lx, ly, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#090d16';
+        ctx.font = 'bold 10px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('?', lx, ly + 0.5);
+      }
       ctx.restore();
     }
 
-    // Dynamic blips
+    // Dynamic blips (Police radar blips are NEVER rendered!)
     for (const blip of blips) {
+      if (blip.isPolice) continue;
       const bx = toX(blip.x);
       const by = toY(blip.z);
       const dist = Math.hypot(bx, by);
@@ -369,13 +365,7 @@ export class MinimapRenderer {
         continue;
       }
 
-      const color = blip.isPolice
-        ? Math.sin(elapsed * 16) > 0
-          ? '#ef4444'
-          : '#3b82f6'
-        : blip.color;
-
-      ctx.fillStyle = color;
+      ctx.fillStyle = blip.color;
       ctx.strokeStyle = '#0b101b';
       ctx.lineWidth = 1.5;
 
@@ -404,6 +394,12 @@ export class MinimapRenderer {
     ctx.restore();
 
     if (wantedLevel > 0) {
+      if (wantedLevel >= 6) {
+        // 6★ State-wide lockdown pulse across entire minimap!
+        const pulse = 0.22 + Math.abs(Math.sin(elapsed * 7)) * 0.18;
+        ctx.fillStyle = `rgba(220, 38, 38, ${pulse.toFixed(2)})`;
+        ctx.fillRect(0, 0, s, s);
+      }
       if (wantedPhase === 'searching') {
         const pulse = 0.45 + Math.abs(Math.sin(elapsed * 4.5)) * 0.45;
         ctx.strokeStyle = `rgba(250, 204, 21, ${pulse.toFixed(2)})`;
@@ -411,7 +407,7 @@ export class MinimapRenderer {
         const flashRed = Math.sin(elapsed * 12) > 0;
         ctx.strokeStyle = flashRed ? 'rgba(239, 68, 68, 0.9)' : 'rgba(59, 130, 246, 0.9)';
       }
-      ctx.lineWidth = 6;
+      ctx.lineWidth = wantedLevel >= 6 ? 7 : 6;
       ctx.strokeRect(3, 3, s - 6, s - 6);
     }
 

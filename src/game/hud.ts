@@ -64,6 +64,10 @@ export interface HudCallbacks {
   onBuyBusiness: (businessId: string) => void;
   onAdoptDog: () => void;
   onToggleFreeRoamSquad: () => void;
+  onToggleMask: () => void;
+  onChangeTrunkOutfit: () => void;
+  onDropHotWeapon: () => void;
+  onWipeCctv: () => void;
   onWatchRewardedBonus: () => void;
   onTouchMove: (x: number, y: number) => void;
   onTouchLook: (dx: number, dy: number) => void;
@@ -177,6 +181,12 @@ export class HudManager {
   private policeDispatchTextEl!: HTMLElement;
   private arrestAlertEl!: HTMLElement;
   private arrestFillEl!: HTMLElement;
+  private heatPanelEl!: HTMLElement;
+  private heatLabelEl!: HTMLElement;
+  private heatFillEl!: HTMLElement;
+  private heatCluesEl!: HTMLElement;
+  private witnessAlertEl!: HTMLElement;
+  private lastWantedInfo: WantedHudState | null = null;
   private clockEl!: HTMLElement;
   private timePhaseEl!: HTMLElement;
   private districtEl!: HTMLElement;
@@ -413,6 +423,14 @@ export class HudManager {
             <div id="evade-track" class="evade-track hidden">
               <div id="evade-fill" class="evade-fill"></div>
             </div>
+          </div>
+          <div id="witness-alert" class="witness-alert hidden"></div>
+          <div id="heat-status-panel" class="heat-status-panel hidden">
+            <div class="heat-top-row">
+              <span id="heat-label" class="heat-label">🔥 ЖАРА: 0%</span>
+              <div class="heat-track"><div id="heat-fill" class="heat-fill"></div></div>
+            </div>
+            <div id="heat-clues" class="heat-clues"></div>
           </div>
           <div id="hud-cash" class="hud-cash">$000,900</div>
           <div id="police-dispatch" class="police-dispatch hidden">
@@ -683,6 +701,11 @@ export class HudManager {
     this.policeDispatchTextEl = this.root.querySelector('#police-dispatch-text')!;
     this.arrestAlertEl = this.root.querySelector('#arrest-alert')!;
     this.arrestFillEl = this.root.querySelector('#arrest-fill')!;
+    this.heatPanelEl = this.root.querySelector('#heat-status-panel')!;
+    this.heatLabelEl = this.root.querySelector('#heat-label')!;
+    this.heatFillEl = this.root.querySelector('#heat-fill')!;
+    this.heatCluesEl = this.root.querySelector('#heat-clues')!;
+    this.witnessAlertEl = this.root.querySelector('#witness-alert')!;
     this.clockEl = this.root.querySelector('#hud-clock')!;
     this.timePhaseEl = this.root.querySelector('#hud-time-phase')!;
     this.districtEl = this.root.querySelector('#hud-district')!;
@@ -1480,7 +1503,7 @@ export class HudManager {
     if (starsKey !== this.domCache.stars) {
       this.domCache.stars = starsKey;
       let starsHtml = '';
-      for (let i = 1; i <= 5; i++) {
+      for (let i = 1; i <= 6; i++) {
         const lit = i <= data.wantedLevel;
         const cls = lit ? (data.wantedCooling ? 'star lit cooling' : 'star lit active') : 'star';
         starsHtml += `<span class="${cls}">★</span>`;
@@ -1488,20 +1511,25 @@ export class HudManager {
       this.starsEl.innerHTML = starsHtml;
     }
 
-    // Smart Police / Realistic Wanted HUD Status Panel
+    // Smart Police / Realistic Wanted HUD Status Panel (1-6★ + Cordon Scale + Heat + Witness/CCTV/Tracker!)
     const wi = data.wantedInfo;
+    this.lastWantedInfo = wi ?? null;
     if (wi && wi.stars > 0) {
       this.wantedStatusEl.classList.remove('hidden');
       if (wi.phase === 'searching') {
         this.wantedPhaseBadgeEl.textContent = wi.hiddenBonus
-          ? '🕶️ СКРЫТ • ПОИСК (2x)'
-          : '🟡 ПОИСК • НЕ ПОПАДАЙТЕСЬ';
+          ? `🕶️ СКРЫТ • ${wi.cordonLabel}`
+          : `🟡 ПОИСК • ${wi.cordonLabel}`;
         this.wantedPhaseBadgeEl.className = 'wanted-phase-badge searching';
         this.evadeTrackEl.classList.remove('hidden');
         this.evadeFillEl.style.width = `${Math.round(Math.max(0, Math.min(1, wi.evadeProgress)) * 100)}%`;
       } else {
         this.wantedPhaseBadgeEl.textContent =
-          wi.stars === 1
+          wi.stars >= 6
+            ? '🚨 6★ ОБЛАВА ПО ВСЕМУ ШТАТУ!'
+            : wi.stars >= 3
+            ? `🔴 ПОГОНЯ • ${wi.cordonLabel}`
+            : wi.stars === 1
             ? '🔵 ПОГОНЯ • ПОПЫТКА АРЕСТА'
             : '🔴 ПОГОНЯ • В ПОЛЕ ЗРЕНИЯ';
         this.wantedPhaseBadgeEl.className = 'wanted-phase-badge pursuit';
@@ -1512,7 +1540,7 @@ export class HudManager {
       if (wi.chopperActive) badges.push('🚁 ОРЁЛ-1');
       if (wi.roadblocksActive > 0) badges.push(`🚧 БЛОКПОСТЫ (${wi.roadblocksActive})`);
       if (wi.stars >= 4) badges.push('🛡️ СВАТ');
-      if (badges.length === 0) badges.push(`🚔 ЮНИТЫ: ${wi.activeUnits}`);
+      badges.push('📵 БЕЗ РАДАРА');
       this.wantedForcesEl.textContent = badges.join(' • ');
 
       // 1★ Arrest alert progress bar
@@ -1525,6 +1553,48 @@ export class HudManager {
     } else {
       this.wantedStatusEl.classList.add('hidden');
       this.arrestAlertEl.classList.add('hidden');
+    }
+
+    // Witness phone call / GPS Car Tracker urgent alert banner
+    if (wi && wi.witnessCalling) {
+      this.witnessAlertEl.classList.remove('hidden');
+      this.witnessAlertEl.textContent = `📞 ОЧЕВИДЕЦ ЗВОНИТ В ПОЛИЦИЮ (${wi.witnessCallRemaining.toFixed(1)}с) — ОСТАНОВИ ИЛИ СКРОЙСЯ!`;
+    } else if (wi && wi.vehicleTrackerTimer > 0) {
+      this.witnessAlertEl.classList.remove('hidden');
+      this.witnessAlertEl.textContent = `📡 GPS-ТРЕКЕР АВТО: ПЕРЕДАЧА УГОНА (${wi.vehicleTrackerTimer.toFixed(1)}с) — БРОСЬ ИЛИ ПЕРЕКРАСЬ!`;
+    } else {
+      this.witnessAlertEl.classList.add('hidden');
+    }
+
+    // Persistent Heat & Police Evidence Dossier panel
+    const hasClues =
+      wi &&
+      (wi.heat >= 1 ||
+        wi.wearingMask ||
+        wi.faceKnown ||
+        wi.outfitKnown ||
+        wi.vehicleFlagged ||
+        wi.cctvFootageCount > 0 ||
+        wi.armedExposed ||
+        wi.squadExposed ||
+        wi.activeCrimeZones > 0);
+    if (wi && hasClues) {
+      this.heatPanelEl.classList.remove('hidden');
+      const heatPct = Math.round(Math.max(0, Math.min(100, wi.heat)));
+      this.heatLabelEl.textContent = `🔥 ЖАРА: ${heatPct}%`;
+      this.heatFillEl.style.width = `${heatPct}%`;
+      const chips: string[] = [];
+      if (wi.wearingMask) chips.push('<span class="clue-chip safe">🎭 МАСКА</span>');
+      if (wi.faceKnown) chips.push('<span class="clue-chip hot">👤 ЛИЦО</span>');
+      if (wi.outfitKnown) chips.push('<span class="clue-chip hot">👔 ОДЕЖДА</span>');
+      if (wi.vehicleFlagged) chips.push('<span class="clue-chip hot">🚗 АВТО</span>');
+      if (wi.cctvFootageCount > 0) chips.push(`<span class="clue-chip hot">📹 CCTV×${wi.cctvFootageCount}</span>`);
+      if (wi.armedExposed) chips.push('<span class="clue-chip warn">🔫 СТВОЛ</span>');
+      if (wi.squadExposed) chips.push('<span class="clue-chip warn">👥 ГРУППА</span>');
+      if (wi.activeCrimeZones > 0) chips.push(`<span class="clue-chip warn">⚠ ЗОНЫ×${wi.activeCrimeZones}</span>`);
+      this.heatCluesEl.innerHTML = chips.join('');
+    } else {
+      this.heatPanelEl.classList.add('hidden');
     }
 
     // Live Russian Police Radio Dispatch ticker
@@ -1877,6 +1947,42 @@ export class HudManager {
           <span style="margin-left:12px; color:#38bdf8">Пассивный доход: <b>+$${totalPassive}/20с</b></span>
         </div>
 
+        <div class="city-label">🕶️ Скрытность, «Жара» (Heat) и Сброс Улик</div>
+        <div class="phone-list" style="margin-bottom:14px">
+          <div class="shop-row" style="border-color:rgba(249,115,22,0.45)">
+            <div>
+              <div class="shop-name">🔥 Жара: ${Math.round(this.lastWantedInfo?.heat ?? 0)}% • ${
+                this.lastWantedInfo?.wearingMask ? '🎭 Маска надета' : '👤 Лицо открыто'
+              }</div>
+              <div class="shop-desc">Надень маску [X] ДО преступления, меняй одежду у багажника [K], сбрасывай ствол [Z], дели отряд [G] и стирай CCTV!</div>
+            </div>
+            <button class="btn-mini btn-accent" id="btn-toggle-mask">${
+              this.lastWantedInfo?.wearingMask ? 'Снять [X]' : 'Маска [X]'
+            }</button>
+          </div>
+          <div class="shop-row">
+            <div>
+              <div class="shop-name">🧳 Переодеться из багажника авто [K]</div>
+              <div class="shop-desc">Снимает улику одежды полиции и резко снижает «Жару» (нужно быть рядом с авто).</div>
+            </div>
+            <button class="btn-mini" id="btn-trunk-outfit">Сменить</button>
+          </div>
+          <div class="shop-row">
+            <div>
+              <div class="shop-name">🗑️ Выбросить засвеченное оружие [Z]</div>
+              <div class="shop-desc">Уничтожает баллистическую улику и снижает «Жару» (или убери в кобуру [1]).</div>
+            </div>
+            <button class="btn-mini" id="btn-drop-weapon">Сбросить</button>
+          </div>
+          <div class="shop-row">
+            <div>
+              <div class="shop-name">💻 Записи камер CCTV: ${this.lastWantedInfo?.cctvFootageCount ?? 0}</div>
+              <div class="shop-desc">Подойди к бирюзовому серверу CCTV в городе [E] или сбивай уличные камеры выстрелом!</div>
+            </div>
+            <button class="btn-mini" id="btn-wipe-cctv">Стереть</button>
+          </div>
+        </div>
+
         <div class="city-label">Отряд Друзей, Питомец и Уличные Активности</div>
         <div class="phone-list" style="margin-bottom:14px">
           <div class="shop-row" style="border-color:rgba(250,204,21,0.45)">
@@ -1952,6 +2058,22 @@ export class HudManager {
         </div>
       `;
 
+      this.phoneBodyEl.querySelector('#btn-toggle-mask')?.addEventListener('click', () => {
+        this.cb.onToggleMask();
+        this.renderPhoneContent();
+      });
+      this.phoneBodyEl.querySelector('#btn-trunk-outfit')?.addEventListener('click', () => {
+        this.cb.onChangeTrunkOutfit();
+        this.renderPhoneContent();
+      });
+      this.phoneBodyEl.querySelector('#btn-drop-weapon')?.addEventListener('click', () => {
+        this.cb.onDropHotWeapon();
+        this.renderPhoneContent();
+      });
+      this.phoneBodyEl.querySelector('#btn-wipe-cctv')?.addEventListener('click', () => {
+        this.cb.onWipeCctv();
+        this.renderPhoneContent();
+      });
       this.phoneBodyEl.querySelector('#btn-rewarded-ad')?.addEventListener('click', () => {
         this.cb.onWatchRewardedBonus();
       });

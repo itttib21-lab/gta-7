@@ -705,6 +705,7 @@ export const VEHICLE_SPECS: Record<VehicleType, VehicleSpec> = {
     height: 1.25,
     mass: 1.1,
     colors: [0xff2a6d, 0x05d9e8, 0xffbe0b, 0xf97316, 0xa855f7, 0xf8fafc],
+    hasTracker: true,
   },
   sedan: {
     type: 'sedan',
@@ -753,6 +754,7 @@ export const VEHICLE_SPECS: Record<VehicleType, VehicleSpec> = {
     height: 1.5,
     mass: 1.4,
     colors: [0x0f172a],
+    hasTracker: true,
   },
   swat: {
     type: 'swat',
@@ -769,6 +771,7 @@ export const VEHICLE_SPECS: Record<VehicleType, VehicleSpec> = {
     height: 2.25,
     mass: 2.45,
     colors: [0x0b1220],
+    hasTracker: true,
   },
   van: {
     type: 'van',
@@ -801,6 +804,7 @@ export const VEHICLE_SPECS: Record<VehicleType, VehicleSpec> = {
     height: 1.65,
     mass: 2.25,
     colors: [0x0b0b12],
+    hasTracker: true,
   },
   hovercar: {
     type: 'hovercar',
@@ -817,6 +821,7 @@ export const VEHICLE_SPECS: Record<VehicleType, VehicleSpec> = {
     height: 1.3,
     mass: 1.25,
     colors: [0x0ea5e9, 0xf8fafc, 0xf59e0b, 0xef4444],
+    hasTracker: true,
   },
   aerocar: {
     type: 'aerocar',
@@ -883,6 +888,7 @@ export const VEHICLE_SPECS: Record<VehicleType, VehicleSpec> = {
     height: 1.15,
     mass: 1.05,
     colors: [0x05d9e8, 0xff2a6d, 0xfacc15, 0xf8fafc, 0x8b5cf6],
+    hasTracker: true,
   },
   moto: {
     type: 'moto',

@@ -48,6 +48,15 @@ export interface PoliceVisionCone {
   isChopper?: boolean;
 }
 
+export interface MinimapCrimeZone {
+  x: number;
+  z: number;
+  radius: number;
+  severity: number;
+  isActiveCordon?: boolean;
+  label?: string;
+}
+
 export interface WantedHudState {
   stars: number;
   phase: WantedPhase;
@@ -61,6 +70,22 @@ export interface WantedHudState {
   dispatchCode: string;
   dispatchText: string;
   dispatchTimer: number;
+  // Realistic Heat / Witness / Evidence / Crime-Zone system
+  heat: number;
+  wearingMask: boolean;
+  faceKnown: boolean;
+  outfitKnown: boolean;
+  vehicleFlagged: boolean;
+  vehicleTrackerTimer: number;
+  cctvFootageCount: number;
+  armedExposed: boolean;
+  squadExposed: boolean;
+  witnessCalling: boolean;
+  witnessCallRemaining: number;
+  cordonLabel: string;
+  activeCrimeZones: number;
+  nearTrunk: boolean;
+  nearCctvTerminal: boolean;
 }
 
 export interface VehicleSpec {
@@ -81,6 +106,7 @@ export interface VehicleSpec {
   canFly?: boolean;
   isAquatic?: boolean;
   isMoto?: boolean;
+  hasTracker?: boolean;
 }
 
 export type ProtagonistId = 'mateo' | 'viki' | 'danny';

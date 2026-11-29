@@ -51,7 +51,10 @@ import {
   WorldEntitySyncSource,
 } from './multiplayer';
 import {
+  CctvCameraRig,
   CharacterAppearance,
+  createCctvCameraMesh,
+  createCctvTerminalMesh,
   createPursuitHelicopterMesh,
   createRoadblockMesh,
   IdlePose,
@@ -71,6 +74,7 @@ import {
   GameSettings,
   InteractiveBuildingDef,
   MinimapBlip,
+  MinimapCrimeZone,
   MissionDef,
   MpCoopMissionDonePayload,
   MpCoopMissionPayload,
@@ -201,6 +205,64 @@ export class Game {
   private dispatchText = '';
   private dispatchTimer = 0;
   private lastVisionCones: PoliceVisionCone[] = [];
+
+  // === REALISTIC WANTED / HEAT / WITNESS / CCTV / EVIDENCE SYSTEM ===
+  private heat = 0; // 0..100 persistent police intelligence even after wantedLevel hits 0!
+  private faceKnown = false;
+  private faceOnlyFromCctv = false;
+  private knownOutfitId: OutfitStyleId | null = null;
+  private flaggedVehicles: Set<Vehicle> = new Set();
+  private activeTrackerVehicle: Vehicle | null = null;
+  private vehicleTrackerTimer = 0;
+  private trackerReportedVehicles: Set<Vehicle> = new Set();
+  private armedExposed = false;
+  private squadExposed = false;
+  private cctvRecordings = 0;
+  private maskedDuringCrime = false;
+  private crimeZoneReAlertCooldown = 0;
+  private lastDrivenVehicle: Vehicle | null = null;
+  private crimeZones: Array<{
+    id: string;
+    x: number;
+    z: number;
+    radius: number;
+    severity: number;
+    districtName: string;
+    outfitId: OutfitStyleId | null;
+    vehicle: Vehicle | null;
+    expiresAt: number;
+  }> = [];
+  private cctvCameras: Array<{
+    id: string;
+    x: number;
+    z: number;
+    baseYaw: number;
+    curYaw: number;
+    range: number;
+    halfAngle: number;
+    disabledUntil: number;
+    alertTimer: number;
+    rig: CctvCameraRig;
+  }> = [];
+  private cctvTerminals: Array<{
+    id: string;
+    name: string;
+    x: number;
+    z: number;
+    mesh: THREE.Group;
+  }> = [];
+  private pendingReports: Array<{
+    timer: number;
+    stars: number;
+    reason: string;
+    lethal: boolean;
+    x: number;
+    z: number;
+    source: 'alarm' | 'cctv';
+    sawFace: boolean;
+    sawOutfit: OutfitStyleId | null;
+    vehicle: Vehicle | null;
+  }> = [];
   private pursuitChopper: {
     rig: PursuitChopperRig;
     x: number;
@@ -499,6 +561,10 @@ export class Game {
       onBuyBusiness: (bizId) => this.handleBuyBusiness(bizId),
       onAdoptDog: () => this.handleAdoptDog(),
       onToggleFreeRoamSquad: () => this.toggleFreeRoamSquad(),
+      onToggleMask: () => this.toggleMask(),
+      onChangeTrunkOutfit: () => this.changeOutfitFromTrunk(),
+      onDropHotWeapon: () => this.dropHotWeapon(),
+      onWipeCctv: () => this.tryWipeCctvFootage(),
       onWatchRewardedBonus: () => this.triggerRewardedBonusAd(),
       onTouchMove: (x, y) => {
         this.touchMoveX = x;
@@ -647,6 +713,7 @@ export class Game {
 
   private populateOpenWorld(): void {
     // Parked iconic starter & showcase vehicles across the 7x7 Mega-City
+    this.spawnSurveillanceNetwork();
     this.spawnVehicle('sports', LANDMARKS.garageCarBay.x, LANDMARKS.garageCarBay.z, 0, 'parked', 0xff2a6d);
     this.spawnVehicle('suv', -46, 72, Math.PI, 'parked', 0x1e293b);
     this.spawnVehicle('sports', 222, 20, 0, 'parked', 0xfbbf24); // Outside Sol-Beach Casino
@@ -1351,7 +1418,14 @@ export class Game {
       return;
     }
 
-    // 3. Outdoors at any of the 19 Interactive Building portals -> WALK INSIDE the 3D building!
+    // 3. Outdoors: Check CCTV Server Terminals first when player has footage to wipe!
+    const cctvTerm = this.getNearbyCctvTerminal();
+    if (cctvTerm) {
+      this.tryWipeCctvFootage();
+      return;
+    }
+
+    // 4. Outdoors at any of the 19 Interactive Building portals -> WALK INSIDE the 3D building!
     const b = this.getNearbyInteractiveBuilding();
     if (b) {
       this.enterBuildingRoom(b);
@@ -1453,12 +1527,17 @@ export class Game {
       this.storeRobCooldowns.set(payload, this.elapsed + 45);
       const loot = 550 + Math.floor(Math.random() * 400);
       this.cash += loot;
-      this.addCrime(1, 'Ограбление магазина «Вера-Март» — патруль направлен на место.', false);
+      this.addCrime(1, 'Сработала сигнализация магазина «Вера-Март» — патруль направлен на место!', false, 'alarm');
       this.interiors.triggerAlarm();
       this.audio.playMissionComplete();
       this.saveProgress();
       this.setMode('playing');
-      this.hud.showToast(`🚨 ОГРАБЛЕНИЕ МАГАЗИНА: +$${loot}! Сработала сигнализация ★ — уходи с улицы!`, '#ef4444');
+      this.hud.showToast(
+        this.player.wearingMask
+          ? `🚨 ОГРАБЛЕНИЕ В МАСКЕ: +$${loot}! Сработала сигнализация (лицо скрыто) — уходи из зоны!`
+          : `🚨 ОГРАБЛЕНИЕ МАГАЗИНА: +$${loot}! Сработала сигнализация — смени одежду и уходи!`,
+        '#ef4444'
+      );
       return;
     }
 
@@ -1472,11 +1551,18 @@ export class Game {
         this.ownedOutfits.add(oid);
       }
       this.player.applyOutfit(oid);
+      if (this.knownOutfitId && this.knownOutfitId !== oid) {
+        this.knownOutfitId = null;
+        this.heat = Math.max(0, this.heat - 24);
+        if (this.wantedLevel > 0 && this.wantedPhase === 'searching') {
+          this.evadeTimer = Math.max(0.5, this.evadeTimer * 0.58);
+        }
+      }
       this.audio.playPickup();
       this.saveProgress();
       this.hud.refreshInteriorState(this.getInteriorStateSnapshot());
-      this.hud.showToast(`👔 Надет новый 3D-костюм: «${style.name}»!`, '#e879f9');
-      return `Костюм «${style.name}» надет на вашего героя!`;
+      this.hud.showToast(`👔 Надет новый 3D-костюм «${style.name}»! Ориентировка по одежде снята!`, '#e879f9');
+      return `Костюм «${style.name}» надет на вашего героя — улика одежды сброшена!`;
     }
 
     if (action === 'buy_car' && payload) {
@@ -1576,11 +1662,18 @@ export class Game {
       if (this.cash < 300) return 'Нужно $300 для ремонта и сброса VERA-ID!';
       this.cash -= 300;
       targetCar.repairAndRepaint(targetCar.colorHex);
+      this.flaggedVehicles.delete(targetCar);
+      this.trackerReportedVehicles.add(targetCar);
+      if (this.activeTrackerVehicle === targetCar) {
+        this.activeTrackerVehicle = null;
+        this.vehicleTrackerTimer = 0;
+      }
+      this.heat = Math.max(0, this.heat - 30);
       this.setWantedLevel(0);
       this.audio.playPayNSpray();
       this.saveProgress();
       this.hud.refreshInteriorState(this.getInteriorStateSnapshot());
-      return '🔧 Авто на подъёмнике полностью отремонтировано, розыск VERA-ID снят!';
+      return '🔧 Авто отремонтировано, GPS-трекер отключён, ориентировка на машину снята!';
     }
 
     if (action === 'tune_paint' && payload) {
@@ -1595,10 +1688,20 @@ export class Game {
       const colorHex = Number(payload);
       targetCar.repairAndRepaint(colorHex);
       this.interiors.repaintTuningVehicle(colorHex);
+      const wasFlagged = this.flaggedVehicles.delete(targetCar);
+      this.trackerReportedVehicles.add(targetCar);
+      if (this.activeTrackerVehicle === targetCar) {
+        this.activeTrackerVehicle = null;
+        this.vehicleTrackerTimer = 0;
+      }
+      if (wasFlagged || this.wantedLevel > 0) {
+        this.heat = Math.max(0, this.heat - 28);
+        if (this.wantedLevel > 0) this.setWantedLevel(Math.max(0, this.wantedLevel - 2));
+      }
       this.audio.playPayNSpray();
       this.saveProgress();
       this.hud.refreshInteriorState(this.getInteriorStateSnapshot());
-      return '🎨 Свежая покраска нанесена прямо на машину в боксе!';
+      return '🎨 Свежая покраска + снят GPS-трекер! Машина больше не числится в угоне!';
     }
 
     if (action === 'bank_bribe') {
@@ -1937,6 +2040,7 @@ export class Game {
     this.audio.stopVoice();
     this.cash = 900;
     this.wantedLevel = 0;
+    this.resetWantedEvidence();
     this.player.setDifficultyMaxHp(this.getDifficultyConfig().playerMaxHp, false);
     this.player.setProtagonist('mateo');
     this.player.applyOutfit('default');
@@ -2445,7 +2549,16 @@ export class Game {
     if (this.freeRoamSquad.length > 0) {
       this.clearFreeRoamSquad();
       this.audio.playUiClick();
-      this.hud.showToast('👋 Друзья разъехались по делам. Позвать снова — [G]', '#94a3b8');
+      if (this.squadExposed || this.wantedLevel > 0) {
+        this.squadExposed = false;
+        this.heat = Math.max(0, this.heat - 18);
+        if (this.wantedLevel > 0 && this.wantedPhase === 'searching') {
+          this.evadeTimer = Math.max(0.5, this.evadeTimer * 0.65);
+        }
+        this.hud.showToast('👥 РАЗДЕЛЕНИЕ С НАПАРНИКАМИ! Друзья увели патрули в сторону — Жара снижена!', '#22c55e');
+      } else {
+        this.hud.showToast('👋 Друзья разъехались по делам. Позвать снова — [G]', '#94a3b8');
+      }
       return;
     }
     const roster: CharacterId[] =
@@ -3920,6 +4033,12 @@ export class Game {
         this.cycleProtagonist();
       } else if (code === 'KeyG') {
         this.toggleFreeRoamSquad();
+      } else if (code === 'KeyX' && !this.player.vehicle?.spec.canFly && !this.player.vehicle?.spec.isAquatic) {
+        this.toggleMask();
+      } else if (code === 'KeyK') {
+        this.changeOutfitFromTrunk();
+      } else if (code === 'KeyZ') {
+        this.dropHotWeapon();
       } else if (code === 'KeyV') {
         this.activateSpecialAbility();
       } else if (code === 'KeyB') {
@@ -4232,20 +4351,24 @@ export class Game {
     } else if (v.spec.isAquatic) {
       this.hud.showToast('🌊 Субмарина «Нептун-7»: X — Погружение, Пробел — Всплытие!', '#facc15');
     } else if (v.role === 'police') {
-      this.addCrime(1, 'Угон патрульной машины! Свободный патруль выехал на перехват.', false);
-      this.hud.showToast('🚨 Угон патрульной машины! Нажми [B] чтобы запустить режим Патруля', '#38bdf8');
-    } else if (v.role === 'traffic') {
+      this.flaggedVehicles.add(v);
+      this.activeTrackerVehicle = v;
+      this.vehicleTrackerTimer = 2.4;
+      this.hud.showToast('🚨 Угон патрульной машины! Спутниковый маяк передаст сигнал через 2.4с! ([B] — Патруль)', '#38bdf8');
+    } else if (v.role === 'traffic' || v.role === 'parked') {
+      const wasTraffic = v.role === 'traffic';
       v.role = 'parked';
-      // Only raise 1★ if a police unit is actually nearby to witness the carjacking!
-      const copWitness =
-        this.actors.some(
-          (a) => a.alive && a.role === 'police' && Math.hypot(a.x - v.x, a.z - v.z) < 62
-        ) ||
-        this.vehicles.some(
-          (pv) => !pv.destroyed && pv.role === 'police' && Math.hypot(pv.x - v.x, pv.z - v.z) < 68
+      // 1. Satellite GPS anti-theft tracker on luxury/sports/super/boss/hovercar vehicles!
+      if (v.spec.hasTracker && !this.trackerReportedVehicles.has(v)) {
+        this.activeTrackerVehicle = v;
+        this.vehicleTrackerTimer = 5.0;
+        this.hud.showToast(
+          `📡 В «${v.spec.name}» установлен GPS-трекер! Сигнал об угоне уйдёт через 5.0с (перекрась в сервисе или смени авто)!`,
+          '#f59e0b'
         );
-      if (copWitness) {
-        this.addCrime(1, 'Патрульный заметил угон машины — попробуй уйти за угол.', false);
+      } else if (wasTraffic) {
+        // Non-tracked vehicle: only reported if police, CCTV, or a witness actually sees the theft!
+        this.addCrime(1, `Угон автомобиля «${v.spec.name}»!`, false, 'witness_or_cctv');
       }
     }
   }
@@ -4693,6 +4816,20 @@ export class Game {
       }
     }
 
+    // Shootable 3D CCTV street cameras — knock them out before committing a crime!
+    let hitCctvRef: (typeof this.cctvCameras)[number] | null = null;
+    for (const cam of this.cctvCameras) {
+      if (this.elapsed < cam.disabledUntil) continue;
+      const d = testSphere(cam.x, 4.95, cam.z, 1.35);
+      if (d !== null && d < bestDist) {
+        bestDist = d;
+        hitType = 'prop';
+        hitPropRef = null;
+        hitCctvRef = cam;
+        hitPoint.set(cam.x, 4.95, cam.z);
+      }
+    }
+
     if (!guestMirror) {
       for (const v of this.vehicles) {
         if (v.destroyed) continue;
@@ -4748,6 +4885,14 @@ export class Game {
 
     if (hitType === 'actor' && hitActorRef) {
       this.hitActor(hitActorRef, spec.damage);
+    } else if (hitCctvRef) {
+      hitCctvRef.disabledUntil = this.elapsed + 120;
+      hitCctvRef.alertTimer = 0;
+      hitCctvRef.rig.ledMat.color.setHex(0x334155);
+      hitCctvRef.rig.coneMesh.visible = false;
+      this.particles.spawnBurst(hitPoint.x, hitPoint.y, hitPoint.z, 0x38bdf8, 8, 6, 0.45, 9, 0.25);
+      this.audio.playCrash(0.35);
+      this.hud.showToast('📹 КАМЕРА CCTV ВЫВЕДЕНА ИЗ СТРОЯ! Сектор слеп на 2 минуты!', '#22d3ee');
     } else if (hitType === 'prop' && hitPropRef) {
       this.damageExplosive(hitPropRef, spec.damage);
     } else if (hitType === 'vehicle' && hitVehicleRef) {
@@ -4764,12 +4909,25 @@ export class Game {
 
   private hitActor(a: Actor, damage: number): void {
     if (a.role === 'ally') return;
+    const wasWitnessCalling = a.witnessCallTimer > 0;
+    if (wasWitnessCalling) {
+      a.cancelWitnessCall();
+      this.hud.showToast('📵 ЗВОНОК ОЧЕВИДЦА СОРВАН! Полиция не получила сигнал!', '#22c55e');
+    }
     const killed = a.damage(damage, this.particles);
     if (a.role === 'civilian') {
       a.panicTimer = 12;
-      this.addCrime(1, 'Нападение на гражданина — патрули выдвигаются в сектор!', this.player.weapon !== 'fists');
+      if (!wasWitnessCalling) {
+        this.addCrime(
+          1,
+          'Нападение на гражданина — очевидец передал приметы!',
+          this.player.weapon !== 'fists',
+          'witness_or_cctv',
+          a
+        );
+      }
     } else if (a.role === 'police') {
-      this.addCrime(2, '10-99! Нападение на офицера полиции! Огонь на поражение!', true);
+      this.addCrime(2, '10-99! Нападение на офицера полиции! Огонь на поражение!', true, 'direct_police');
     }
 
     if (killed) {
@@ -4783,7 +4941,7 @@ export class Game {
           '#10b981'
         );
       } else if (a.role === 'police') {
-        this.addCrime(1, 'Офицер полиции выведен из строя! Запрашиваем усиление!', true);
+        this.addCrime(1, 'Офицер полиции выведен из строя! Запрашиваем усиление!', true, 'direct_police');
       }
     }
   }
@@ -4900,6 +5058,7 @@ export class Game {
     }
     this.cash = Math.max(0, this.cash - 200);
     this.setWantedLevel(0);
+    this.resetWantedEvidence();
     this.hud.showBanner('busted');
   }
 
@@ -4921,31 +5080,505 @@ export class Game {
     this.roadblocks = [];
   }
 
-  private addCrime(starsDelta: number, reason?: string, lethalCrime = false): void {
-    if (this.vigilanteActive) return;
+  private resetWantedEvidence(): void {
+    this.heat = 0;
+    this.faceKnown = false;
+    this.faceOnlyFromCctv = false;
+    this.knownOutfitId = null;
+    this.flaggedVehicles.clear();
+    this.activeTrackerVehicle = null;
+    this.vehicleTrackerTimer = 0;
+    this.trackerReportedVehicles.clear();
+    this.armedExposed = false;
+    this.squadExposed = false;
+    this.cctvRecordings = 0;
+    this.maskedDuringCrime = false;
+    this.crimeZones = [];
+    this.pendingReports = [];
+    this.crimeZoneReAlertCooldown = 0;
+    this.player.setMask(false);
+    for (const a of this.actors) {
+      if (a.witnessCallTimer > 0) a.cancelWitnessCall();
+    }
+  }
+
+  private getCordonRadius(stars: number): number {
+    if (stars >= 6) return 900; // State-wide lockdown!
+    if (stars === 5) return 440;
+    if (stars === 4) return 310;
+    if (stars === 3) return 220; // Whole district cordoned off!
+    if (stars === 2) return 145;
+    if (stars === 1) return 95;
+    return 0;
+  }
+
+  private getCordonLabel(stars: number): string {
+    if (stars >= 6) return 'ВЕСЬ ШТАТ (ОБЛАВА 6★)';
+    if (stars === 5) return 'ПОЛГОРОДА + ВОЗДУХ';
+    if (stars === 4) return 'ОЦЕПЛЕНИЕ СВАТ';
+    if (stars === 3) return 'РАЙОН ОЦЕПЛЕН';
+    if (stars === 2) return 'СЕКТОР ПОИСКА';
+    if (stars === 1) return 'КВАРТАЛ';
+    return '';
+  }
+
+  private spawnSurveillanceNetwork(): void {
+    // 14 Strategic 3D Street CCTV Cameras covering banks, stores, casino, intersections, docks & Chinatown!
+    const camCoords: Array<[number, number, number]> = [
+      [18, 16, -Math.PI * 0.75],     // Downtown Central Plaza
+      [-64, 18, Math.PI * 0.25],     // Centurion Police Precinct approach
+      [82, -24, -Math.PI * 0.5],     // Vera-Mart / Downtown Bank
+      [212, 16, Math.PI * 0.85],     // Sol-Beach Casino Entrance
+      [234, -68, -Math.PI * 0.65],   // Sol-Beach Promenade
+      [-122, 146, Math.PI * 0.15],   // Safehouse Avenue
+      [-152, -74, Math.PI * 0.4],    // Chinatown Neon Arch
+      [135, 132, -Math.PI * 0.85],   // Docks Checkpoint
+      [-40, -140, Math.PI * 0.05],   // Vista Hills Boulevard
+      [152, -138, -Math.PI * 0.35],  // Vice Point Boutique Row
+      [-148, 22, Math.PI * 0.5],     // West Expressway Junction
+      [12, 142, Math.PI],            // South Harbor Bridge
+      [148, 24, -Math.PI * 0.5],     // East Financial District
+      [-18, -72, 0],                 // Central Metro Crossing
+    ];
+    for (let i = 0; i < camCoords.length; i++) {
+      const [cx, cz, baseYaw] = camCoords[i];
+      if (this.world.isInWater(cx, cz)) continue;
+      const safe = this.world.resolveCircleCollision(cx, cz, 0.7);
+      const rig = createCctvCameraMesh();
+      rig.root.position.set(safe.x, 0, safe.z);
+      rig.root.rotation.y = baseYaw;
+      this.scene.add(rig.root);
+      this.cctvCameras.push({
+        id: `cctv_${i + 1}`,
+        x: safe.x,
+        z: safe.z,
+        baseYaw,
+        curYaw: baseYaw,
+        range: 34,
+        halfAngle: 1.05,
+        disabledUntil: 0,
+        alertTimer: 0,
+        rig,
+      });
+    }
+
+    // 5 Hackable 3D CCTV Server Terminals (wipe recorded surveillance footage with [E]!)
+    const termSpecs: Array<[string, number, number]> = [
+      ['Сервер CCTV «Центр-1»', 26, -22],
+      ['Сервер CCTV «Участок Центурион»', -76, 44],
+      ['Сервер CCTV «Сол-Бич»', 228, -28],
+      ['Сервер CCTV «Доки Порта»', 124, 144],
+      ['Сервер CCTV «Чайнатаун»', -144, -84],
+    ];
+    for (let i = 0; i < termSpecs.length; i++) {
+      const [name, tx, tz] = termSpecs[i];
+      if (this.world.isInWater(tx, tz)) continue;
+      const safe = this.world.resolveCircleCollision(tx, tz, 0.9);
+      const mesh = createCctvTerminalMesh();
+      mesh.position.set(safe.x, 0, safe.z);
+      this.scene.add(mesh);
+      this.cctvTerminals.push({ id: `term_${i + 1}`, name, x: safe.x, z: safe.z, mesh });
+    }
+  }
+
+  private getNearbyCctvTerminal(): (typeof this.cctvTerminals)[number] | null {
+    if (this.interiors.isInside() || this.player.vehicle) return null;
+    let best: (typeof this.cctvTerminals)[number] | null = null;
+    let bestD = 3.8;
+    for (const t of this.cctvTerminals) {
+      const d = Math.hypot(t.x - this.player.x, t.z - this.player.z);
+      if (d < bestD) {
+        bestD = d;
+        best = t;
+      }
+    }
+    return best;
+  }
+
+  private getNearbyTrunkVehicle(): Vehicle | null {
+    if (this.interiors.isInside()) return null;
+    if (this.player.vehicle && Math.abs(this.player.vehicle.speed) < 1.5 && !this.player.vehicle.spec.isMoto) {
+      return this.player.vehicle;
+    }
+    if (this.player.vehicle) return null;
+    let best: Vehicle | null = null;
+    let bestD = 4.6;
+    for (const v of this.vehicles) {
+      if (v.destroyed || v.spec.isMoto || !v.rig.root.visible) continue;
+      const d = Math.hypot(v.x - this.player.x, v.z - this.player.z);
+      if (d < bestD) {
+        bestD = d;
+        best = v;
+      }
+    }
+    return best;
+  }
+
+  private toggleMask(): void {
+    const next = !this.player.wearingMask;
+    this.player.setMask(next);
+    this.audio.playUiClick();
+    if (next) {
+      this.hud.showToast(
+        '🎭 МАСКА НАДЕТА! Свидетели и камеры CCTV не распознают твоё лицо во время дела! ([X] — снять)',
+        '#34d399'
+      );
+    } else {
+      // Taking OFF a mask out of police sight breaks "masked suspect" profile & speeds up evasion!
+      if (!this.playerInPoliceSight && (this.maskedDuringCrime || this.wantedPhase === 'searching')) {
+        this.maskedDuringCrime = false;
+        this.heat = Math.max(0, this.heat - 14);
+        if (this.wantedLevel > 0 && this.wantedPhase === 'searching') {
+          this.evadeTimer = Math.max(0.5, this.evadeTimer * 0.62);
+          this.hud.showToast('🕶️ МАСКА СНЯТА ВНЕ ПОЛЯ ЗРЕНИЯ! Патрули ищут человека в маске — уход ускорен!', '#22c55e');
+          return;
+        }
+      }
+      this.hud.showToast('👤 Маска снята. Надеть перед делом — [X]', '#94a3b8');
+    }
+  }
+
+  private changeOutfitFromTrunk(): void {
+    const car = this.getNearbyTrunkVehicle();
+    if (!car) {
+      this.hud.showToast('🧳 Подойди к багажнику любой машины (или остановись в авто) и нажми [K], чтобы переодеться!', '#f59e0b');
+      return;
+    }
+    if (this.playerInPoliceSight && this.wantedLevel > 0) {
+      this.hud.showToast('👀 Полиция видит тебя прямо сейчас! Скройся за углом перед сменой одежды!', '#ef4444');
+      return;
+    }
+    const trunkWardrobe: OutfitStyleId[] = ['default', 'street', 'neon', 'tuxedo', 'tactical', 'gold'];
+    const pool = trunkWardrobe.filter((o) => o !== this.player.activeOutfit);
+    const nextOutfit = pool[Math.floor(Math.random() * pool.length)] ?? 'street';
+    this.player.applyOutfit(nextOutfit);
+    this.audio.playPickup();
+
+    const clearedOutfitClue = this.knownOutfitId !== null && this.knownOutfitId !== nextOutfit;
+    if (clearedOutfitClue) {
+      this.knownOutfitId = null;
+      this.heat = Math.max(0, this.heat - 24);
+      if (this.wantedLevel > 0 && this.wantedPhase === 'searching') {
+        this.evadeTimer = Math.max(0.5, this.evadeTimer * 0.55);
+      }
+      this.hud.showToast(
+        `🧳 ПЕРЕОДЕЛСЯ ИЗ БАГАЖНИКА («${OUTFIT_STYLES[nextOutfit].name}»)! Улика одежды стерта, Жара -24%!`,
+        '#22c55e'
+      );
+    } else {
+      this.hud.showToast(`🧳 Запасная одежда из багажника надета: «${OUTFIT_STYLES[nextOutfit].name}»!`, '#38bdf8');
+    }
+  }
+
+  private dropHotWeapon(): void {
+    if (this.player.weapon === 'fists') {
+      if (this.armedExposed) {
+        this.armedExposed = false;
+        this.heat = Math.max(0, this.heat - 12);
+        this.hud.showToast('🕶️ Оружие скрыто в кобуре — улика вооружения ослаблена!', '#22c55e');
+      } else {
+        this.hud.showToast('🔫 Выбери огнестрельное оружие [2–4], чтобы сбросить его как улику [Z], или ходи без ствола [1].', '#94a3b8');
+      }
+      return;
+    }
+    const w = this.player.weapon;
+    if (w !== 'grenade') {
+      this.player.ammo[w] = Math.max(0, (this.player.ammo[w] ?? 0) - 15);
+    }
+    this.player.selectWeapon('fists');
+    this.armedExposed = false;
+    this.heat = Math.max(0, this.heat - 22);
+    if (this.wantedLevel > 0 && this.wantedPhase === 'searching' && !this.playerInPoliceSight) {
+      this.evadeTimer = Math.max(0.5, this.evadeTimer * 0.72);
+    }
+    this.audio.playUiClick();
+    this.hud.showToast('🗑️ ЗАСВЕЧЕННЫЙ СТВОЛ СБРОШЕН! Баллистическая улика уничтожена, Жара -22%!', '#22c55e');
+  }
+
+  private tryWipeCctvFootage(): void {
+    const term = this.getNearbyCctvTerminal();
+    if (!term) {
+      if (this.cctvRecordings > 0) {
+        this.hud.showToast(
+          `💻 Подойди к любому бирюзовому серверу CCTV на карте (записей: ${this.cctvRecordings}) и нажми [E]!`,
+          '#38bdf8'
+        );
+      } else {
+        this.hud.showToast('💻 На серверах CCTV нет записей с твоим участием.', '#94a3b8');
+      }
+      return;
+    }
+    if (this.cctvRecordings <= 0) {
+      this.hud.showToast(`💻 ${term.name}: база записей уже чиста!`, '#38bdf8');
+      return;
+    }
+    const wiped = this.cctvRecordings;
+    this.cctvRecordings = 0;
+    this.heat = Math.max(0, this.heat - 35);
+    if (this.faceOnlyFromCctv) {
+      this.faceKnown = false;
+      this.faceOnlyFromCctv = false;
+    }
+    if (this.wantedLevel > 0 && this.wantedPhase === 'searching') {
+      this.evadeTimer = Math.max(0.5, this.evadeTimer * 0.5);
+    }
+    this.audio.playPickup();
+    this.hud.showToast(
+      `💻 ${term.name}: удалено записей CCTV (${wiped})! Видеоулики стёрты, Жара -35%!`,
+      '#22d3ee'
+    );
+  }
+
+  private recordEvidenceAndCrimeZone(opts: {
+    starsDelta: number;
+    reason?: string;
+    lethalCrime: boolean;
+    x: number;
+    z: number;
+    source: 'direct_police' | 'witness' | 'cctv' | 'alarm' | 'tracker';
+    sawFace: boolean;
+    sawOutfit: OutfitStyleId | null;
+    vehicle: Vehicle | null;
+  }): void {
     const prev = this.wantedLevel;
-    const target = Math.min(5, Math.max(this.wantedLevel, this.wantedLevel + starsDelta));
-    if (lethalCrime || target >= 2) {
+    const target = Math.min(6, Math.max(this.wantedLevel, this.wantedLevel + opts.starsDelta));
+    if (opts.lethalCrime || target >= 2) {
       this.policeLethalAuthorized = true;
     }
-    this.setWantedLevel(target, true);
 
-    // Report freshly observed crime location to dispatch
-    this.lastKnownPos = { x: this.player.x, z: this.player.z };
-    this.wantedPhase = 'pursuit';
-    this.timeSincePoliceSawPlayer = 0;
+    // Collect realistic police intel & persistent Heat!
+    const wearingMaskNow = !opts.sawFace;
+    if (opts.sawFace) {
+      this.faceKnown = true;
+      if (opts.source !== 'cctv') this.faceOnlyFromCctv = false;
+      else if (!this.faceKnown) this.faceOnlyFromCctv = true;
+    } else {
+      this.maskedDuringCrime = true;
+    }
+    if (opts.sawOutfit) this.knownOutfitId = opts.sawOutfit;
+    if (opts.vehicle) this.flaggedVehicles.add(opts.vehicle);
+    if (this.player.weapon !== 'fists') this.armedExposed = true;
+    if (this.freeRoamSquad.length > 0) this.squadExposed = true;
+
+    const heatGain = (opts.starsDelta * 16 + (opts.lethalCrime ? 10 : 0)) * (wearingMaskNow ? 0.55 : 1.0);
+    this.heat = Math.min(100, this.heat + heatGain);
+
+    // Record persistent Crime Zone on minimap (stays 180s even after wanted stars drop!)
+    const distInfo = getDistrictAt(opts.x, opts.z);
+    const zoneRadius = Math.max(46, Math.min(130, 42 + target * 16));
+    const existing = this.crimeZones.find((cz) => Math.hypot(cz.x - opts.x, cz.z - opts.z) < 42);
+    if (existing) {
+      existing.severity = Math.max(existing.severity, target);
+      existing.radius = Math.max(existing.radius, zoneRadius);
+      existing.outfitId = opts.sawOutfit ?? existing.outfitId;
+      existing.vehicle = opts.vehicle ?? existing.vehicle;
+      existing.expiresAt = this.elapsed + 180;
+    } else {
+      this.crimeZones.push({
+        id: `cz_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        x: opts.x,
+        z: opts.z,
+        radius: zoneRadius,
+        severity: target,
+        districtName: distInfo.name,
+        outfitId: opts.sawOutfit,
+        vehicle: opts.vehicle,
+        expiresAt: this.elapsed + 180,
+      });
+      if (this.crimeZones.length > 6) this.crimeZones.shift();
+    }
+
+    this.setWantedLevel(target, true);
+    this.lastKnownPos = { x: opts.x, z: opts.z };
+    this.wantedPhase = opts.source === 'direct_police' ? 'pursuit' : 'searching';
+    this.timeSincePoliceSawPlayer = opts.source === 'direct_police' ? 0 : 2.0;
     this.evadeTimer = this.evadeDuration;
 
-    if (reason && (target > prev || this.dispatchTimer <= 1.0)) {
-      const code = target >= 4 ? 'СВАТ' : target === 3 ? 'ОРЁЛ-1' : lethalCrime ? '10-71' : '10-31';
-      this.pushPoliceDispatch(code, reason);
+    if (opts.reason && (target > prev || this.dispatchTimer <= 1.0)) {
+      const code =
+        target >= 6
+          ? 'ОБЛАВА-6'
+          : target >= 4
+          ? 'СВАТ'
+          : target === 3
+          ? 'ОЦЕПЛЕНИЕ'
+          : opts.source === 'cctv'
+          ? 'CCTV'
+          : opts.source === 'tracker'
+          ? 'GPS-УГОН'
+          : opts.source === 'alarm'
+          ? 'СИГНАЛ'
+          : opts.lethalCrime
+          ? '10-71'
+          : '10-31';
+      const descNote = wearingMaskNow ? ' (подозреваемый в маске!)' : '';
+      this.pushPoliceDispatch(code, `${opts.reason}${descNote}`);
+    }
+  }
+
+  private addCrime(
+    starsDelta: number,
+    reason?: string,
+    lethalCrime = false,
+    sourceMode: 'witness_or_cctv' | 'direct_police' | 'alarm' | 'tracker' = 'witness_or_cctv',
+    ignoreWitnessActor?: Actor
+  ): void {
+    if (this.vigilanteActive) return;
+
+    const px = this.interiors.isInside() ? this.interiors.returnPos.x : this.player.x;
+    const pz = this.interiors.isInside() ? this.interiors.returnPos.z : this.player.z;
+    const sawFace = !this.player.wearingMask;
+    const sawOutfit = this.player.activeOutfit;
+    const veh = this.player.vehicle;
+
+    // 1. Direct alarm (store robbery) or vehicle GPS tracker -> queued dispatch report!
+    if (sourceMode === 'alarm') {
+      this.pendingReports.push({
+        timer: 2.6,
+        stars: starsDelta,
+        reason: reason ?? 'Сработала охранная сигнализация!',
+        lethal: lethalCrime,
+        x: px,
+        z: pz,
+        source: 'alarm',
+        sawFace,
+        sawOutfit,
+        vehicle: veh,
+      });
+      return;
+    }
+    if (sourceMode === 'tracker') {
+      this.recordEvidenceAndCrimeZone({
+        starsDelta,
+        reason: reason ?? 'Спутниковый GPS-трекер сообщил об угоне автомобиля!',
+        lethalCrime,
+        x: px,
+        z: pz,
+        source: 'tracker',
+        sawFace: false, // tracker only flags the vehicle, not your face!
+        sawOutfit: null,
+        vehicle: veh,
+      });
+      return;
+    }
+
+    // 2. Direct Police eyewitness (already in active pursuit/sight OR officer/cruiser nearby!)
+    const copDirectlySees =
+      sourceMode === 'direct_police' ||
+      (this.wantedLevel > 0 && this.playerInPoliceSight) ||
+      this.actors.some(
+        (a) =>
+          a.alive &&
+          a.role === 'police' &&
+          Math.hypot(a.x - px, a.z - pz) < 52 &&
+          this.world.hasLineOfSight(a.x, 1.5, a.z, px, 1.3, pz)
+      ) ||
+      this.vehicles.some(
+        (pv) =>
+          !pv.destroyed &&
+          pv.role === 'police' &&
+          pv !== veh &&
+          Math.hypot(pv.x - px, pv.z - pz) < 58 &&
+          this.world.hasLineOfSight(pv.x, 1.5, pv.z, px, 1.3, pz)
+      );
+
+    if (copDirectlySees) {
+      this.recordEvidenceAndCrimeZone({
+        starsDelta,
+        reason: reason ?? 'Полицейский патруль зафиксировал преступление!',
+        lethalCrime,
+        x: px,
+        z: pz,
+        source: 'direct_police',
+        sawFace,
+        sawOutfit,
+        vehicle: veh,
+      });
+      return;
+    }
+
+    // 3. Street CCTV Camera Detection (34m cone with LOS)
+    if (!this.interiors.isInside()) {
+      for (const cam of this.cctvCameras) {
+        if (this.elapsed < cam.disabledUntil) continue;
+        const dx = px - cam.x;
+        const dz = pz - cam.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist < cam.range) {
+          const fwdX = Math.sin(cam.curYaw);
+          const fwdZ = Math.cos(cam.curYaw);
+          const dot = (dx * fwdX + dz * fwdZ) / Math.max(0.01, dist);
+          if (dist < 10 || dot > Math.cos(cam.halfAngle)) {
+            if (this.world.hasLineOfSight(cam.x, 4.7, cam.z, px, 1.3, pz)) {
+              cam.alertTimer = 8.0;
+              this.cctvRecordings++;
+              if (sawFace && !this.faceKnown) this.faceOnlyFromCctv = true;
+              this.pendingReports.push({
+                timer: 2.0,
+                stars: starsDelta,
+                reason: `Камера CCTV зафиксировала преступление (${getDistrictAt(px, pz).name})!`,
+                lethal: lethalCrime,
+                x: px,
+                z: pz,
+                source: 'cctv',
+                sawFace,
+                sawOutfit,
+                vehicle: veh,
+              });
+              this.hud.showToast(
+                '📹 КАМЕРА CCTV ЗАСНЯЛА ПРЕСТУПЛЕНИЕ! Сотри запись на бирюзовом сервере CCTV [E] или сбей камеру!',
+                '#f97316'
+              );
+              return;
+            }
+          }
+        }
+      }
+    }
+
+    // 4. Civilian Eyewitness Phone Call (4.2s window — stop the witness or escape before they finish calling!)
+    if (!this.interiors.isInside()) {
+      let bestWitness: Actor | null = null;
+      let bestDist = 46;
+      for (const a of this.actors) {
+        if (!a.alive || a.role !== 'civilian' || a === ignoreWitnessActor || a.witnessCallTimer > 0) continue;
+        const d = Math.hypot(a.x - px, a.z - pz);
+        if (d < bestDist && this.world.hasLineOfSight(a.x, 1.45, a.z, px, 1.3, pz)) {
+          bestDist = d;
+          bestWitness = a;
+        }
+      }
+      if (bestWitness) {
+        bestWitness.startWitnessCall({
+          duration: 4.2,
+          stars: starsDelta,
+          reason: reason ?? 'Очевидец позвонил в полицию с описанием подозреваемого!',
+          lethal: lethalCrime,
+          crimeX: px,
+          crimeZ: pz,
+          sawFace,
+          sawOutfit,
+          sawVehicleId: veh ? veh.id : -1,
+        });
+        this.audio.playPoliceRadioBeep();
+        this.hud.showToast(
+          '📞 ОЧЕВИДЕЦ ВИДЕЛ ПРЕСТУПЛЕНИЕ И ЗВОНИТ В 911 (4.2с)! Останови его (жёлтый маркер) или смени приметы!',
+          '#facc15'
+        );
+        return;
+      }
+    }
+
+    // 5. Nobody saw, no CCTV, no alarm, no tracker -> CLEAN GETAWAY (0★)!
+    if (this.wantedLevel === 0) {
+      this.hud.showToast('🕶️ ЧИСТАЯ РАБОТА! Ни полиции, ни свидетелей, ни камер CCTV — 0★!', '#22c55e');
     }
   }
 
   private setWantedLevel(stars: number, fromCrime = false): void {
     const prev = this.wantedLevel;
-    this.wantedLevel = Math.max(0, Math.min(5, stars));
-    this.evadeDuration = 8 + this.wantedLevel * 2.5;
+    this.wantedLevel = Math.max(0, Math.min(6, stars));
+    this.evadeDuration = 9 + this.wantedLevel * 3.0;
     this.wantedCooldown = this.wantedLevel > 0 ? this.evadeDuration : 0;
     this.evadeTimer = this.evadeDuration;
     this.wantedCooling = false;
@@ -4979,18 +5612,20 @@ export class Game {
       this.timeSincePoliceSawPlayer = 0;
       if (this.wantedLevel >= 2) this.policeLethalAuthorized = true;
 
-      // Escalation Russian Police Dispatch Callouts (grounded & fair!)
+      // Escalation Russian Police Dispatch Callouts (1★–6★ severity scaling!)
       if (this.wantedLevel > prev) {
         if (this.wantedLevel === 1 && !fromCrime) {
           this.pushPoliceDispatch('10-31', 'Патрулю: провести задержание нарушителя без стрельбы.');
         } else if (this.wantedLevel === 2) {
           this.pushPoliceDispatch('10-78', 'Уровень 2★ — подключён второй экипаж, патрульным разрешён огонь.');
         } else if (this.wantedLevel === 3) {
-          this.pushPoliceDispatch('10-80', 'Уровень 3★ — усиленные патрули с ПП перекрывают соседние кварталы.');
+          this.pushPoliceDispatch('ОЦЕПЛЕНИЕ', 'Уровень 3★ — ПОЛИЦИЯ ОЦЕПИЛА ВЕСЬ РАЙОН! Перекрыты выезды и блокпосты!');
         } else if (this.wantedLevel === 4) {
-          this.pushPoliceDispatch('СВАТ', 'Уровень 4★ — выставлен блокпост и вызван броневик спецназа.');
+          this.pushPoliceDispatch('СВАТ', 'Уровень 4★ — выставлены блокпосты и вызван броневик спецназа СВАТ.');
         } else if (this.wantedLevel === 5) {
-          this.pushPoliceDispatch('ОРЁЛ-1', 'Уровень 5★ — в воздух поднят вертолёт полиции! Уходи в переулки!');
+          this.pushPoliceDispatch('ОРЁЛ-1', 'Уровень 5★ — в воздух поднят вертолёт полиции! Прячься в переулках и смени авто!');
+        } else if (this.wantedLevel >= 6) {
+          this.pushPoliceDispatch('ОБЛАВА-6', 'Уровень 6★ — ТОТАЛЬНАЯ ОБЛАВА ПО ВСЕМУ ШТАТУ! Все силы, 2 СВАТ и вертолёт в поиске!');
         }
       }
     }
@@ -5276,6 +5911,7 @@ export class Game {
     }
 
     this.updateVehicles(worldDt);
+    this.updateSurveillanceAndHeat(worldDt, insideRoom);
     this.updatePoliceSystem(worldDt, insideRoom);
     if (!insideRoom) {
       this.updateActors(worldDt);
@@ -6196,6 +6832,203 @@ export class Game {
     }
   }
 
+  private updateSurveillanceAndHeat(dt: number, insideRoom: boolean): void {
+    const px = insideRoom ? this.interiors.returnPos.x : this.player.x;
+    const pz = insideRoom ? this.interiors.returnPos.z : this.player.z;
+
+    if (this.crimeZoneReAlertCooldown > 0) {
+      this.crimeZoneReAlertCooldown = Math.max(0, this.crimeZoneReAlertCooldown - dt);
+    }
+
+    // 1. Animate 3D Street CCTV cameras (panning scan & disabled/alert LED states)
+    for (const cam of this.cctvCameras) {
+      if (this.elapsed < cam.disabledUntil) {
+        cam.rig.coneMesh.visible = false;
+        cam.rig.ledMat.color.setHex(0x334155);
+        continue;
+      }
+      cam.rig.coneMesh.visible = true;
+      cam.curYaw = cam.baseYaw + Math.sin(this.elapsed * 0.75 + cam.x * 0.05) * 0.55;
+      cam.rig.headGroup.rotation.y = cam.curYaw - cam.baseYaw;
+      if (cam.alertTimer > 0) {
+        cam.alertTimer = Math.max(0, cam.alertTimer - dt);
+        const blink = Math.sin(this.elapsed * 16) > 0;
+        cam.rig.ledMat.color.setHex(blink ? 0xef4444 : 0xfacc15);
+        cam.rig.coneMat.color.setHex(0xef4444);
+        cam.rig.coneMat.opacity = 0.22;
+      } else {
+        cam.rig.ledMat.color.setHex(0xef4444);
+        cam.rig.coneMat.color.setHex(0xf97316);
+        cam.rig.coneMat.opacity = 0.09;
+      }
+    }
+
+    // 2. Process queued Alarm / CCTV dispatch reports
+    for (let i = this.pendingReports.length - 1; i >= 0; i--) {
+      const rep = this.pendingReports[i];
+      rep.timer -= dt;
+      if (rep.timer <= 0) {
+        this.pendingReports.splice(i, 1);
+        this.recordEvidenceAndCrimeZone({
+          starsDelta: rep.stars,
+          reason: rep.reason,
+          lethalCrime: rep.lethal,
+          x: rep.x,
+          z: rep.z,
+          source: rep.source,
+          sawFace: rep.sawFace,
+          sawOutfit: rep.sawOutfit,
+          vehicle: rep.vehicle,
+        });
+      }
+    }
+
+    // 3. Process active Civilian Witness phone calls (4.2s — can be stopped or evaded!)
+    for (const a of this.actors) {
+      if (a.witnessCallTimer <= 0) continue;
+      if (!a.alive) {
+        a.cancelWitnessCall();
+        continue;
+      }
+      a.witnessCallTimer -= dt;
+      if (a.witnessCallTimer <= 0) {
+        a.cancelWitnessCall();
+        const veh =
+          a.witnessSawVehicleId >= 0
+            ? this.vehicles.find((v) => v.id === a.witnessSawVehicleId && !v.destroyed) ?? null
+            : null;
+        this.recordEvidenceAndCrimeZone({
+          starsDelta: a.witnessCrimeStars,
+          reason: a.witnessCrimeReason,
+          lethalCrime: a.witnessCrimeLethal,
+          x: a.witnessCrimeX,
+          z: a.witnessCrimeZ,
+          source: 'witness',
+          sawFace: a.witnessSawFace,
+          sawOutfit: a.witnessSawOutfit,
+          vehicle: veh,
+        });
+      }
+    }
+
+    // 4. Process Satellite Vehicle GPS Anti-Theft Tracker countdown
+    if (this.activeTrackerVehicle) {
+      if (this.player.vehicle !== this.activeTrackerVehicle || this.activeTrackerVehicle.destroyed) {
+        if (this.vehicleTrackerTimer > 0) {
+          this.hud.showToast('🚗 Вы успели бросить авто до срабатывания GPS-трекера — 0★!', '#22c55e');
+        }
+        this.activeTrackerVehicle = null;
+        this.vehicleTrackerTimer = 0;
+      } else if (this.vehicleTrackerTimer > 0) {
+        this.vehicleTrackerTimer -= dt;
+        if (this.vehicleTrackerTimer <= 0) {
+          const trackedCar = this.activeTrackerVehicle;
+          this.trackerReportedVehicles.add(trackedCar);
+          this.flaggedVehicles.add(trackedCar);
+          this.activeTrackerVehicle = null;
+          this.vehicleTrackerTimer = 0;
+          this.addCrime(
+            trackedCar.role === 'police' ? 2 : 1,
+            `GPS-трекер автомобиля «${trackedCar.spec.name}» передал координаты угона!`,
+            false,
+            'tracker'
+          );
+        }
+      }
+    }
+
+    // 5. Detect abandoning a flagged (hot) vehicle out of police sight -> speeds up evasion & drops vehicle trail!
+    if (this.lastDrivenVehicle && this.player.vehicle !== this.lastDrivenVehicle) {
+      const prevCar = this.lastDrivenVehicle;
+      if (this.flaggedVehicles.has(prevCar) && !this.playerInPoliceSight) {
+        if (this.player.vehicle && !this.flaggedVehicles.has(this.player.vehicle)) {
+          this.heat = Math.max(0, this.heat - 16);
+          if (this.wantedLevel > 0 && this.wantedPhase === 'searching') {
+            this.evadeTimer = Math.max(0.5, this.evadeTimer * 0.6);
+          }
+          this.hud.showToast(
+            '🚗 ЧИСТАЯ ПЕРЕСАДКА! Засвеченное авто брошено — полиция ищет старую машину!',
+            '#22c55e'
+          );
+        } else if (!this.player.vehicle && this.wantedLevel > 0 && this.wantedPhase === 'searching') {
+          this.heat = Math.max(0, this.heat - 10);
+          this.evadeTimer = Math.max(0.5, this.evadeTimer * 0.78);
+          this.hud.showToast('🏃 Засвеченный транспорт брошен вне поля зрения — уход ускорен!', '#38bdf8');
+        }
+      }
+    }
+    this.lastDrivenVehicle = this.player.vehicle;
+
+    // 6. Expire old Crime Zones & slowly cool down persistent Heat when clean & out of sight
+    for (let i = this.crimeZones.length - 1; i >= 0; i--) {
+      if (this.elapsed >= this.crimeZones[i].expiresAt) {
+        this.crimeZones.splice(i, 1);
+      }
+    }
+    if (this.wantedLevel === 0 && this.heat > 0) {
+      const evidenceCount =
+        (this.faceKnown ? 1 : 0) +
+        (this.knownOutfitId === this.player.activeOutfit ? 1 : 0) +
+        (this.player.vehicle && this.flaggedVehicles.has(this.player.vehicle) ? 1 : 0) +
+        (this.cctvRecordings > 0 ? 1 : 0) +
+        (this.armedExposed && this.player.weapon !== 'fists' ? 1 : 0);
+      const coolRate = evidenceCount === 0 ? 2.4 : Math.max(0.18, 0.85 - evidenceCount * 0.16);
+      this.heat = Math.max(0, this.heat - dt * coolRate);
+      if (this.heat <= 1) {
+        this.faceKnown = false;
+        this.knownOutfitId = null;
+        this.armedExposed = false;
+        this.squadExposed = false;
+      }
+    }
+
+    // 7. Returning into a marked Crime Zone (when wantedLevel === 0) with recognizable car / outfit / face / weapon RE-TRIGGERS WANTED!
+    if (this.wantedLevel === 0 && !insideRoom && this.crimeZoneReAlertCooldown <= 0 && this.crimeZones.length > 0) {
+      const inFlaggedCar = !!(this.player.vehicle && this.flaggedVehicles.has(this.player.vehicle));
+      const inKnownOutfit = this.knownOutfitId !== null && this.knownOutfitId === this.player.activeOutfit;
+      const openWeapon = this.player.weapon !== 'fists';
+      const recognizableFace = this.faceKnown && !this.player.wearingMask;
+
+      for (const cz of this.crimeZones) {
+        const d = Math.hypot(px - cz.x, pz - cz.z);
+        if (d > cz.radius * 0.85) continue;
+
+        const matchCar = inFlaggedCar || (cz.vehicle !== null && cz.vehicle === this.player.vehicle);
+        const matchOutfit = inKnownOutfit || (cz.outfitId !== null && cz.outfitId === this.player.activeOutfit);
+        const matchScore =
+          (matchCar ? 2 : 0) +
+          (matchOutfit && !this.player.wearingMask ? 1 : 0) +
+          (recognizableFace ? 1 : 0) +
+          (openWeapon ? 1 : 0);
+
+        if (matchScore >= 2) {
+          this.crimeZoneReAlertCooldown = 25;
+          const reasonParts: string[] = [];
+          if (matchCar) reasonParts.push('на засвеченном автомобиле');
+          if (matchOutfit) reasonParts.push('в той же одежде');
+          if (openWeapon) reasonParts.push('с оружием в руках');
+          const relightStars = Math.min(3, Math.max(1, Math.round(cz.severity * 0.6)));
+          this.recordEvidenceAndCrimeZone({
+            starsDelta: relightStars,
+            reason: `Подозреваемый вернулся в зону преступления (${cz.districtName}) ${reasonParts.join(' и ')}! Розыск возобновлён!`,
+            lethalCrime: relightStars >= 2,
+            x: px,
+            z: pz,
+            source: 'witness',
+            sawFace: !this.player.wearingMask,
+            sawOutfit: this.player.activeOutfit,
+            vehicle: this.player.vehicle,
+          });
+          this.hud.showToast(
+            `🚨 ВАС УЗНАЛИ В ЗОНЕ ПРЕСТУПЛЕНИЯ (${cz.districtName})! Смените авто, одежду [K] или маску [X]!`,
+            '#ef4444'
+          );
+          break;
+        }
+      }
+    }
+  }
+
   private updatePoliceSystem(dt: number, insideRoom = false): void {
     if (this.mp.isGuestMirrorMode()) {
       // Guest mirrors Host's shared police cruisers, SWAT vans & Wanted Stars!
@@ -6278,10 +7111,12 @@ export class Game {
     const diff = this.getDifficultyConfig();
     const activePoliceCars = this.vehicles.filter((v) => v.role === 'police' && !v.destroyed && !v.isRoadblockCar);
     const activeSwatVans = activePoliceCars.filter((v) => v.type === 'swat');
-    const baseCruisers = this.wantedLevel <= 1 ? 1 : this.wantedLevel <= 3 ? 2 : 3;
+    const baseCruisers = this.wantedLevel <= 1 ? 1 : this.wantedLevel <= 2 ? 2 : this.wantedLevel <= 4 ? 3 : 4;
     const desiredCruisers = Math.max(1, Math.round(baseCruisers * diff.policeUnitsMul));
     const desiredSwatVans =
-      diff.id === 'expert'
+      this.wantedLevel >= 6
+        ? 2
+        : diff.id === 'expert'
         ? this.wantedLevel >= 3
           ? 2
           : this.wantedLevel >= 2
@@ -6322,10 +7157,17 @@ export class Game {
         diff.id === 'expert' ? (needSwat ? 4 : 3) : diff.id === 'hard' ? (needSwat ? 3 : 2) : 1;
     }
 
-    // Deploy Police Roadblocks (Classic: 4★+, Hard: 3★+, Expert: 2★+ up to 2!)
+    // Deploy Police Roadblocks (3★+ district cordon spawns roadblocks; 6★ state-wide spawns 2!)
     this.roadblockSpawnTimer -= dt;
+    const minRbStars = Math.min(3, diff.policeRoadblockMinStars);
     const maxRoadblocks =
-      this.wantedLevel >= diff.policeRoadblockMinStars ? (diff.id === 'expert' && this.wantedLevel >= 4 ? 2 : 1) : 0;
+      this.wantedLevel >= 6
+        ? 2
+        : this.wantedLevel >= minRbStars
+        ? diff.id === 'expert' && this.wantedLevel >= 4
+          ? 2
+          : 1
+        : 0;
     if (
       !insideRoom &&
       this.wantedPhase === 'pursuit' &&
@@ -6473,17 +7315,39 @@ export class Game {
       if (this.wantedPhase === 'searching') {
         this.wantedCooling = true;
         const playerSpeed = this.player.vehicle ? Math.abs(this.player.vehicle.speed) : 0;
-        // Hiding bonus scaled by difficulty (Classic = fast evade, Hard = active search, Expert = never loses you outdoors!)
-        this.hiddenBonusActive = insideRoom || playerSpeed < 4.0;
-        const baseEvadeMult = this.hiddenBonusActive ? 2.2 : 1.15;
-        const evadeMult = insideRoom ? 2.6 : baseEvadeMult * Math.max(0.25, diff.policeEvadeRateMul);
+        // Tactical stealth bonus: leaving cordon radius, hiding weapon, clean car, changed outfit, no mask!
+        const cordonR = this.getCordonRadius(this.wantedLevel);
+        const outsideCordon =
+          this.lastKnownPos !== null && Math.hypot(px - this.lastKnownPos.x, pz - this.lastKnownPos.z) > cordonR;
+        const cleanCar = !this.player.vehicle || !this.flaggedVehicles.has(this.player.vehicle);
+        const concealedGun = this.player.weapon === 'fists';
+        const outfitChanged = this.knownOutfitId === null || this.knownOutfitId !== this.player.activeOutfit;
+        this.hiddenBonusActive = insideRoom || outsideCordon || (playerSpeed < 4.0 && cleanCar && concealedGun);
+
+        let stealthMul = 1.0;
+        if (outsideCordon) stealthMul += 0.65;
+        if (cleanCar) stealthMul += 0.35;
+        if (concealedGun) stealthMul += 0.3;
+        if (outfitChanged) stealthMul += 0.4;
+        if (this.player.vehicle && this.flaggedVehicles.has(this.player.vehicle)) stealthMul *= 0.62;
+        if (this.cctvRecordings > 0) stealthMul *= 0.85;
+        // 6★ State-wide lockdown is much harder unless you swap vehicle/outfit/wipe clues!
+        if (this.wantedLevel >= 6) stealthMul *= 0.72;
+
+        const baseEvadeMult = (this.hiddenBonusActive ? 1.85 : 1.0) * stealthMul;
+        const evadeMult = insideRoom ? 2.5 : baseEvadeMult * Math.max(0.3, diff.policeEvadeRateMul);
         this.evadeTimer -= dt * evadeMult;
         this.wantedCooldown = Math.max(0, this.evadeTimer);
 
         if (this.evadeTimer <= 0) {
           this.setWantedLevel(0);
-          this.pushPoliceDispatch('КОД 4', 'Подозреваемый скрылся. Преследование прекращено.');
-          this.hud.showToast('🕶️ ВЫ УШЛИ ОТ ПОГОНИ! Розыск полностью снят!', '#22c55e');
+          this.pushPoliceDispatch('КОД 4', 'Подозреваемый скрылся. Ориентировки и «Жара» остаются в базе.');
+          this.hud.showToast(
+            this.heat >= 20
+              ? `🕶️ ВЫ УШЛИ ОТ ПОГОНИ (0★)! Но «Жара» ${Math.round(this.heat)}% и зоны преступления активны — смени приметы и сотри CCTV!`
+              : '🕶️ ВЫ УШЛИ ОТ ПОГОНИ! Розыск полностью снят!',
+            '#22c55e'
+          );
           return;
         }
       }
@@ -7015,29 +7879,39 @@ export class Game {
       if (nearFriendCar) {
         interactPrompt = `Нажми [F] — 🚗 Сесть пассажиром к ${nearFriendCar.driverName} (стрельба из окна ЛКМ!)`;
       } else {
-        const nearbyBuilding = this.getNearbyInteractiveBuilding();
-        if (nearbyBuilding) {
-          interactPrompt = `Нажми [E] — 🚪 Войти внутрь: ${nearbyBuilding.icon} ${nearbyBuilding.name}`;
+        const cctvTerm = this.getNearbyCctvTerminal();
+        if (cctvTerm) {
+          interactPrompt =
+            this.cctvRecordings > 0
+              ? `Нажми [E] — 💻 ${cctvTerm.name}: Стереть записи CCTV (${this.cctvRecordings})`
+              : `Нажми [E] — 💻 ${cctvTerm.name} (База чиста)`;
         } else {
-          const streetObj = this.getNearbyStreetInteractable();
-          if (streetObj) {
-            interactPrompt = this.getStreetInteractablePrompt(streetObj);
-          } else if (!this.player.vehicle) {
-            const nearSyncedCar = this.mp.isGuestMirrorMode()
-              ? this.mp.findNearbySyncedVehicle(this.player.x, this.player.z, 5.4)
-              : null;
-            if (nearSyncedCar) {
-              interactPrompt = `Нажми [F] чтобы сесть в машину (${nearSyncedCar.isPolice ? 'Полиция' : 'Авто'})`;
-            } else {
-              const npc = this.getNearbyTalkableNpc();
-              if (npc) {
-                interactPrompt = `Нажми [E] — 💬 Поговорить с прохожим`;
+          const nearbyBuilding = this.getNearbyInteractiveBuilding();
+          if (nearbyBuilding) {
+            interactPrompt = `Нажми [E] — 🚪 Войти внутрь: ${nearbyBuilding.icon} ${nearbyBuilding.name}`;
+          } else {
+            const streetObj = this.getNearbyStreetInteractable();
+            if (streetObj) {
+              interactPrompt = this.getStreetInteractablePrompt(streetObj);
+            } else if (!this.player.vehicle) {
+              const nearSyncedCar = this.mp.isGuestMirrorMode()
+                ? this.mp.findNearbySyncedVehicle(this.player.x, this.player.z, 5.4)
+                : null;
+              if (nearSyncedCar) {
+                interactPrompt = `Нажми [F] чтобы сесть в машину (${nearSyncedCar.isPolice ? 'Полиция' : 'Авто'})`;
               } else {
-                for (const v of this.vehicles) {
-                  if (v.destroyed || v.locked || !v.rig.root.visible) continue;
-                  if (Math.hypot(v.x - this.player.x, v.z - this.player.z) < 5.4) {
-                    interactPrompt = `Нажми [F] чтобы сесть в ${v.spec.name}`;
-                    break;
+                const npc = this.getNearbyTalkableNpc();
+                if (npc) {
+                  interactPrompt = `Нажми [E] — 💬 Поговорить с прохожим`;
+                } else {
+                  for (const v of this.vehicles) {
+                    if (v.destroyed || v.locked || !v.rig.root.visible) continue;
+                    if (Math.hypot(v.x - this.player.x, v.z - this.player.z) < 5.4) {
+                      interactPrompt = v.spec.isMoto
+                        ? `Нажми [F] чтобы сесть на ${v.spec.name}`
+                        : `Нажми [F] — сесть в ${v.spec.name} • [K] — 🧳 переодеться из багажника`;
+                      break;
+                    }
                   }
                 }
               }
@@ -7101,6 +7975,13 @@ export class Game {
       this.vehicles.filter((v) => v.role === 'police' && !v.destroyed && v !== this.player.vehicle).length +
       this.actors.filter((a) => a.alive && a.role === 'police').length;
 
+    let activeWitnessRemaining = 0;
+    for (const a of this.actors) {
+      if (a.alive && a.witnessCallTimer > activeWitnessRemaining) {
+        activeWitnessRemaining = a.witnessCallTimer;
+      }
+    }
+
     const wantedInfo: WantedHudState = {
       stars: this.wantedLevel,
       phase: this.wantedPhase,
@@ -7117,6 +7998,21 @@ export class Game {
       dispatchCode: this.dispatchCode,
       dispatchText: this.dispatchText,
       dispatchTimer: this.dispatchTimer,
+      heat: this.heat,
+      wearingMask: this.player.wearingMask,
+      faceKnown: this.faceKnown,
+      outfitKnown: this.knownOutfitId !== null && this.knownOutfitId === this.player.activeOutfit,
+      vehicleFlagged: !!(this.player.vehicle && this.flaggedVehicles.has(this.player.vehicle)),
+      vehicleTrackerTimer: this.vehicleTrackerTimer,
+      cctvFootageCount: this.cctvRecordings,
+      armedExposed: this.armedExposed,
+      squadExposed: this.squadExposed,
+      witnessCalling: activeWitnessRemaining > 0,
+      witnessCallRemaining: activeWitnessRemaining,
+      cordonLabel: this.getCordonLabel(this.wantedLevel),
+      activeCrimeZones: this.crimeZones.length,
+      nearTrunk: !!this.getNearbyTrunkVehicle(),
+      nearCctvTerminal: !!this.getNearbyCctvTerminal(),
     };
 
     this.hud.updateHud({
@@ -7371,27 +8267,60 @@ export class Game {
           size: a.role === 'boss' ? 5.5 : 3.4,
           shape: 'circle',
         });
-      } else if (a.role === 'police' && this.wantedLevel > 0) {
+      } else if (a.role === 'civilian' && a.witnessCallTimer > 0) {
+        // Pulsing yellow witness marker while they are actively dialing 911 so player can intercept!
         blips.push({
           x: a.x,
           z: a.z,
-          color: '#3b82f6',
-          size: a.isSwat ? 4.0 : 3.2,
+          color: '#facc15',
+          size: 4.8,
           shape: 'circle',
-          isPolice: true,
+          pulse: true,
+        });
+      }
+    }
+
+    // Show cyan CCTV Server Terminals on minimap when player has surveillance footage to wipe!
+    if (this.cctvRecordings > 0) {
+      for (const term of this.cctvTerminals) {
+        blips.push({
+          x: term.x,
+          z: term.z,
+          color: '#06b6d4',
+          size: 4.4,
+          shape: 'square',
+          pulse: true,
         });
       }
     }
 
     for (const v of this.vehicles) {
       if (v.destroyed) continue;
-      if (v.role === 'police' && this.wantedLevel > 0) {
-        blips.push({ x: v.x, z: v.z, color: '#ef4444', size: v.type === 'swat' ? 5.0 : 4.2, shape: 'square', isPolice: true });
-      } else if (v.role === 'syndicate_chase') {
+      if (v.role === 'syndicate_chase') {
         blips.push({ x: v.x, z: v.z, color: '#f97316', size: 4, shape: 'square' });
       } else if (v.type === 'hovercar' && v !== this.player.vehicle) {
         blips.push({ x: v.x, z: v.z, color: '#05d9e8', size: 3.8, shape: 'circle' });
       }
+    }
+
+    // Build Crime Zones + active severity-scaled Wanted Cordon perimeter for minimap (NO police radar!)
+    const mapCrimeZones: MinimapCrimeZone[] = this.crimeZones.map((cz) => ({
+      x: cz.x,
+      z: cz.z,
+      radius: cz.radius,
+      severity: cz.severity,
+      isActiveCordon: false,
+      label: cz.districtName,
+    }));
+    if (this.wantedLevel > 0 && this.lastKnownPos) {
+      mapCrimeZones.push({
+        x: this.lastKnownPos.x,
+        z: this.lastKnownPos.z,
+        radius: this.getCordonRadius(this.wantedLevel),
+        severity: this.wantedLevel,
+        isActiveCordon: true,
+        label: this.getCordonLabel(this.wantedLevel),
+      });
     }
 
     this.minimap.render(
@@ -7405,8 +8334,9 @@ export class Game {
       this.elapsed,
       this.wantedLevel,
       this.wantedPhase,
-      this.lastVisionCones,
-      this.lastKnownPos
+      [],
+      this.lastKnownPos,
+      mapCrimeZones
     );
   }
 

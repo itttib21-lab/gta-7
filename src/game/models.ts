@@ -159,6 +159,7 @@ export interface CharacterRig {
   weaponMount: THREE.Group;
   weaponMeshes: Partial<Record<WeaponId, THREE.Group>>;
   setWeapon: (w: WeaponId) => void;
+  setMask: (wearing: boolean) => void;
   applyOutfit: (jacketHex: number, shirtHex: number, pantsHex: number) => void;
   resetOutfit: () => void;
   animate: (
@@ -875,6 +876,28 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
     bridge.position.set(0, 0.052, 0.164);
     head.add(lensL, lensR, bridge);
   }
+
+  // === TACTICAL 3D STEALTH BALACLAVA / MASK (toggleable [X] for realistic wanted/heat evasion!) ===
+  const maskGroup = new THREE.Group();
+  const maskMat = new THREE.MeshStandardMaterial({ color: 0x0b0f19, roughness: 0.78, metalness: 0.15 });
+  const maskWrap = new THREE.Mesh(new THREE.SphereGeometry(0.167, 18, 14), maskMat);
+  maskWrap.scale.set(0.97, 1.07, 1.05);
+  maskWrap.position.set(0, 0.025, 0.004);
+  const maskNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.132, 0.105, 0.155, 16), maskMat);
+  maskNeck.position.set(0, -0.068, 0.015);
+  const maskAccent = new THREE.Mesh(
+    new RoundedBoxGeometry(0.16, 0.045, 0.032, 2, 0.01),
+    new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0x7f1d1d, emissiveIntensity: 0.45, roughness: 0.35 })
+  );
+  maskAccent.position.set(0, -0.042, 0.156);
+  const maskSlit = new THREE.Mesh(
+    new RoundedBoxGeometry(0.185, 0.048, 0.032, 2, 0.012),
+    new THREE.MeshStandardMaterial({ color: 0x05d9e8, emissive: 0x0284c7, emissiveIntensity: 0.75, roughness: 0.15, metalness: 0.85 })
+  );
+  maskSlit.position.set(0, 0.032, 0.156);
+  maskGroup.add(maskWrap, maskNeck, maskAccent, maskSlit);
+  maskGroup.visible = false;
+  head.add(maskGroup);
 
   // === SMOOTH SCULPTED ARTICULATED ARMS (WITH REAL ELBOW JOINTS!) ===
   const buildArm = (side: -1 | 1): { arm: THREE.Group; elbowGroup: THREE.Group } => {
@@ -1631,6 +1654,10 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
     pantsMat.color.setHex(defaultPants);
   };
 
+  const setMask = (wearing: boolean) => {
+    maskGroup.visible = wearing;
+  };
+
   // Optimize articulated character draw calls (~55 meshes -> ~13 meshes) while keeping ALL joints & outfit materials live!
   if (appearance === 'civilian') {
     root.traverse((o) => {
@@ -1640,11 +1667,11 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
   const charDynMats = new Set<THREE.Material>([torsoMat, accentMat, pantsMat]);
   const bodySkip = new Set<THREE.Object3D>([head, leftArm, rightArm, leftLeg, rightLeg]);
   mergeGroupMeshesByMaterial(body, bodySkip, charDynMats);
-  mergeGroupMeshesByMaterial(head, undefined, charDynMats);
-  mergeGroupMeshesByMaterial(leftArm, undefined, charDynMats);
-  mergeGroupMeshesByMaterial(rightArm, new Set<THREE.Object3D>([weaponMount]), charDynMats);
-  mergeGroupMeshesByMaterial(leftLeg, undefined, charDynMats);
-  mergeGroupMeshesByMaterial(rightLeg, undefined, charDynMats);
+  mergeGroupMeshesByMaterial(head, new Set<THREE.Object3D>([maskGroup]), charDynMats);
+  mergeGroupMeshesByMaterial(leftArm, new Set<THREE.Object3D>([leftElbow]), charDynMats);
+  mergeGroupMeshesByMaterial(rightArm, new Set<THREE.Object3D>([rightElbow]), charDynMats);
+  mergeGroupMeshesByMaterial(leftLeg, new Set<THREE.Object3D>([leftKnee]), charDynMats);
+  mergeGroupMeshesByMaterial(rightLeg, new Set<THREE.Object3D>([rightKnee]), charDynMats);
   for (const wMesh of Object.values(weaponMeshes)) {
     if (wMesh) {
       const wasVis = wMesh.visible;
@@ -1665,6 +1692,7 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
     weaponMount,
     weaponMeshes,
     setWeapon,
+    setMask,
     applyOutfit,
     resetOutfit,
     animate,
@@ -2674,4 +2702,92 @@ export function createRoadblockMesh(): THREE.Group {
   }
   return g;
 }
+
+export interface CctvCameraRig {
+  root: THREE.Group;
+  headGroup: THREE.Group;
+  ledMat: THREE.MeshBasicMaterial;
+  coneMat: THREE.MeshBasicMaterial;
+  coneMesh: THREE.Mesh;
+}
+
+export function createCctvCameraMesh(): CctvCameraRig {
+  const root = new THREE.Group();
+  const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.7 });
+  const housingMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.35, metalness: 0.4 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.6 });
+
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 5.2, 8), poleMat);
+  pole.position.y = 2.6;
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.85), poleMat);
+  arm.position.set(0, 5.05, 0.38);
+
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, 4.92, 0.78);
+
+  const camBody = new THREE.Mesh(new RoundedBoxGeometry(0.32, 0.24, 0.56, 2, 0.04), housingMat);
+  camBody.rotation.x = 0.35;
+  const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.085, 0.12, 10), darkMat);
+  lens.rotation.x = Math.PI / 2 + 0.35;
+  lens.position.set(0, -0.1, 0.28);
+
+  const ledMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+  const led = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), ledMat);
+  led.position.set(0.11, 0.08, 0.26);
+
+  // Subtle translucent surveillance scan cone on ground/air
+  const coneMat = new THREE.MeshBasicMaterial({
+    color: 0xf97316,
+    transparent: true,
+    opacity: 0.11,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const coneGeo = new THREE.ConeGeometry(4.2, 9.5, 12, 1, true);
+  const coneMesh = new THREE.Mesh(coneGeo, coneMat);
+  coneMesh.position.set(0, -2.6, 4.2);
+  coneMesh.rotation.x = -Math.PI * 0.34;
+
+  headGroup.add(camBody, lens, led, coneMesh);
+  root.add(pole, arm, headGroup);
+  return { root, headGroup, ledMat, coneMat, coneMesh };
+}
+
+export function createCctvTerminalMesh(): THREE.Group {
+  const g = new THREE.Group();
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.65 });
+  const screenMat = new THREE.MeshBasicMaterial({ color: 0x06b6d4 });
+  const accentMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+
+  const cabinet = new THREE.Mesh(new RoundedBoxGeometry(0.95, 1.85, 0.62, 2, 0.05), bodyMat);
+  cabinet.position.y = 0.925;
+  const screen = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.44, 0.04), screenMat);
+  screen.position.set(0, 1.32, 0.31);
+  const topBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 10), accentMat);
+  topBeacon.position.set(0, 2.02, 0);
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(0.85, 1.08, 24),
+    new THREE.MeshBasicMaterial({ color: 0x06b6d4, transparent: true, opacity: 0.45, side: THREE.DoubleSide })
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.06;
+
+  g.add(cabinet, screen, topBeacon, ring);
+  return g;
+}
+
+export function createWitnessAlertMesh(): THREE.Group {
+  const g = new THREE.Group();
+  const bg = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.24, 0),
+    new THREE.MeshBasicMaterial({ color: 0xfacc15 })
+  );
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(0.28, 0.38, 16),
+    new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide })
+  );
+  g.add(bg, ring);
+  return g;
+}
+
 

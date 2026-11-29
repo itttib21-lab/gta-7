@@ -1,6 +1,14 @@
 import * as THREE from 'three';
 import { OUTFIT_STYLES, ROAD_COORDS, WEAPONS } from './constants';
-import { CharacterAppearance, CharacterRig, createCharacterMesh, createPetDogMesh, IdlePose, PetDogRig } from './models';
+import {
+  CharacterAppearance,
+  CharacterRig,
+  createCharacterMesh,
+  createPetDogMesh,
+  createWitnessAlertMesh,
+  IdlePose,
+  PetDogRig,
+} from './models';
 import { ParticleSystem } from './particles';
 import { OutfitStyleId, ProtagonistId, WantedPhase, WeaponId } from './types';
 import { Vehicle } from './vehicles';
@@ -63,6 +71,56 @@ export class Actor {
   public allyRecoveryTimer = 0;
   public allyRidingWithPlayer = false;
   private allyMarkerMesh: THREE.Mesh | null = null;
+
+  // Realistic Witness Phone Call state (civilian reports observed crime unless stopped!)
+  public witnessCallTimer = 0;
+  public witnessCallDuration = 4.2;
+  public witnessCrimeStars = 1;
+  public witnessCrimeReason = '';
+  public witnessCrimeLethal = false;
+  public witnessCrimeX = 0;
+  public witnessCrimeZ = 0;
+  public witnessSawFace = false;
+  public witnessSawOutfit: OutfitStyleId | null = null;
+  public witnessSawVehicleId = -1;
+  public witnessMarker: THREE.Group | null = null;
+
+  public startWitnessCall(opts: {
+    duration: number;
+    stars: number;
+    reason: string;
+    lethal: boolean;
+    crimeX: number;
+    crimeZ: number;
+    sawFace: boolean;
+    sawOutfit: OutfitStyleId | null;
+    sawVehicleId: number;
+  }): void {
+    this.witnessCallDuration = opts.duration;
+    this.witnessCallTimer = opts.duration;
+    this.witnessCrimeStars = opts.stars;
+    this.witnessCrimeReason = opts.reason;
+    this.witnessCrimeLethal = opts.lethal;
+    this.witnessCrimeX = opts.crimeX;
+    this.witnessCrimeZ = opts.crimeZ;
+    this.witnessSawFace = opts.sawFace;
+    this.witnessSawOutfit = opts.sawOutfit;
+    this.witnessSawVehicleId = opts.sawVehicleId;
+    this.panicTimer = 0;
+    if (!this.witnessMarker) {
+      this.witnessMarker = createWitnessAlertMesh();
+      this.witnessMarker.position.set(0, 2.38, 0);
+      this.rig.root.add(this.witnessMarker);
+    }
+    this.witnessMarker.visible = true;
+  }
+
+  public cancelWitnessCall(): void {
+    this.witnessCallTimer = 0;
+    if (this.witnessMarker) {
+      this.witnessMarker.visible = false;
+    }
+  }
 
   /**
    * Scales an Actor's HP, damage, rate of fire & Elite Syndicate visuals according to DifficultyLevel!
@@ -712,6 +770,15 @@ export class Actor {
 
       if (dodgingCar) {
         // Already sprinting cleanly out of harm's way!
+      } else if (this.witnessCallTimer > 0) {
+        // Standing still while phoning police dispatch with description!
+        speed = 0;
+        this.yaw = Math.atan2(dx, dz);
+        if (this.witnessMarker) {
+          this.witnessMarker.visible = true;
+          this.witnessMarker.rotation.y += dt * 5.2;
+          this.witnessMarker.position.y = 2.38 + Math.sin(performance.now() * 0.012) * 0.09;
+        }
       } else if (this.panicTimer > 0) {
         this.panicTimer -= dt;
         const awayX = -dx / Math.max(0.01, dist);
@@ -847,7 +914,8 @@ export class Actor {
 
     let idlePose: IdlePose = 'idle';
     if (this.role === 'civilian') {
-      if (this.panicTimer > 0) idlePose = 'panic';
+      if (this.witnessCallTimer > 0) idlePose = 'phone_call';
+      else if (this.panicTimer > 0) idlePose = 'panic';
       else if (this.activity === 'dance') idlePose = 'dance';
       else if (this.activity === 'phone_call') idlePose = 'phone_call';
       else if (this.activity === 'tourist_photo') idlePose = dist < 10 ? 'wave' : this.id % 2 === 0 ? 'point' : 'celebrate';
@@ -1276,6 +1344,15 @@ export class PlayerController {
     this.rig.leftLeg.visible = true;
     this.rig.rightLeg.visible = true;
     this.rootGroup.visible = !this.vehicle;
+  }
+
+  public wearingMask = false;
+
+  public setMask(wearing: boolean): void {
+    this.wearingMask = wearing;
+    for (const r of Object.values(this.rigs)) {
+      r.setMask(wearing);
+    }
   }
 
   public applyOutfit(styleId: OutfitStyleId): void {
