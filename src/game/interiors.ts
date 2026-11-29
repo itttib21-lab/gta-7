@@ -109,6 +109,24 @@ export class InteriorManager {
       case 'hospital':
         this.buildHospital();
         break;
+      case 'hotel':
+        this.buildHotel(building.seed ?? 0);
+        break;
+      case 'apartment':
+        this.buildApartment(building.seed ?? 0);
+        break;
+      case 'office':
+        this.buildOffice(building.seed ?? 0);
+        break;
+      case 'bar':
+        this.buildBarLounge(building.seed ?? 0);
+        break;
+      case 'police':
+        this.buildPoliceStation();
+        break;
+      case 'warehouse':
+        this.buildWarehouse(building.seed ?? 0);
+        break;
     }
 
     this.group.visible = true;
@@ -347,10 +365,60 @@ export class InteriorManager {
     accentLight.position.set(ox, height - 1.1, oz - hd * 0.45);
     this.group.add(mainLight, accentLight);
 
-    // Neon molding near ceiling
+    // Neon molding near ceiling + baseboards along floor
     const crownN = new THREE.Mesh(new THREE.BoxGeometry(width - 0.6, 0.12, 0.12), borderMat);
     crownN.position.set(ox, height - 0.35, oz - hd + 0.25);
     this.group.add(crownN);
+
+    const baseMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6, metalness: 0.18 });
+    const baseN = new THREE.Mesh(new THREE.BoxGeometry(width - 0.4, 0.22, 0.12), baseMat);
+    baseN.position.set(ox, 0.11, oz - hd + 0.24);
+    const baseS = baseN.clone();
+    baseS.position.z = oz + hd - 0.24;
+    const baseW = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.22, depth - 0.4), baseMat);
+    baseW.position.set(ox - hw + 0.24, 0.11, oz);
+    const baseE = baseW.clone();
+    baseE.position.x = ox + hw - 0.24;
+    this.group.add(baseN, baseS, baseW, baseE);
+
+    // Panoramic glowing 3D side windows looking out over Santa Vera skyline (with frames, sills & curtains!)
+    const winFrameMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.45 });
+    const winGlowMat = new THREE.MeshStandardMaterial({
+      color: 0xfde68a,
+      emissive: 0x7dd3fc,
+      emissiveIntensity: 0.52,
+      roughness: 0.12,
+      metalness: 0.35,
+    });
+    const curtainMat = new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.85 });
+    const winW = Math.min(3.6, depth * 0.28);
+    const winH = Math.min(2.35, height * 0.46);
+    const winY = Math.min(height - winH * 0.5 - 0.45, 2.35);
+    const winZOffsets = depth >= 14 ? [-depth * 0.2, depth * 0.2] : [0];
+    for (const side of [-1, 1]) {
+      const wx = ox + side * (hw - 0.24);
+      const inShift = -side * 0.08;
+      for (const wzOff of winZOffsets) {
+        const glass = new THREE.Mesh(new THREE.BoxGeometry(0.08, winH, winW), winGlowMat);
+        glass.position.set(wx, winY, oz + wzOff);
+        const sill = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, winW + 0.36), baseMat);
+        sill.position.set(wx + inShift, winY - winH * 0.5 - 0.06, oz + wzOff);
+        const topBar = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.14, winW + 0.3), winFrameMat);
+        topBar.position.set(wx + inShift, winY + winH * 0.5 + 0.06, oz + wzOff);
+        const mullV = new THREE.Mesh(new THREE.BoxGeometry(0.14, winH, 0.1), winFrameMat);
+        mullV.position.set(wx + inShift * 0.5, winY, oz + wzOff);
+        const curtL = new THREE.Mesh(new THREE.BoxGeometry(0.16, winH + 0.3, 0.36), curtainMat);
+        curtL.position.set(wx + inShift, winY, oz + wzOff - winW * 0.5 - 0.12);
+        const curtR = curtL.clone();
+        curtR.position.z = oz + wzOff + winW * 0.5 + 0.12;
+        this.group.add(glass, sill, topBar, mullV, curtL, curtR);
+      }
+    }
+
+    // Lush Potted Corner Palms near entry so every room feels alive and furnished
+    for (const px of [-hw + 1.15, hw - 1.15]) {
+      this.addCornerPlant(px, hd - 1.15);
+    }
 
     // EXIT DOOR on South wall
     const doorFrame = new THREE.Mesh(
@@ -1096,6 +1164,381 @@ export class InteriorManager {
       prompt: 'Нажми [E] — 🏥 Регистратура клиники: Лечение 100% HP ($150) и аптечки',
       colorHex: 0xf43f5e,
       kind: 'modal',
+    });
+  }
+
+  private addCornerPlant(relX: number, relZ: number): void {
+    const ox = INTERIOR_ORIGIN.x + relX;
+    const oz = INTERIOR_ORIGIN.z + relZ;
+    const pot = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.32, 0.24, 0.58, 10),
+      new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.65 })
+    );
+    pot.position.set(ox, 0.29, oz);
+    const leafMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.72 });
+    const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(0.46, 0), leafMat);
+    crown.position.set(ox, 0.92, oz);
+    const crown2 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.34, 0), leafMat);
+    crown2.position.set(ox + 0.12, 1.32, oz - 0.08);
+    this.group.add(pot, crown, crown2);
+  }
+
+  private addWallArt(relX: number, relZ: number, w: number, h: number, artColor: number, rotY = 0): void {
+    const ox = INTERIOR_ORIGIN.x + relX;
+    const oz = INTERIOR_ORIGIN.z + relZ;
+    const artGrp = new THREE.Group();
+    artGrp.position.set(ox, 2.45, oz);
+    artGrp.rotation.y = rotY;
+    const frame = new THREE.Mesh(
+      new THREE.BoxGeometry(w + 0.16, h + 0.16, 0.08),
+      new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.35, metalness: 0.65 })
+    );
+    const canvas = new THREE.Mesh(
+      new THREE.BoxGeometry(w, h, 0.1),
+      new THREE.MeshStandardMaterial({ color: artColor, emissive: artColor, emissiveIntensity: 0.15, roughness: 0.5 })
+    );
+    artGrp.add(frame, canvas);
+    this.group.add(artGrp);
+  }
+
+  private addCouchSet(relX: number, relZ: number, fabricColor: number, tableColor = 0x78350f): void {
+    this.addPropBox(relX, relZ, 3.2, 0.52, 1.05, fabricColor);
+    this.addPropBox(relX, relZ - 0.44, 3.2, 0.95, 0.24, fabricColor);
+    this.addPropBox(relX - 1.5, relZ, 0.24, 0.72, 1.05, fabricColor);
+    this.addPropBox(relX + 1.5, relZ, 0.24, 0.72, 1.05, fabricColor);
+    // Coffee table in front
+    this.addPropBox(relX, relZ + 1.45, 2.0, 0.44, 0.85, tableColor);
+  }
+
+  private buildHotel(seed: number): void {
+    const ox = INTERIOR_ORIGIN.x;
+    const oz = INTERIOR_ORIGIN.z;
+    const palettes = [
+      { floor: 0xfef3c7, wall: 0xfffbeb, accent: 0xd97706, carpet: 0x991b1b, sofa: 0x7c2d12 },
+      { floor: 0xe2e8f0, wall: 0xf8fafc, accent: 0x0284c7, carpet: 0x1e3a8a, sofa: 0x0f766e },
+      { floor: 0xfce7f3, wall: 0xfff1f2, accent: 0xec4899, carpet: 0x831843, sofa: 0x4c1d95 },
+    ];
+    const pal = palettes[seed % palettes.length];
+    this.buildRoomShell(22, 18, 5.8, pal.floor, pal.wall, 0xf8fafc, pal.accent, 1.9);
+
+    // Grand Carpet Runner + Ornate Golden Chandelier
+    this.addPropBox(0, 0.5, 4.4, 0.04, 13.0, pal.carpet, { collide: false });
+    const chMat = new THREE.MeshStandardMaterial({
+      color: 0xfef08a,
+      emissive: 0xfde047,
+      emissiveIntensity: 1.0,
+      metalness: 0.7,
+      roughness: 0.2,
+    });
+    const chRing = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.14, 10, 24), chMat);
+    chRing.rotation.x = Math.PI / 2;
+    chRing.position.set(ox, 4.75, oz - 0.5);
+    const chRod = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 1.1, 8), chMat);
+    chRod.position.set(ox, 5.25, oz - 0.5);
+    this.group.add(chRing, chRod);
+
+    // Marble Reception Desk along North Wall + Key Rack + Bellboy Cart
+    this.addPropBox(0, -6.0, 7.6, 1.12, 1.45, 0x334155);
+    this.addPropBox(0, -6.0, 7.8, 0.14, 1.65, 0xfef3c7, { y: 1.12, collide: false });
+    this.addWallArt(0, -8.72, 3.6, 1.5, pal.accent);
+
+    // Twin Elevator Doors on East Wall with Glowing Floor Indicator
+    for (const ez of [-2.8, 1.2]) {
+      this.addPropBox(10.65, ez, 0.22, 2.75, 2.2, 0xcbd5e1, { metalness: 0.75, roughness: 0.25 });
+      this.addPropBox(10.52, ez, 0.08, 0.24, 0.7, 0xfacc15, { y: 2.95, emissive: 0xfacc15, emissiveIntensity: 0.9, collide: false });
+    }
+
+    // Lounge Sofas on West Side + Luggage Cart
+    this.addCouchSet(-6.6, -2.5, pal.sofa, 0x92400e);
+    this.addCouchSet(-6.6, 3.2, pal.sofa, 0x92400e);
+    this.addPropBox(7.2, -5.6, 1.2, 0.18, 0.85, 0xfacc15);
+    this.addPropBox(7.2, -5.6, 0.75, 0.65, 0.55, 0x7c2d12, { y: 0.18, collide: false });
+
+    // Hotel Receptionist + Guest
+    this.addInteriorNpc(0, -7.25, 0, 'suit', 'wave', 14 + (seed % 5), true);
+    this.addInteriorNpc(-6.2, 1.2, 0.5, 'tourist', 'idle', 8 + (seed % 7), false);
+
+    this.addStation({
+      id: 'hotel_checkin',
+      x: ox,
+      z: oz - 4.1,
+      radius: 2.4,
+      prompt: 'Нажми [E] — 🏨 Ресепшн отеля: Снять номер Люкс ($80 → 100% HP + Автосохранение)',
+      colorHex: 0xfbbf24,
+      kind: 'instant',
+      instantAction: 'hotel_checkin',
+    });
+    this.addStation({
+      id: 'hotel_concierge',
+      x: ox - 5.2,
+      z: oz - 1.1,
+      radius: 2.2,
+      prompt: 'Нажми [E] — 🗝 Лаунж-зона: Перевести дух (+35 HP бесплатно)',
+      colorHex: 0x38bdf8,
+      kind: 'instant',
+      instantAction: 'hotel_concierge',
+    });
+  }
+
+  private buildApartment(seed: number): void {
+    const ox = INTERIOR_ORIGIN.x;
+    const oz = INTERIOR_ORIGIN.z;
+    const themes = [
+      { floor: 0x92400e, wall: 0xfef3c7, accent: 0xf59e0b, rug: 0x0f766e, couch: 0x1e3a8a, bed: 0xbe123c },
+      { floor: 0x78350f, wall: 0xf1f5f9, accent: 0x38bdf8, rug: 0x4c1d95, couch: 0x334155, bed: 0x0369a1 },
+      { floor: 0x713f12, wall: 0xfce7f3, accent: 0xec4899, rug: 0xb45309, couch: 0x7c2d12, bed: 0x6d28d9 },
+      { floor: 0x57534e, wall: 0xecfdf5, accent: 0x10b981, rug: 0x166534, couch: 0x1f2937, bed: 0xd97706 },
+    ];
+    const th = themes[seed % themes.length];
+    this.buildRoomShell(18, 15, 4.4, th.floor, th.wall, 0xf8fafc, th.accent, 1.75);
+
+    // Living Room Rug + Sofa + Wide Flat-Screen TV & Console
+    this.addPropBox(-3.6, -1.8, 5.4, 0.04, 4.6, th.rug, { collide: false });
+    this.addCouchSet(-3.6, -0.4, th.couch, 0x451a03);
+    // TV Console on North Wall
+    this.addPropBox(-3.6, -6.5, 3.6, 0.72, 0.85, 0x1e293b);
+    this.addPropBox(-3.6, -6.6, 2.85, 1.45, 0.14, 0x0f172a, { y: 0.9, collide: false });
+    this.addPropBox(-3.6, -6.51, 2.65, 1.25, 0.05, 0x38bdf8, { y: 1.0, emissive: 0x0ea5e9, emissiveIntensity: 0.65, collide: false });
+
+    // Kitchenette & Fridge on East Wall
+    this.addPropBox(6.8, -4.6, 2.6, 0.95, 4.2, 0xf8fafc);
+    this.addPropBox(6.8, -4.6, 2.7, 0.1, 4.3, 0x334155, { y: 0.95, collide: false });
+    // Stainless Fridge
+    this.addPropBox(7.2, -0.6, 1.15, 2.25, 1.15, 0xe2e8f0, { metalness: 0.55, roughness: 0.25 });
+    // Dining Table & 2 Stools
+    this.addPropBox(3.8, -4.2, 1.7, 0.82, 1.2, 0x78350f);
+
+    // Cozy Bedroom Corner on East-South side + Bookshelf + Wall Art
+    this.addPropBox(5.5, 3.2, 2.8, 0.62, 3.4, th.bed);
+    this.addPropBox(5.5, 4.45, 2.4, 0.35, 0.65, 0xf8fafc, { y: 0.62, collide: false });
+    this.addPropBox(-7.8, -5.2, 0.8, 2.6, 2.2, 0x78350f);
+    this.addWallArt(3.2, -7.25, 2.4, 1.35, th.accent);
+
+    // Friendly Resident inside apartment
+    const residentApp: CharacterAppearance = seed % 2 === 0 ? 'civilian' : 'beach';
+    this.addInteriorNpc(2.6, -2.6, -0.8, residentApp, 'wave', 3 + (seed % 14), false);
+
+    this.addStation({
+      id: 'apt_rest',
+      x: ox + 3.2,
+      z: oz + 2.6,
+      radius: 2.3,
+      prompt: 'Нажми [E] — 🛏 Отдохнуть в апартаментах (100% HP + Автосохранение)',
+      colorHex: 0x4ade80,
+      kind: 'instant',
+      instantAction: 'apt_rest',
+    });
+    this.addStation({
+      id: 'apt_fridge',
+      x: ox + 5.3,
+      z: oz - 0.6,
+      radius: 2.1,
+      prompt: 'Нажми [E] — 🥤 Перекусить из холодильника (+45 HP)',
+      colorHex: 0x38bdf8,
+      kind: 'instant',
+      instantAction: 'apt_fridge',
+    });
+    this.addStation({
+      id: 'apt_tv',
+      x: ox - 3.6,
+      z: oz - 4.8,
+      radius: 2.2,
+      prompt: 'Нажми [E] — 📺 Включить новости Санта-Веры',
+      colorHex: 0xf59e0b,
+      kind: 'instant',
+      instantAction: 'apt_tv',
+    });
+  }
+
+  private buildOffice(seed: number): void {
+    const ox = INTERIOR_ORIGIN.x;
+    const oz = INTERIOR_ORIGIN.z;
+    const accent = seed % 2 === 0 ? 0x06b6d4 : 0x6366f1;
+    this.buildRoomShell(22, 17, 5.2, 0xe2e8f0, 0xf8fafc, 0xf1f5f9, accent, 1.85);
+
+    // Executive Conference Table in Center + Glowing City Holo-Map
+    this.addPropBox(0, -1.8, 5.2, 0.85, 2.4, 0x1e293b);
+    this.addPropBox(0, -1.8, 2.8, 0.14, 1.4, accent, { y: 0.86, emissive: accent, emissiveIntensity: 0.75, collide: false });
+
+    // 4 Modern Computer Workstations (Desk + Glowing Monitor + Chair)
+    for (const [dx, dz] of [
+      [-6.8, -4.4],
+      [-6.8, 1.4],
+      [6.8, -4.4],
+      [6.8, 1.4],
+    ]) {
+      this.addPropBox(dx, dz, 2.6, 0.82, 1.25, 0x475569);
+      this.addPropBox(dx, dz - 0.35, 1.15, 0.68, 0.1, 0x0f172a, { y: 0.82, collide: false });
+      this.addPropBox(dx, dz - 0.28, 1.02, 0.56, 0.04, 0x38bdf8, { y: 0.88, emissive: 0x38bdf8, emissiveIntensity: 0.65, collide: false });
+      this.addPropBox(dx, dz + 0.95, 0.75, 0.92, 0.75, 0x1e293b);
+    }
+
+    // Executive Wall Safe + Coffee Machine + Water Cooler along North Wall
+    this.addPropBox(0, -7.4, 1.5, 1.65, 1.1, 0x334155, { metalness: 0.75, roughness: 0.3 });
+    this.addPropBox(0, -6.82, 0.52, 0.52, 0.12, 0xfacc15, { y: 0.65, metalness: 0.9, roughness: 0.2, collide: false });
+    this.addPropBox(-4.2, -7.4, 1.4, 1.0, 0.95, 0x78350f);
+    this.addPropBox(4.2, -7.4, 0.7, 1.5, 0.7, 0xbae6fd);
+    this.addWallArt(-7.5, -8.25, 2.8, 1.4, accent);
+    this.addWallArt(7.5, -8.25, 2.8, 1.4, 0xf59e0b);
+
+    // Office Managers
+    this.addInteriorNpc(-5.4, -2.8, 0.9, 'suit', 'idle', 5 + (seed % 9), false);
+    this.addInteriorNpc(4.8, -5.6, -0.7, 'suit', 'wave', 11 + (seed % 7), true);
+
+    this.addStation({
+      id: 'office_safe',
+      x: ox,
+      z: oz - 5.6,
+      radius: 2.3,
+      prompt: 'Нажми [E] — 🔐 Корпоративный сейф: Вскрыть бонусный кэш (+$450, +1★)',
+      colorHex: 0xfacc15,
+      kind: 'instant',
+      instantAction: 'office_safe',
+    });
+    this.addStation({
+      id: 'office_coffee',
+      x: ox - 4.2,
+      z: oz - 5.8,
+      radius: 2.1,
+      prompt: 'Нажми [E] — ☕ Офисная кофемашина: Бодрящий эспрессо (+40 HP)',
+      colorHex: 0x06b6d4,
+      kind: 'instant',
+      instantAction: 'office_coffee',
+    });
+  }
+
+  private buildBarLounge(seed: number): void {
+    const ox = INTERIOR_ORIGIN.x;
+    const oz = INTERIOR_ORIGIN.z;
+    const neon = seed % 2 === 0 ? 0xec4899 : 0xf97316;
+    this.buildRoomShell(20, 16, 4.8, 0x291a12, 0x3b1f2b, 0x1e1b2e, neon, 1.55);
+
+    // Long Illuminated Bar Counter + Shelves of Glowing Bottles along North Wall
+    this.addPropBox(0, -4.8, 9.6, 1.15, 1.25, 0x451a03);
+    this.addPropBox(0, -4.2, 9.4, 0.12, 0.14, neon, { y: 0.95, emissive: neon, emissiveIntensity: 1.1, collide: false });
+    this.addPropBox(0, -7.3, 8.8, 2.6, 0.65, 0x1e293b);
+    for (let bx = -3.4; bx <= 3.4; bx += 0.85) {
+      this.addPropBox(bx, -7.1, 0.22, 0.52, 0.22, bx % 1.7 === 0 ? 0x22c55e : 0xf59e0b, {
+        y: 1.35,
+        emissive: 0xf59e0b,
+        emissiveIntensity: 0.45,
+        collide: false,
+      });
+    }
+
+    // Green Felt Pool Table in Center-Left!
+    this.addPropBox(-4.6, 0.8, 3.6, 0.88, 2.1, 0x451a03);
+    this.addPropBox(-4.6, 0.8, 3.2, 0.08, 1.75, 0x15803d, { y: 0.88, collide: false });
+
+    // Retro Glowing Jukebox on West Wall + Red Booths on East Wall
+    this.addPropBox(-8.8, -3.5, 1.1, 2.2, 1.2, 0xbe185d, { emissive: 0xec4899, emissiveIntensity: 0.45 });
+    this.addCouchSet(5.8, -0.6, 0x991b1b, 0x1e293b);
+    this.addCouchSet(5.8, 3.4, 0x991b1b, 0x1e293b);
+
+    // Bartender & Guests
+    this.addInteriorNpc(0, -6.1, 0, 'vendor', 'wave', 12 + (seed % 5), true);
+    this.addInteriorNpc(-2.2, 0.8, -Math.PI * 0.5, 'bodyguard', 'idle', 7 + (seed % 8), false);
+    this.addInteriorNpc(4.6, 1.4, -0.6, 'clubber', 'dance', 1 + (seed % 9), false);
+
+    this.addStation({
+      id: 'bar_drink',
+      x: ox,
+      z: oz - 3.1,
+      radius: 2.4,
+      prompt: 'Нажми [E] — 🍸 Барная стойка: Коктейль «Закат-86» ($40 → +55 HP)',
+      colorHex: 0xec4899,
+      kind: 'instant',
+      instantAction: 'bar_drink',
+    });
+    this.addStation({
+      id: 'bar_jukebox',
+      x: ox - 7.1,
+      z: oz - 3.5,
+      radius: 2.2,
+      prompt: 'Нажми [E] — 🎵 Джукбокс: Переключить волну радио Санта-Веры',
+      colorHex: 0x38bdf8,
+      kind: 'instant',
+      instantAction: 'bar_jukebox',
+    });
+  }
+
+  private buildPoliceStation(): void {
+    const ox = INTERIOR_ORIGIN.x;
+    const oz = INTERIOR_ORIGIN.z;
+    this.buildRoomShell(22, 17, 5.2, 0xcbd5e1, 0xe2e8f0, 0xf8fafc, 0x3b82f6, 1.85);
+
+    // SVPD Emblem Banner + Duty Desk with Glass Shield
+    this.addPropBox(0, -8.25, 5.2, 1.4, 0.14, 0x1d4ed8, { y: 2.6, emissive: 0x2563eb, emissiveIntensity: 0.55, collide: false });
+    this.addPropBox(0, -4.8, 7.2, 1.15, 1.35, 0x1e293b);
+    this.addPropBox(0, -4.8, 7.0, 1.35, 0.1, 0xbae6fd, { y: 1.15, collide: false });
+
+    // Holding Cell with Vertical Iron Bars on East Wall
+    this.addPropBox(7.2, -1.6, 4.4, 0.45, 3.6, 0x475569);
+    for (let bz = -3.2; bz <= 0.2; bz += 0.55) {
+      this.addPropBox(5.1, bz, 0.1, 3.8, 0.1, 0x334155, { metalness: 0.85, roughness: 0.3 });
+    }
+    // Detective Desks & Evidence Board on West Side
+    this.addPropBox(-6.6, -2.8, 2.8, 0.82, 1.3, 0x334155);
+    this.addPropBox(-6.6, 1.8, 2.8, 0.82, 1.3, 0x334155);
+    this.addWallArt(-10.7, -0.5, 3.4, 1.8, 0x1e3a8a, Math.PI / 2);
+
+    this.addInteriorNpc(0, -6.2, 0, 'police', 'wave', 4, true);
+    this.addInteriorNpc(-5.4, -1.2, 0.8, 'police', 'idle', 9, false);
+
+    this.addStation({
+      id: 'police_fine',
+      x: ox,
+      z: oz - 3.0,
+      radius: 2.5,
+      prompt: 'Нажми [E] — 🚓 Дежурная часть SVPD: Погасить штрафы и обнулить розыск ($450)',
+      colorHex: 0x3b82f6,
+      kind: 'instant',
+      instantAction: 'police_fine',
+    });
+    this.addStation({
+      id: 'police_brief',
+      x: ox - 5.0,
+      z: oz - 2.8,
+      radius: 2.2,
+      prompt: 'Нажми [E] — 📋 Доска сводок SVPD: Получить бронежилет (+50% щит, $200)',
+      colorHex: 0xfacc15,
+      kind: 'instant',
+      instantAction: 'police_brief',
+    });
+  }
+
+  private buildWarehouse(seed: number): void {
+    const ox = INTERIOR_ORIGIN.x;
+    const oz = INTERIOR_ORIGIN.z;
+    const accent = seed % 2 === 0 ? 0xf97316 : 0xeab308;
+    this.buildRoomShell(24, 19, 6.2, 0x475569, 0x64748b, 0x334155, accent, 1.7);
+
+    // 2 Colorful Shipping Containers inside the warehouse!
+    this.addPropBox(-7.4, -4.6, 5.2, 2.8, 2.6, seed % 2 === 0 ? 0xb91c1c : 0x1d4ed8);
+    this.addPropBox(7.4, -4.6, 5.2, 2.8, 2.6, seed % 2 === 0 ? 0x0f766e : 0xb45309);
+
+    // Tall Industrial Shelving Racks + Stacked Wooden Crates
+    this.addPropBox(-7.6, 2.2, 2.2, 3.4, 4.8, 0x334155);
+    this.addPropBox(7.6, 2.2, 2.2, 3.4, 4.8, 0x334155);
+    this.addPropBox(-1.8, -5.8, 1.6, 1.4, 1.6, 0x92400e);
+    this.addPropBox(0.2, -6.1, 1.4, 2.1, 1.4, 0xb45309);
+    // Secret glowing supply crate on workbench
+    this.addPropBox(2.8, -5.8, 2.6, 0.95, 1.3, 0x1e293b);
+    this.addPropBox(2.8, -5.8, 1.1, 0.55, 0.72, 0xfacc15, { y: 0.95, emissive: 0xf59e0b, emissiveIntensity: 0.45, collide: false });
+
+    // Warehouse Foreman & Worker
+    this.addInteriorNpc(-1.2, -2.5, 0.4, 'vendor', 'wave', 10 + (seed % 6), true);
+    this.addInteriorNpc(4.8, 1.6, -1.2, 'bodyguard', 'idle', 3 + (seed % 7), false);
+
+    this.addStation({
+      id: 'warehouse_stash',
+      x: ox + 2.8,
+      z: oz - 4.0,
+      radius: 2.4,
+      prompt: 'Нажми [E] — 📦 Тайник на верстаке: Забрать боеприпасы и $300',
+      colorHex: 0xf97316,
+      kind: 'instant',
+      instantAction: 'warehouse_stash',
     });
   }
 }

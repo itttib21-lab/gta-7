@@ -29,6 +29,7 @@ export interface TextureLibrary {
   lampHalo: THREE.CanvasTexture;
   billboards: THREE.CanvasTexture[];
   facades: Record<FacadeStyle, FacadeTexturePair>;
+  storefront: FacadeTexturePair;
   createSignTexture: (text: string, subtext: string, bg: string, fg: string, border: string) => THREE.CanvasTexture;
 }
 
@@ -429,50 +430,124 @@ function createRichFacade(config: {
         ctx.fillRect(wx - 5, wy + wh, ww + 10, 6);
       }
 
-      // Window frame
+      // Deep recessed window casing + shadow reveal
+      ctx.fillStyle = 'rgba(8,12,20,0.45)';
+      ctx.fillRect(wx - 5, wy - 4, ww + 10, wh + 8);
       ctx.fillStyle = config.frameColor;
       ctx.fillRect(wx - 3, wy - 3, ww + 6, wh + 6);
 
       const isLit = rand() < config.litChance;
       if (isLit) {
         const litCol = config.litColors[Math.floor(rand() * config.litColors.length)];
-        const wg = ctx.createLinearGradient(wx, wy, wx, wy + wh);
-        wg.addColorStop(0, litCol);
-        wg.addColorStop(1, '#ffffff');
-        ctx.fillStyle = wg;
+        // Living 3D-perspective room interior inside each lit window!
+        const roomBack = ctx.createLinearGradient(wx, wy, wx, wy + wh);
+        roomBack.addColorStop(0, '#5a4332');
+        roomBack.addColorStop(0.24, litCol);
+        roomBack.addColorStop(0.76, '#e8cfa6');
+        roomBack.addColorStop(1, '#4a3528');
+        ctx.fillStyle = roomBack;
         ctx.fillRect(wx, wy, ww, wh);
-        ectx.fillStyle = litCol;
-        ectx.fillRect(wx, wy, ww, wh);
 
-        // Subtle interior blinds / ceiling band so windows look lived-in!
-        if (rand() < 0.45) {
-          ctx.fillStyle = 'rgba(20,25,35,0.28)';
-          ctx.fillRect(wx, wy, ww, wh * 0.32);
-          ectx.fillStyle = 'rgba(0,0,0,0.45)';
-          ectx.fillRect(wx, wy, ww, wh * 0.32);
+        // Perspective ceiling + warm chandelier light pool
+        ctx.fillStyle = 'rgba(255,250,235,0.72)';
+        ctx.beginPath();
+        ctx.ellipse(wx + ww * 0.5, wy + wh * 0.22, ww * 0.34, wh * 0.14, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Perspective side walls (depth illusion!)
+        ctx.fillStyle = 'rgba(30,22,18,0.22)';
+        ctx.beginPath();
+        ctx.moveTo(wx, wy);
+        ctx.lineTo(wx + ww * 0.16, wy + wh * 0.16);
+        ctx.lineTo(wx + ww * 0.16, wy + wh * 0.86);
+        ctx.lineTo(wx, wy + wh);
+        ctx.closePath();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(wx + ww, wy);
+        ctx.lineTo(wx + ww * 0.84, wy + wh * 0.16);
+        ctx.lineTo(wx + ww * 0.84, wy + wh * 0.86);
+        ctx.lineTo(wx + ww, wy + wh);
+        ctx.closePath();
+        ctx.fill();
+
+        // Emissive glow concentrated inside room interior (leaving curtains/furniture silhouetted!)
+        ectx.fillStyle = litCol;
+        ectx.fillRect(wx + 2, wy + 2, ww - 4, wh - 4);
+
+        // Room furnishings silhouettes: curtains, bookshelves, floor lamps, TV glow, plants!
+        const roomStyle = Math.floor(rand() * 5);
+        if (roomStyle === 0 || roomStyle === 1) {
+          // Soft draped side curtains
+          const curtW = ww * 0.19;
+          ctx.fillStyle = 'rgba(35,28,42,0.52)';
+          ctx.fillRect(wx, wy, curtW, wh);
+          ctx.fillRect(wx + ww - curtW, wy, curtW, wh);
+          ectx.fillStyle = 'rgba(0,0,0,0.55)';
+          ectx.fillRect(wx, wy, curtW, wh);
+          ectx.fillRect(wx + ww - curtW, wy, curtW, wh);
+        } else if (roomStyle === 2) {
+          // Half-lowered Venetian blinds
+          for (let by = wy + 3; by < wy + wh * 0.42; by += 5) {
+            ctx.fillStyle = 'rgba(20,25,38,0.42)';
+            ctx.fillRect(wx, by, ww, 2.5);
+            ectx.fillStyle = 'rgba(0,0,0,0.5)';
+            ectx.fillRect(wx, by, ww, 2.5);
+          }
+        }
+        // Furniture silhouettes along lower room floor (sofa / lamp / plant / desk)
+        ctx.fillStyle = 'rgba(25,20,28,0.56)';
+        ectx.fillStyle = 'rgba(0,0,0,0.6)';
+        if (roomStyle % 2 === 0) {
+          // Bookshelf or cabinet on left + potted palm/lamp on right
+          ctx.fillRect(wx + ww * 0.14, wy + wh * 0.56, ww * 0.24, wh * 0.44);
+          ectx.fillRect(wx + ww * 0.14, wy + wh * 0.56, ww * 0.24, wh * 0.44);
+          ctx.fillRect(wx + ww * 0.68, wy + wh * 0.66, ww * 0.18, wh * 0.34);
+          ectx.fillRect(wx + ww * 0.68, wy + wh * 0.66, ww * 0.18, wh * 0.34);
+        } else {
+          // Sofa / office desk silhouette + ceiling pendant lamp
+          ctx.fillRect(wx + ww * 0.22, wy + wh * 0.72, ww * 0.56, wh * 0.28);
+          ectx.fillRect(wx + ww * 0.22, wy + wh * 0.72, ww * 0.56, wh * 0.28);
+          ctx.fillRect(wx + ww * 0.48, wy, 2, wh * 0.18);
         }
       } else {
-        // Reflective dark glass with subtle sky gradient
-        const dg = ctx.createLinearGradient(wx, wy, wx, wy + wh);
-        dg.addColorStop(0, '#334e6e');
-        dg.addColorStop(0.45, config.darkGlass);
-        dg.addColorStop(1, '#0d1524');
+        // Reflective live glass with subtle unlit room interior & sky reflection!
+        const dg = ctx.createLinearGradient(wx, wy, wx + ww * 0.4, wy + wh);
+        dg.addColorStop(0, '#3a5d82');
+        dg.addColorStop(0.38, config.darkGlass);
+        dg.addColorStop(0.75, '#132135');
+        dg.addColorStop(1, '#0c1422');
         ctx.fillStyle = dg;
         ctx.fillRect(wx, wy, ww, wh);
+        // Subtle unlit room ceiling/curtain hint behind glass
+        ctx.fillStyle = 'rgba(180,210,240,0.12)';
+        ctx.fillRect(wx + ww * 0.18, wy + wh * 0.15, ww * 0.64, wh * 0.12);
       }
 
-      // Window mullions (crossbars) or wrought-iron balcony railing
+      // Crisp diagonal glass specular reflection streak on EVERY window!
+      ctx.fillStyle = 'rgba(255,255,255,0.14)';
+      ctx.beginPath();
+      ctx.moveTo(wx + ww * 0.12, wy);
+      ctx.lineTo(wx + ww * 0.34, wy);
+      ctx.lineTo(wx + ww * 0.08, wy + wh * 0.62);
+      ctx.lineTo(wx, wy + wh * 0.42);
+      ctx.closePath();
+      ctx.fill();
+
+      // Window mullions (crossbars) + horizontal sash + wrought-iron balcony railing
       ctx.fillStyle = config.frameColor;
       ctx.fillRect(wx + ww * 0.5 - 1.5, wy, 3, wh);
+      ctx.fillRect(wx, wy + wh * 0.52 - 1, ww, 2.2);
       if (config.pattern === 'mediterranean' || config.pattern === 'modern') {
         ctx.fillStyle = 'rgba(15,23,42,0.75)';
-        ctx.fillRect(wx - 2, wy + wh * 0.68, ww + 4, 4);
+        ctx.fillRect(wx - 2, wy + wh * 0.7, ww + 4, 3.5);
         for (let bx = wx; bx <= wx + ww; bx += 10) {
-          ctx.fillRect(bx, wy + wh * 0.68, 2, wh * 0.32);
+          ctx.fillRect(bx, wy + wh * 0.7, 2, wh * 0.3);
         }
-      } else if (config.pattern === 'brick') {
-        ctx.fillRect(wx, wy + wh * 0.5 - 1, ww, 2);
       }
+      // Subtle lower sill shadow & highlight
+      ctx.fillStyle = 'rgba(255,255,255,0.3)';
+      ctx.fillRect(wx - 3, wy + wh + 1, ww + 6, 3);
     }
   }
 
@@ -488,6 +563,109 @@ function createRichFacade(config: {
       ectx.fillRect(10, 0, 8, H);
       ectx.fillRect(W - 18, 0, 8, H);
     }
+  }
+
+  return {
+    map: configureTex(c),
+    emissive: configureTex(ec),
+  };
+}
+
+function createStorefrontTexture(): FacadeTexturePair {
+  const W = 512;
+  const H = 256;
+  const [c, ctx] = makeCanvas(W, H);
+  const [ec, ectx] = makeCanvas(W, H);
+
+  // Warm stone & dark bronze storefront surround
+  ctx.fillStyle = '#2a3240';
+  ctx.fillRect(0, 0, W, H);
+  ectx.fillStyle = '#000000';
+  ectx.fillRect(0, 0, W, H);
+
+  // Base granite kickplate
+  ctx.fillStyle = '#1e2530';
+  ctx.fillRect(0, H - 36, W, 36);
+  ctx.fillStyle = '#475569';
+  ctx.fillRect(0, H - 38, W, 4);
+
+  // 3 illuminated architectural shop/lobby bays with visible warm interior!
+  const bays = 3;
+  const pad = 16;
+  const bayW = (W - pad * (bays + 1)) / bays;
+  const bayH = H - 62;
+
+  for (let i = 0; i < bays; i++) {
+    const bx = pad + i * (bayW + pad);
+    const by = 22;
+
+    // Warm glowing interior room behind clear storefront glass
+    const g = ctx.createLinearGradient(bx, by, bx, by + bayH);
+    g.addColorStop(0, '#fff2c9');
+    g.addColorStop(0.35, '#f6d294');
+    g.addColorStop(0.75, '#b88655');
+    g.addColorStop(1, '#4b3626');
+    ctx.fillStyle = g;
+    ctx.fillRect(bx, by, bayW, bayH);
+
+    // Subtle emissive warm interior glow (brightest near ceiling lamps!)
+    const eg = ectx.createLinearGradient(bx, by, bx, by + bayH);
+    eg.addColorStop(0, '#ffdf9e');
+    eg.addColorStop(0.55, '#c28f52');
+    eg.addColorStop(1, '#3b2814');
+    ectx.fillStyle = eg;
+    ectx.fillRect(bx, by, bayW, bayH);
+
+    // Hanging pendant lights inside shop/lobby
+    for (const lx of [bx + bayW * 0.28, bx + bayW * 0.72]) {
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(lx - 1, by, 2, 22);
+      ctx.fillStyle = '#fffbeb';
+      ctx.beginPath();
+      ctx.arc(lx, by + 26, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ectx.fillStyle = '#ffffff';
+      ectx.beginPath();
+      ectx.arc(lx, by + 26, 8, 0, Math.PI * 2);
+      ectx.fill();
+    }
+
+    // Interior furniture: display shelves, counter, potted plant silhouette
+    ctx.fillStyle = 'rgba(42,30,24,0.68)';
+    ectx.fillStyle = 'rgba(0,0,0,0.65)';
+    if (i === 1) {
+      // Center bay: double glass entrance doors + welcome reception desk behind
+      ctx.fillRect(bx + bayW * 0.22, by + bayH * 0.62, bayW * 0.56, bayH * 0.38);
+      ectx.fillRect(bx + bayW * 0.22, by + bayH * 0.62, bayW * 0.56, bayH * 0.38);
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(bx + 10, by + 8, bayW * 0.5 - 12, bayH - 12);
+      ctx.strokeRect(bx + bayW * 0.5 + 2, by + 8, bayW * 0.5 - 12, bayH - 12);
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(bx + bayW * 0.5 - 9, by + bayH * 0.46, 4, 24);
+      ctx.fillRect(bx + bayW * 0.5 + 5, by + bayH * 0.46, 4, 24);
+    } else {
+      // Side display bays: shelves / lounge sofa / boutique racks
+      ctx.fillRect(bx + 12, by + bayH * 0.52, bayW * 0.46, bayH * 0.48);
+      ectx.fillRect(bx + 12, by + bayH * 0.52, bayW * 0.46, bayH * 0.48);
+      ctx.fillRect(bx + bayW * 0.64, by + bayH * 0.66, bayW * 0.28, bayH * 0.34);
+      ectx.fillRect(bx + bayW * 0.64, by + bayH * 0.66, bayW * 0.28, bayH * 0.34);
+    }
+
+    // Crisp diagonal glass reflection across storefront pane
+    ctx.fillStyle = 'rgba(220,242,255,0.22)';
+    ctx.beginPath();
+    ctx.moveTo(bx + bayW * 0.1, by);
+    ctx.lineTo(bx + bayW * 0.36, by);
+    ctx.lineTo(bx + bayW * 0.08, by + bayH);
+    ctx.lineTo(bx, by + bayH * 0.72);
+    ctx.closePath();
+    ctx.fill();
+
+    // Aluminum mullion frame
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(bx, by, bayW, bayH);
   }
 
   return {
@@ -736,6 +914,7 @@ export function createTextureLibrary(): TextureLibrary {
         seedOffset: 8,
       }),
     },
+    storefront: createStorefrontTexture(),
     createSignTexture,
   };
 }

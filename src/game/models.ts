@@ -2109,18 +2109,18 @@ export function createVehicleMesh(type: VehicleType, colorHex?: number, isTaxi =
         ]
       : type === 'monster'
       ? [
-          [-w * 0.52, l * 0.34, true],
-          [w * 0.52, l * 0.34, true],
-          [-w * 0.52, -l * 0.08, false],
-          [w * 0.52, -l * 0.08, false],
-          [-w * 0.52, -l * 0.36, false],
-          [w * 0.52, -l * 0.36, false],
+          [-w * 0.5, l * 0.34, true],
+          [w * 0.5, l * 0.34, true],
+          [-w * 0.5, -l * 0.08, false],
+          [w * 0.5, -l * 0.08, false],
+          [-w * 0.5, -l * 0.36, false],
+          [w * 0.5, -l * 0.36, false],
         ]
       : [
-          [-w * 0.49, l * 0.32, true],
-          [w * 0.49, l * 0.32, true],
-          [-w * 0.49, -l * 0.32, false],
-          [w * 0.49, -l * 0.32, false],
+          [-w * 0.455, l * 0.31, true],
+          [w * 0.455, l * 0.31, true],
+          [-w * 0.455, -l * 0.31, false],
+          [w * 0.455, -l * 0.31, false],
         ];
 
   const wheels: THREE.Group[] = [];
@@ -2159,23 +2159,35 @@ export function createVehicleMesh(type: VehicleType, colorHex?: number, isTaxi =
   headlightBeams.visible = false;
   root.add(headlightBeams);
 
-  // Hinged 3D Driver-Side Door (beveled panel swings open smoothly during entry/exit!)
+  // Hinged 3D Frameless Flush Driver-Side Door (cleanly flush with body panel — NO floating black glass box!)
   let driverDoorPivot: THREE.Group | undefined;
   if (type !== 'sub' && type !== 'moto') {
-    const doorLen = Math.min(1.25, cabinL * 0.55);
-    const doorPanelH = lowerH * 0.82;
+    const doorLen = Math.min(1.22, cabinL * 0.56);
+    const doorPanelH = lowerH * 0.72;
+    const doorCenterY = 0.38 + liftY + lowerH * 0.5;
     driverDoorPivot = new THREE.Group();
-    driverDoorPivot.position.set(w * 0.5 + 0.015, 0.38 + liftY + lowerH * 0.5, cabinZ + doorLen * 0.55);
+    driverDoorPivot.position.set(w * 0.5 - 0.012, doorCenterY, cabinZ + doorLen * 0.48);
 
-    const doorPanel = new THREE.Mesh(new RoundedBoxGeometry(0.08, doorPanelH, doorLen, 2, 0.03), paintMat);
+    const doorPanel = new THREE.Mesh(new RoundedBoxGeometry(0.048, doorPanelH, doorLen, 2, 0.018), paintMat);
     doorPanel.position.set(0, 0, -doorLen * 0.5);
-    const doorGlass = new THREE.Mesh(new RoundedBoxGeometry(0.045, cabinH * 0.58, doorLen * 0.78, 2, 0.015), glassMat);
-    doorGlass.position.set(-0.05, doorPanelH * 0.5 + cabinH * 0.28, -doorLen * 0.52);
-    const doorHandle = new THREE.Mesh(new RoundedBoxGeometry(0.055, 0.055, 0.22, 2, 0.018), chromeMat);
-    doorHandle.position.set(0.045, doorPanelH * 0.22, -doorLen * 0.78);
+    // Dark inner door card (visible nicely when the door swings open)
+    const doorInner = new THREE.Mesh(new RoundedBoxGeometry(0.022, doorPanelH * 0.88, doorLen * 0.92, 2, 0.01), trimMat);
+    doorInner.position.set(-0.022, 0, -doorLen * 0.5);
+    // Sleek flush chrome handle & lower side trim accent
+    const doorHandle = new THREE.Mesh(new RoundedBoxGeometry(0.036, 0.042, 0.2, 2, 0.014), chromeMat);
+    doorHandle.position.set(0.026, doorPanelH * 0.26, -doorLen * 0.76);
+    const doorMolding = new THREE.Mesh(new RoundedBoxGeometry(0.018, 0.032, doorLen * 0.92, 2, 0.008), chromeMat);
+    doorMolding.position.set(0.022, -doorPanelH * 0.16, -doorLen * 0.5);
 
-    driverDoorPivot.add(doorPanel, doorGlass, doorHandle);
+    driverDoorPivot.add(doorPanel, doorInner, doorHandle, doorMolding);
     bodyGroup.add(driverDoorPivot);
+
+    // Matching flush passenger-side chrome handle & molding for clean symmetry
+    const passHandle = new THREE.Mesh(new RoundedBoxGeometry(0.036, 0.042, 0.2, 2, 0.014), chromeMat);
+    passHandle.position.set(-(w * 0.5 + 0.012), doorCenterY + doorPanelH * 0.26, cabinZ + doorLen * 0.48 - doorLen * 0.76);
+    const passMolding = new THREE.Mesh(new RoundedBoxGeometry(0.018, 0.032, doorLen * 0.92, 2, 0.008), chromeMat);
+    passMolding.position.set(-(w * 0.5 + 0.008), doorCenterY - doorPanelH * 0.16, cabinZ - doorLen * 0.02);
+    bodyGroup.add(passHandle, passMolding);
   }
 
   // Optimize vehicle draw calls (~38 meshes -> ~9 meshes) while keeping doors, wheels, headlights, sirens & paint live!

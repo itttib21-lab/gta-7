@@ -131,7 +131,13 @@ export type InteractiveBuildingType =
   | 'cafe'
   | 'tuning'
   | 'bank'
-  | 'hospital';
+  | 'hospital'
+  | 'hotel'
+  | 'apartment'
+  | 'office'
+  | 'bar'
+  | 'police'
+  | 'warehouse';
 
 export interface InteractiveBuildingDef {
   id: string;
@@ -146,6 +152,7 @@ export interface InteractiveBuildingDef {
   colorHex: number;
   icon: string;
   allowInVehicle?: boolean;
+  seed?: number;
 }
 
 export interface BoxCollider {
@@ -186,6 +193,7 @@ export interface DialogueLine {
   duration: number;
   isPhone?: boolean;
   voiceKey?: string;
+  voiceSeed?: number;
 }
 
 export interface CutsceneActorSpec {

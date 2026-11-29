@@ -265,6 +265,9 @@ export class Game {
   private activeTalkingNpc: { actor: Actor; timer: number } | null = null;
   private customHeadlightsForced: boolean | null = null;
   private cameraViewMode: 0 | 1 | 2 = 0;
+  private lootedBuildings: Set<string> = new Set();
+  private combatVoiceCooldown = 0;
+  private tvNewsIndex = 0;
 
   // Difficulty & Achievements state
   private unlockedAchievements: Set<AchievementId> = new Set();
@@ -999,14 +1002,132 @@ export class Game {
 
   private getNearbyInteractiveBuilding(): InteractiveBuildingDef | null {
     if (this.interiors.isInside() || this.player.y > 2.8) return null;
+    let best: InteractiveBuildingDef | null = null;
+    let bestDist = Infinity;
+
     for (const b of INTERACTIVE_BUILDINGS) {
       if (this.player.vehicle && !b.allowInVehicle) continue;
       const maxD = b.radius + (this.player.vehicle ? 2.4 : 0.6);
-      if (Math.hypot(b.x - this.player.x, b.z - this.player.z) <= maxD) {
-        return b;
+      const d = Math.hypot(b.x - this.player.x, b.z - this.player.z);
+      if (d <= maxD && d < bestDist) {
+        bestDist = d;
+        best = b;
       }
     }
-    return null;
+    if (best) return best;
+
+    // Also allow entering ANY city building on foot via its street-facing 3D entrance!
+    if (!this.player.vehicle) {
+      for (const b of this.world.enterableBuildings) {
+        const maxD = b.radius + 0.5;
+        const d = Math.hypot(b.x - this.player.x, b.z - this.player.z);
+        if (d <= maxD && d < bestDist) {
+          bestDist = d;
+          best = b;
+        }
+      }
+    }
+    return best;
+  }
+
+  private speakInteriorGreeting(b: InteractiveBuildingDef): void {
+    if (this.activeDialogue || this.dialogueQueue.length > 0 || this.audio.isVoiceSpeaking()) return;
+    const seed = b.seed ?? 0;
+    const greetings: Record<
+      InteractiveBuildingDef['type'],
+      { voice: string; lines: string[] }
+    > = {
+      hotel: {
+        voice: 'hotel_reception',
+        lines: [
+          'Добро пожаловать в наш отель! Лучшие номера с видом на океан уже ждут вас.',
+          'Добрый день! Чем могу помочь? У нас тихий лаунж и люксы с панорамными окнами.',
+        ],
+      },
+      apartment: {
+        voice: seed % 2 === 0 ? 'apartment_host_f' : 'apartment_host_m',
+        lines: [
+          'Заходите, не стесняйтесь! Чувствуйте себя как дома, в холодильнике есть прохладные напитки.',
+          'О, гости! У нас отличный вид на проспект, можете передохнуть на диване или включить новости.',
+        ],
+      },
+      office: {
+        voice: seed % 2 === 0 ? 'office_manager' : 'office_exec_f',
+        lines: [
+          'Добрый день! Совещание начнется через пять минут, кофемашина в вашем распоряжении.',
+          'Приветствую в бизнес-центре! Если вы по делам корпорации — проходите в переговорную.',
+        ],
+      },
+      bar: {
+        voice: 'bartender',
+        lines: [
+          'Заходи, дружище! Музыка играет, коктейль Закат-86 уже со льдом.',
+          'Добро пожаловать в бар! Можешь переключить волну на джукбоксе или пропустить стаканчик.',
+        ],
+      },
+      police: {
+        voice: 'police_sergeant',
+        lines: [
+          'Дежурная часть полиции Санта-Веры! Если хотите оплатить штрафы — подходите к окну.',
+          'Участок SVPD. Надеюсь, вы зашли с мирными намерениями, гражданин.',
+        ],
+      },
+      warehouse: {
+        voice: 'warehouse_foreman',
+        lines: [
+          'Эй, аккуратнее между контейнерами! У нас тут погрузка и кое-какое снаряжение на верстаке.',
+          'Добро пожаловать в ангар! Проходи, только каску не забудь.',
+        ],
+      },
+      cafe: {
+        voice: 'barista',
+        lines: ['Свежий эспрессо только сварили! Проходите к стойке, сегодня отличная выпечка.'],
+      },
+      gunshop: {
+        voice: 'gunsmith',
+        lines: ['Лучшие стволы в Санта-Вере! Смотри витрину, подберём калибр под любую задачу.'],
+      },
+      supermarket: {
+        voice: 'shopkeeper',
+        lines: ['Добро пожаловать в минимаркет! Всё свежее, напитки и аптечки на полках.'],
+      },
+      boutique: {
+        voice: 'fashion_stylist',
+        lines: ['О, какой стиль! Заходите примерить новую коллекцию Санта-Веры восемьдесят шестого!'],
+      },
+      dealership: {
+        voice: 'car_dealer',
+        lines: ['Приветствую в автосалоне! Только лучшие спорткары и классика с гарантией!'],
+      },
+      casino: {
+        voice: 'croupier',
+        lines: ['Добро пожаловать в Гранд-Казино! Рулетка крутится, удача сегодня на вашей стороне.'],
+      },
+      club: {
+        voice: 'club_dj',
+        lines: ['Йоу, добро пожаловать на танцпол Неон-86! Чувствуй этот бит!'],
+      },
+      tuning: {
+        voice: 'mechanic_chief',
+        lines: ['Загоняй ласточку на подъёмник! Покрасим, починим и снимем хвост за минуту.'],
+      },
+      bank: {
+        voice: 'bank_teller',
+        lines: ['Здравствуйте, банк Санта-Веры! Подойти к окну можно для оплаты штрафов и счетов.'],
+      },
+      hospital: {
+        voice: 'doctor_chief',
+        lines: ['Приёмный покой клиники! Подходите к стойке, мы быстро приведём вас в форму.'],
+      },
+      safehouse: {
+        voice: 'viki',
+        lines: ['С возвращением на базу! Здесь можно выспаться, сменить героя и подготовиться к делу.'],
+      },
+    };
+    const pack = greetings[b.type];
+    if (!pack) return;
+    const line = pack.lines[Math.abs(seed) % pack.lines.length];
+    this.audio.speakDialogue(line, pack.voice, { seed });
   }
 
   private enterBuildingRoom(b: InteractiveBuildingDef): void {
@@ -1052,6 +1173,7 @@ export class Game {
 
       this.hud.setIndoorBanner(b);
       this.hud.showToast(`${b.icon} Вы вошли в: ${b.name}! Ходи по залу и жми [E] у маркеров`, b.color);
+      this.speakInteriorGreeting(b);
       this.isDoorTransitioning = false;
     });
   }
@@ -1427,6 +1549,131 @@ export class Game {
       this.saveProgress();
       this.hud.refreshInteriorState(this.getInteriorStateSnapshot());
       return `⚖ Штрафы оплачены! Текущий уровень розыска: ${this.wantedLevel}★`;
+    }
+
+    // === NEW UNIVERSAL BUILDING INTERIOR INTERACTIONS ===
+    if (action === 'hotel_checkin') {
+      if (this.cash < 80) return 'Нужно $80 за номер Люкс!';
+      this.cash -= 80;
+      this.player.hp = this.player.maxHp;
+      this.player.specialMeter = 100;
+      this.saveProgress();
+      this.audio.playPickup();
+      this.audio.speakDialogue('Ваш ключ от номера Люкс! Отличного отдыха в Санта-Вере!', 'hotel_reception');
+      return '🏨 Номер оплачен! Здоровье 100%, способность 100%, прогресс сохранён!';
+    }
+
+    if (action === 'hotel_concierge') {
+      this.player.hp = Math.min(this.player.maxHp, this.player.hp + 35);
+      this.audio.playUiClick();
+      this.audio.speakDialogue('Присаживайтесь в лаунже, свежий морской бриз быстро вернёт силы.', 'hotel_reception');
+      return '🗝 Вы перевели дух в лаунж-зоне (+35 HP)!';
+    }
+
+    if (action === 'apt_rest') {
+      this.player.hp = this.player.maxHp;
+      this.saveProgress();
+      this.audio.playPickup();
+      this.audio.speakDialogue('Хороший отдых! Силы полностью восстановлены.', 'apartment_host_f');
+      return '🛏 Вы отдохнули в апартаментах (100% HP + Автосохранение)!';
+    }
+
+    if (action === 'apt_fridge') {
+      this.player.hp = Math.min(this.player.maxHp, this.player.hp + 45);
+      this.audio.playPickup();
+      return '🥤 Вкусный перекус из холодильника (+45 HP)!';
+    }
+
+    if (action === 'apt_tv') {
+      const headlines = [
+        'В эфире новости Санта-Веры! На побережье Сол-Бич сегодня ясная солнечная погода и идеальная волна для серфинга.',
+        'Срочный выпуск! Полиция SVPD усиливает патрули в Деловом центре из-за дерзких налётов синдиката.',
+        'Репортаж с Холмов Вайн-Хиллз: жители сообщают о загадочном сиянии в старом бункере у обсерватории!',
+        'Экономика Санта-Веры: цены на спорткары в автосалонах бьют рекорды, а в Гранд-Казино снова сорвали джекпот.',
+      ];
+      const news = headlines[this.tvNewsIndex++ % headlines.length];
+      this.audio.playUiClick();
+      this.audio.speakDialogue(news, 'tv_anchor');
+      return `📺 ТВ-Новости: «${news}»`;
+    }
+
+    if (action === 'office_safe') {
+      const bid = this.interiors.activeBuilding?.id ?? 'office';
+      if (this.lootedBuildings.has(bid)) {
+        return '🔐 Этот корпоративный сейф уже пуст!';
+      }
+      this.lootedBuildings.add(bid);
+      this.cash += 450;
+      this.setWantedLevel(Math.max(this.wantedLevel, 1), true);
+      this.interiors.triggerAlarm();
+      this.audio.playPickup();
+      this.audio.speakDialogue('Внимание всем постам! Сработала сигнализация в бизнес-центре!', 'dispatcher', { isPhone: true });
+      this.saveProgress();
+      return '🔐 Сейф вскрыт! +$450 (сработала сигнализация, +1★)';
+    }
+
+    if (action === 'office_coffee') {
+      this.player.hp = Math.min(this.player.maxHp, this.player.hp + 40);
+      this.player.specialMeter = Math.min(100, this.player.specialMeter + 40);
+      this.audio.playPickup();
+      this.audio.speakDialogue('Отличный двойной эспрессо — то что нужно для продуктивного дня!', 'office_manager');
+      return '☕ Двойной офисный эспрессо! +40 HP и +40% способности';
+    }
+
+    if (action === 'bar_drink') {
+      if (this.cash < 40) return 'Нужно $40 за коктейль!';
+      this.cash -= 40;
+      this.player.hp = Math.min(this.player.maxHp, this.player.hp + 55);
+      this.player.specialMeter = Math.min(100, this.player.specialMeter + 50);
+      this.audio.playPickup();
+      this.audio.speakDialogue('Держи, фирменный Закат восемьдесят шесть! За твоё здоровье!', 'bartender');
+      return '🍸 Коктейль «Закат-86»! +55 HP и +50% способности';
+    }
+
+    if (action === 'bar_jukebox') {
+      const st = this.audio.cycleRadio();
+      this.audio.playUiClick();
+      this.audio.speakDialogue('Переключаем пластинку! Погнали танцевать!', 'club_dj');
+      return `🎵 Джукбокс переключён на волну: ${st.name}`;
+    }
+
+    if (action === 'police_fine') {
+      if (this.wantedLevel <= 0) {
+        this.audio.speakDialogue('По нашей базе вы чисты, гражданин. Штрафов нет!', 'police_sergeant');
+        return '🚓 Ваше досье в SVPD чисто (0★)!';
+      }
+      if (this.cash < 450) return 'Нужно $450 для полного погашения штрафов SVPD!';
+      this.cash -= 450;
+      this.setWantedLevel(0);
+      this.audio.playPayNSpray();
+      this.audio.speakDialogue('Штрафы погашены, ориентировка снята. Больше не нарушайте!', 'police_sergeant');
+      this.saveProgress();
+      return '🚓 Все штрафы оплачены! Розыск полностью снят (0★)';
+    }
+
+    if (action === 'police_brief') {
+      if (this.cash < 200) return 'Нужно $200 за тактический бронежилет!';
+      this.cash -= 200;
+      this.player.armor = Math.min(this.player.maxArmor, this.player.armor + 50);
+      this.audio.playPickup();
+      this.audio.speakDialogue('Держи тактический бронежилет, и будь осторожнее на улицах.', 'police_rookie');
+      return '📋 Получен тактический бронежилет (+50 щита)!';
+    }
+
+    if (action === 'warehouse_stash') {
+      const bid = this.interiors.activeBuilding?.id ?? 'warehouse';
+      if (this.lootedBuildings.has(bid)) {
+        return '📦 Этот ящик на верстаке уже осмотрен!';
+      }
+      this.lootedBuildings.add(bid);
+      this.cash += 300;
+      for (const wid of this.player.unlockedWeapons) {
+        this.player.ammo[wid] = Math.max(this.player.ammo[wid] ?? 0, 120);
+      }
+      this.audio.playPickup();
+      this.audio.speakDialogue('Забирай запасной ящик со снарягой — пригодится в деле!', 'warehouse_foreman');
+      this.saveProgress();
+      return '📦 Найден тайник на верстаке! +$300 и запас патронов!';
     }
   }
 
@@ -2563,30 +2810,7 @@ export class Game {
     }
 
     const femaleRoll = npc.id % 2 === 0;
-    const npcVoiceKey =
-      npc.appearance === 'suit'
-        ? 'npc_suit'
-        : npc.appearance === 'skater'
-        ? 'npc_skater'
-        : npc.appearance === 'vendor'
-        ? 'npc_vendor'
-        : npc.appearance === 'bodyguard'
-        ? 'npc_bodyguard'
-        : npc.appearance === 'beach'
-        ? femaleRoll
-          ? 'npc_beach_f'
-          : 'npc_beach_m'
-        : npc.appearance === 'tourist'
-        ? femaleRoll
-          ? 'npc_tourist_f'
-          : 'npc_tourist_m'
-        : npc.appearance === 'clubber'
-        ? femaleRoll
-          ? 'npc_clubber_f'
-          : 'npc_clubber_m'
-        : femaleRoll
-        ? 'npc_civilian_f'
-        : 'npc_civilian_m';
+    const npcVoiceKey = AudioSystem.pickVoiceForAppearance(npc.appearance, femaleRoll, npc.id);
 
     this.queueDialogue([
       {
@@ -2596,6 +2820,7 @@ export class Game {
         text: `«${line}»`,
         duration: 4.4,
         voiceKey: npcVoiceKey,
+        voiceSeed: npc.id,
       },
     ]);
   }
@@ -5062,6 +5287,37 @@ export class Game {
         this.player.alive,
         (shooter, dist) => {
           if (this.player.y > 14) return;
+          if (
+            this.combatVoiceCooldown <= 0 &&
+            !this.activeDialogue &&
+            this.dialogueQueue.length === 0 &&
+            !this.audio.isVoiceSpeaking() &&
+            dist < 42
+          ) {
+            this.combatVoiceCooldown = 12 + Math.random() * 6;
+            if (shooter.role === 'syndicate' || shooter.role === 'boss') {
+              const lines = [
+                'Вали его, ребята! Не дайте уйти!',
+                'Перекрывайте отход! Огонь на поражение!',
+                'Синдикат так просто не сдаётся!',
+                'Прикрой меня, я обхожу с фланга!',
+                'Думал, сможешь завалиться на нашу территорию?!',
+              ];
+              const vKey =
+                shooter.role === 'boss'
+                  ? 'krass'
+                  : shooter.isElite
+                  ? 'syndicate_elite'
+                  : shooter.id % 3 === 0
+                  ? 'syndicate_enforcer'
+                  : shooter.id % 3 === 1
+                  ? 'syndicate_thug'
+                  : 'biker_boss';
+              this.audio.speakDialogue(lines[shooter.id % lines.length], vKey, { seed: shooter.id });
+            } else if (shooter.isSwat) {
+              this.audio.speakDialogue('Спецназ SVPD! Огонь по цели, не отступать!', 'swat_commander', { seed: shooter.id });
+            }
+          }
           const from = new THREE.Vector3(shooter.x, 1.35, shooter.z);
           const baseAccuracy =
             shooter.role === 'boss'
@@ -5177,6 +5433,9 @@ export class Game {
     if (this.dispatchTimer > 0) {
       this.dispatchTimer = Math.max(0, this.dispatchTimer - dt);
     }
+    if (this.combatVoiceCooldown > 0) {
+      this.combatVoiceCooldown = Math.max(0, this.combatVoiceCooldown - dt);
+    }
 
     if (this.wantedLevel <= 0) {
       this.wantedCooling = false;
@@ -5184,6 +5443,30 @@ export class Game {
       this.arrestTimer = 0;
       this.lastVisionCones = [];
       return;
+    }
+
+    // Dynamic multi-voice Police / SWAT / Helicopter pursuit chatter (cooldown-gated, non-intrusive)
+    if (
+      !insideRoom &&
+      this.combatVoiceCooldown <= 0 &&
+      !this.activeDialogue &&
+      this.dialogueQueue.length === 0 &&
+      !this.audio.isVoiceSpeaking() &&
+      this.wantedPhase === 'pursuit'
+    ) {
+      this.combatVoiceCooldown = 14 + Math.random() * 6;
+      const roll = Math.floor(Math.random() * 5);
+      if (this.wantedLevel >= 4 && roll === 0) {
+        this.audio.speakDialogue('Борт Воздух-1, цель в луче прожектора! Держим визуальный контакт!', 'heli_pilot', { isPhone: true });
+      } else if (this.wantedLevel >= 3 && roll === 1) {
+        this.audio.speakDialogue('Отряд спецназа на позиции! Перекрыть перекрёсток, брать подозреваемого!', 'swat_commander', { isPhone: true });
+      } else if (roll === 2) {
+        this.audio.speakDialogue('Всем патрульным экипажам! Подозреваемый движется на высокой скорости, не упускать!', 'dispatcher', { isPhone: true });
+      } else if (roll === 3) {
+        this.audio.speakDialogue('Полиция Санта-Веры! Немедленно остановитесь и поднимите руки!', 'police_sergeant');
+      } else {
+        this.audio.speakDialogue('Вижу подозреваемого! Нужна поддержка в этом квадрате!', 'police_rookie', { isPhone: true });
+      }
     }
 
     // 1. Clean up distant (>195m) stale police units / roadblocks so reinforcements stay around the action
@@ -5769,6 +6052,7 @@ export class Game {
       const voiceKey = this.activeDialogue.voiceKey ?? this.activeDialogue.speaker ?? 'mateo';
       this.audio.speakDialogue(this.activeDialogue.text, voiceKey, {
         isPhone: this.activeDialogue.isPhone,
+        seed: this.activeDialogue.voiceSeed,
       });
     }
   }

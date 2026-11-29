@@ -993,12 +993,46 @@ export class AudioSystem {
     police: { gender: 'female', slot: 0, pitch: 1.02, rate: 1.13, baseHz: 196, f1: 660, f2: 1620 },
     bartender: { gender: 'male', slot: 2, pitch: 0.83, rate: 0.93, baseHz: 106, f1: 480, f2: 1120 },
     narrator: { gender: 'male', slot: 1, pitch: 0.85, rate: 0.95, baseHz: 108, f1: 490, f2: 1140 },
-    // Living-City Street NPC Cast (varied male & female residents!)
+
+    // Police, SWAT, Helicopter & Dispatch Cast (5 distinct voices)
+    police_rookie: { gender: 'male', slot: 2, pitch: 1.07, rate: 1.12, baseHz: 138, f1: 575, f2: 1340 },
+    police_sergeant: { gender: 'male', slot: 1, pitch: 0.76, rate: 1.02, baseHz: 98, f1: 460, f2: 1030 },
+    swat_commander: { gender: 'male', slot: 3, pitch: 0.62, rate: 0.95, baseHz: 84, f1: 405, f2: 905 },
+    heli_pilot: { gender: 'male', slot: 0, pitch: 0.89, rate: 1.15, baseHz: 115, f1: 515, f2: 1210 },
+    dispatcher: { gender: 'female', slot: 1, pitch: 1.15, rate: 1.12, baseHz: 218, f1: 695, f2: 1730 },
+
+    // Syndicate, Bandits & Bikers (5 distinct voices)
+    syndicate_thug: { gender: 'male', slot: 2, pitch: 0.86, rate: 1.07, baseHz: 110, f1: 500, f2: 1150 },
+    syndicate_enforcer: { gender: 'male', slot: 3, pitch: 0.68, rate: 0.92, baseHz: 90, f1: 430, f2: 950 },
+    syndicate_elite: { gender: 'male', slot: 1, pitch: 0.74, rate: 1.04, baseHz: 96, f1: 455, f2: 1020 },
+    biker_boss: { gender: 'male', slot: 3, pitch: 0.64, rate: 0.88, baseHz: 86, f1: 415, f2: 910 },
+    street_punk: { gender: 'male', slot: 2, pitch: 1.19, rate: 1.16, baseHz: 156, f1: 620, f2: 1490 },
+
+    // Interior Staff, Hosts & Specialists (16 distinct voices!)
+    hotel_reception: { gender: 'female', slot: 1, pitch: 1.19, rate: 1.01, baseHz: 226, f1: 705, f2: 1790 },
+    apartment_host_f: { gender: 'female', slot: 0, pitch: 1.22, rate: 1.04, baseHz: 232, f1: 715, f2: 1820 },
+    apartment_host_m: { gender: 'male', slot: 0, pitch: 0.96, rate: 1.0, baseHz: 124, f1: 535, f2: 1230 },
+    office_manager: { gender: 'male', slot: 3, pitch: 0.81, rate: 1.05, baseHz: 104, f1: 480, f2: 1100 },
+    office_exec_f: { gender: 'female', slot: 1, pitch: 1.05, rate: 1.06, baseHz: 204, f1: 670, f2: 1650 },
+    barista: { gender: 'female', slot: 0, pitch: 1.29, rate: 1.08, baseHz: 246, f1: 745, f2: 1910 },
+    gunsmith: { gender: 'male', slot: 3, pitch: 0.69, rate: 0.91, baseHz: 91, f1: 435, f2: 955 },
+    shopkeeper: { gender: 'male', slot: 1, pitch: 0.94, rate: 1.03, baseHz: 120, f1: 525, f2: 1200 },
+    fashion_stylist: { gender: 'female', slot: 0, pitch: 1.34, rate: 1.12, baseHz: 256, f1: 770, f2: 1960 },
+    car_dealer: { gender: 'male', slot: 2, pitch: 1.01, rate: 1.11, baseHz: 130, f1: 555, f2: 1290 },
+    croupier: { gender: 'female', slot: 1, pitch: 1.11, rate: 0.97, baseHz: 214, f1: 685, f2: 1700 },
+    club_dj: { gender: 'male', slot: 2, pitch: 1.14, rate: 1.16, baseHz: 148, f1: 605, f2: 1430 },
+    mechanic_chief: { gender: 'male', slot: 1, pitch: 0.77, rate: 0.94, baseHz: 100, f1: 465, f2: 1050 },
+    bank_teller: { gender: 'female', slot: 1, pitch: 1.09, rate: 1.02, baseHz: 210, f1: 680, f2: 1680 },
+    doctor_chief: { gender: 'female', slot: 0, pitch: 1.04, rate: 0.98, baseHz: 202, f1: 665, f2: 1640 },
+    warehouse_foreman: { gender: 'male', slot: 3, pitch: 0.73, rate: 0.95, baseHz: 95, f1: 445, f2: 990 },
+
+    // Living-City Street NPC Cast (18 distinct resident archetypes!)
     npc_beach_f: { gender: 'female', slot: 0, pitch: 1.28, rate: 1.1, baseHz: 244, f1: 740, f2: 1900 },
     npc_beach_m: { gender: 'male', slot: 2, pitch: 1.04, rate: 1.06, baseHz: 134, f1: 560, f2: 1320 },
     npc_tourist_f: { gender: 'female', slot: 1, pitch: 1.18, rate: 1.05, baseHz: 222, f1: 700, f2: 1760 },
     npc_tourist_m: { gender: 'male', slot: 0, pitch: 0.98, rate: 1.02, baseHz: 126, f1: 540, f2: 1240 },
     npc_suit: { gender: 'male', slot: 3, pitch: 0.84, rate: 1.01, baseHz: 108, f1: 495, f2: 1140 },
+    npc_suit_f: { gender: 'female', slot: 1, pitch: 1.07, rate: 1.04, baseHz: 206, f1: 675, f2: 1665 },
     npc_clubber_f: { gender: 'female', slot: 0, pitch: 1.32, rate: 1.14, baseHz: 252, f1: 760, f2: 1940 },
     npc_clubber_m: { gender: 'male', slot: 2, pitch: 1.12, rate: 1.12, baseHz: 146, f1: 600, f2: 1400 },
     npc_skater: { gender: 'male', slot: 2, pitch: 1.16, rate: 1.14, baseHz: 152, f1: 610, f2: 1460 },
@@ -1006,7 +1040,51 @@ export class AudioSystem {
     npc_bodyguard: { gender: 'male', slot: 3, pitch: 0.66, rate: 0.9, baseHz: 88, f1: 420, f2: 920 },
     npc_civilian_f: { gender: 'female', slot: 1, pitch: 1.14, rate: 1.03, baseHz: 218, f1: 690, f2: 1720 },
     npc_civilian_m: { gender: 'male', slot: 0, pitch: 0.95, rate: 1.01, baseHz: 122, f1: 530, f2: 1210 },
+    npc_surfer: { gender: 'male', slot: 2, pitch: 1.06, rate: 0.96, baseHz: 136, f1: 565, f2: 1330 },
+    npc_elder_f: { gender: 'female', slot: 1, pitch: 0.97, rate: 0.91, baseHz: 188, f1: 635, f2: 1540 },
+    npc_elder_m: { gender: 'male', slot: 1, pitch: 0.75, rate: 0.89, baseHz: 97, f1: 455, f2: 1010 },
+    npc_jogger_f: { gender: 'female', slot: 0, pitch: 1.26, rate: 1.13, baseHz: 240, f1: 730, f2: 1870 },
+    npc_worker: { gender: 'male', slot: 3, pitch: 0.82, rate: 0.96, baseHz: 105, f1: 485, f2: 1110 },
+    tv_anchor: { gender: 'female', slot: 1, pitch: 1.12, rate: 1.07, baseHz: 215, f1: 690, f2: 1715 },
   };
+
+  public static getVoiceCount(): number {
+    return Object.keys(AudioSystem.VOICE_CAST).length;
+  }
+
+  public static pickVoiceForAppearance(appearance: string, isFemale: boolean, seed = 0): string {
+    const pick = <T>(arr: T[]) => arr[Math.abs(seed) % arr.length];
+    switch (appearance) {
+      case 'police':
+        return isFemale ? 'police' : pick(['police_rookie', 'police_sergeant']);
+      case 'swat':
+        return 'swat_commander';
+      case 'syndicate':
+        return pick(['syndicate_thug', 'syndicate_enforcer', 'syndicate_elite']);
+      case 'boss':
+        return 'krass';
+      case 'beach':
+        return isFemale ? pick(['npc_beach_f', 'npc_jogger_f']) : pick(['npc_beach_m', 'npc_surfer']);
+      case 'tourist':
+        return isFemale ? pick(['npc_tourist_f', 'npc_elder_f']) : pick(['npc_tourist_m', 'npc_elder_m']);
+      case 'suit':
+        return isFemale ? pick(['npc_suit_f', 'office_exec_f']) : pick(['npc_suit', 'office_manager', 'car_dealer']);
+      case 'clubber':
+        return isFemale ? pick(['fashion_stylist', 'npc_clubber_f']) : pick(['npc_clubber_m', 'club_dj']);
+      case 'skater':
+        return isFemale ? 'npc_jogger_f' : pick(['npc_skater', 'street_punk']);
+      case 'vendor':
+        return isFemale ? 'barista' : pick(['npc_vendor', 'shopkeeper', 'bartender']);
+      case 'bodyguard':
+        return pick(['npc_bodyguard', 'biker_boss', 'warehouse_foreman']);
+      case 'medic':
+        return isFemale ? 'doctor_chief' : 'npc_civilian_m';
+      default:
+        return isFemale
+          ? pick(['npc_civilian_f', 'apartment_host_f', 'npc_tourist_f', 'npc_jogger_f', 'npc_elder_f'])
+          : pick(['npc_civilian_m', 'apartment_host_m', 'npc_vendor', 'npc_elder_m', 'npc_surfer']);
+    }
+  }
 
   private initVoiceCasting(): void {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
@@ -1069,17 +1147,29 @@ export class AudioSystem {
   public speakDialogue(
     text: string,
     speakerKey = 'mateo',
-    opts?: { isPhone?: boolean; onEnd?: () => void }
+    opts?: { isPhone?: boolean; onEnd?: () => void; seed?: number }
   ): void {
     if (this.muted || this.masterVolume <= 0.02) return;
     const clean = this.cleanTextForSpeech(text);
     if (!clean) return;
 
     this.initVoiceCasting();
-    const profile =
+    const baseProfile =
       AudioSystem.VOICE_CAST[speakerKey] ??
       AudioSystem.VOICE_CAST[speakerKey.split('_')[0]] ??
       AudioSystem.VOICE_CAST.mateo;
+
+    // Optional per-NPC micro-variation so two residents of the same archetype still sound unique!
+    const seedJitter =
+      opts?.seed !== undefined ? (((Math.abs(opts.seed * 73 + 19) % 11) - 5) / 5) : 0;
+    const profile = {
+      ...baseProfile,
+      pitch: baseProfile.pitch + seedJitter * 0.08,
+      rate: baseProfile.rate + seedJitter * 0.05,
+      baseHz: Math.round(baseProfile.baseHz * (1 + seedJitter * 0.07)),
+      f1: Math.round(baseProfile.f1 * (1 + seedJitter * 0.05)),
+      f2: Math.round(baseProfile.f2 * (1 + seedJitter * 0.05)),
+    };
 
     // Cancel any previous line cleanly before starting the new character's voice
     this.stopVoice();

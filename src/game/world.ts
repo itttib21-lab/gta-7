@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {
   BLOCK_COORDS,
   BLOCK_SIZE,
+  getDistrictAt,
   HIDDEN_BRIEFCASES,
   INTERACTIVE_BUILDINGS,
   LANDMARKS,
@@ -17,7 +18,15 @@ import {
   SpatialColliderGrid,
 } from './optimizer';
 import { FacadeStyle, TextureLibrary } from './textures';
-import { BoxCollider, BuildingFootprint, GraphicsQuality, TimePreset, WeatherType } from './types';
+import {
+  BoxCollider,
+  BuildingFootprint,
+  GraphicsQuality,
+  InteractiveBuildingDef,
+  InteractiveBuildingType,
+  TimePreset,
+  WeatherType,
+} from './types';
 
 export interface DestructibleProp {
   mesh: THREE.Group;
@@ -215,6 +224,11 @@ export class CityWorld {
   private lampBulbMat!: THREE.MeshStandardMaterial;
   private lampHaloMat?: THREE.SpriteMaterial;
   private waterMat?: THREE.ShaderMaterial;
+  private liveWindowMats: { mat: THREE.MeshStandardMaterial; phase: number; speed: number; warmColor: THREE.Color }[] = [];
+  private darkGlass3DMat!: THREE.MeshStandardMaterial;
+  private storefrontMat!: THREE.MeshStandardMaterial;
+  private buildingSeedCounter = 1;
+  public enterableBuildings: InteractiveBuildingDef[] = [];
 
   // Celestial Sky Dome + Sun + Moon + Stars
   private skyGroup!: THREE.Group;
@@ -293,6 +307,7 @@ export class CityWorld {
       emissiveIntensity: 0.9,
       roughness: 0.25,
     });
+    this.initArchitecturalMaterials();
     this.setupLightingAndSky();
     this.buildBaseTerrain();
     this.buildRoadNetwork();
@@ -307,6 +322,46 @@ export class CityWorld {
     this.buildRainPuddles();
     this.applyTimeLighting();
     this.buildOptimizationCaches();
+  }
+
+  private initArchitecturalMaterials(): void {
+    // 6 Live Dynamic 3D Window Materials (warm apartments, cozy amber lamps, TV cyan glow, sunset coral, bright studio)
+    const palette: [number, number, number][] = [
+      [0xffe8a3, 0.0, 0.19],
+      [0xffd07a, 1.3, 0.14],
+      [0xfff4d6, 2.7, 0.23],
+      [0xa5e4ff, 3.8, 0.27],
+      [0xffc6d9, 4.9, 0.17],
+      [0xfde68a, 5.8, 0.21],
+    ];
+    for (const [hex, phase, speed] of palette) {
+      const mat = new THREE.MeshStandardMaterial({
+        color: 0x243b55,
+        emissive: hex,
+        emissiveIntensity: 0.65,
+        roughness: 0.12,
+        metalness: 0.72,
+      });
+      this.liveWindowMats.push({ mat, phase, speed, warmColor: new THREE.Color(hex) });
+    }
+
+    this.darkGlass3DMat = new THREE.MeshStandardMaterial({
+      color: 0x1a3048,
+      emissive: 0x0d1b2a,
+      emissiveIntensity: 0.18,
+      roughness: 0.08,
+      metalness: 0.88,
+    });
+
+    this.storefrontMat = new THREE.MeshStandardMaterial({
+      map: this.textures.storefront.map,
+      emissiveMap: this.textures.storefront.emissive,
+      emissive: new THREE.Color(0xfff1cc),
+      emissiveIntensity: 0.75,
+      roughness: 0.16,
+      metalness: 0.55,
+    });
+    this.windowMaterials.push(this.storefrontMat);
   }
 
   private buildOptimizationCaches(): void {
@@ -345,10 +400,23 @@ export class CityWorld {
     for (const g of this.seagulls) addRoot(g.group);
     for (const b of this.sailingBoats) addRoot(b.group);
 
-    // Preserve exact Material instances that mutate at runtime (day/night glow, weather PBR & traffic lights)
+    // Preserve exact Material instances that mutate at runtime (day/night glow, live 3D windows, weather PBR & traffic lights)
     const dynamicMaterials = new Set<THREE.Material>();
     for (const m of this.windowMaterials) dynamicMaterials.add(m);
+    for (const lw of this.liveWindowMats) dynamicMaterials.add(lw.mat);
+    if (this.storefrontMat) dynamicMaterials.add(this.storefrontMat);
     for (const rm of this.wetRoadMats) dynamicMaterials.add(rm);
+
+    // Filter enterable building doorways to guarantee every single doorway stands on clear dry sidewalk!
+    this.enterableBuildings = this.enterableBuildings.filter((b) => {
+      if (this.isInWater(b.x, b.z)) return false;
+      for (const c of this.colliders) {
+        if (b.x > c.minX + 0.15 && b.x < c.maxX - 0.15 && b.z > c.minZ + 0.15 && b.z < c.maxZ - 0.15) {
+          return false;
+        }
+      }
+      return true;
+    });
     for (const nt of this.neonTrimMats) dynamicMaterials.add(nt.mat);
     if (this.stormBeaconMat) dynamicMaterials.add(this.stormBeaconMat);
     if (this.wetPuddleMat) dynamicMaterials.add(this.wetPuddleMat);
@@ -1109,28 +1177,55 @@ export class CityWorld {
       parapet.position.set(x, h + 0.35, z);
       group.add(parapet);
 
-      // Architectural Ground-Floor Storefront Podium, Lobby Glass & Entrance Canopy!
-      if (h >= 9 && w >= 9 && d >= 9) {
+      // Architectural Ground-Floor Storefront Podium: Bright Illuminated Interior Shopfronts + Stone Columns (NO flat black slab!)
+      if (h >= 8 && w >= 8 && d >= 8) {
         const plinthMat =
           style === 'deco' || style === 'mediterranean' || style === 'modern'
             ? trimStoneMat
-            : new THREE.MeshStandardMaterial({ color: 0x1e2532, roughness: 0.72, metalness: 0.22 });
-        const plinth = new THREE.Mesh(new THREE.BoxGeometry(w + 0.45, 3.6, d + 0.45), plinthMat);
-        plinth.position.set(x, 1.8, z);
-        const lobbyGlass = new THREE.Mesh(
-          new THREE.BoxGeometry(w + 0.52, 2.35, d + 0.52),
-          new THREE.MeshStandardMaterial({
-            color: 0x0f1f33,
-            emissive: style === 'neon' ? 0x3b0764 : 0x261d12,
-            emissiveIntensity: 0.5,
-            roughness: 0.16,
-            metalness: 0.85,
-          })
+            : new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.58, metalness: 0.25 });
+        const plinthBase = new THREE.Mesh(new THREE.BoxGeometry(w + 0.45, 0.55, d + 0.45), plinthMat);
+        plinthBase.position.set(x, 0.275, z);
+        const lobbyStorefront = new THREE.Mesh(
+          new THREE.BoxGeometry(w + 0.34, 3.05, d + 0.34),
+          [
+            this.storefrontMat,
+            this.storefrontMat,
+            plinthMat,
+            plinthMat,
+            this.storefrontMat,
+            this.storefrontMat,
+          ]
         );
-        lobbyGlass.position.set(x, 1.65, z);
-        const beltCornice = new THREE.Mesh(new THREE.BoxGeometry(w + 0.9, 0.42, d + 0.9), plinthMat);
-        beltCornice.position.set(x, 3.72, z);
-        group.add(plinth, lobbyGlass, beltCornice);
+        lobbyStorefront.position.set(x, 2.02, z);
+        const beltCornice = new THREE.Mesh(new THREE.BoxGeometry(w + 0.92, 0.44, d + 0.92), plinthMat);
+        beltCornice.position.set(x, 3.74, z);
+        group.add(plinthBase, lobbyStorefront, beltCornice);
+
+        // Sculpted Ground-Floor Storefront Columns along front & side bays
+        const colSpanX = Math.max(2, Math.min(4, Math.floor(w / 7)));
+        const colSpanZ = Math.max(2, Math.min(4, Math.floor(d / 7)));
+        const colGeo = new THREE.BoxGeometry(0.46, 3.55, 0.46);
+        for (let ci = 0; ci <= colSpanX; ci++) {
+          const cx = x - w * 0.5 + (w * ci) / colSpanX;
+          const cFront = new THREE.Mesh(colGeo, plinthMat);
+          cFront.position.set(cx, 1.85, z + d * 0.5 + 0.16);
+          const cBack = new THREE.Mesh(colGeo, plinthMat);
+          cBack.position.set(cx, 1.85, z - d * 0.5 - 0.16);
+          group.add(cFront, cBack);
+        }
+        for (let ci = 1; ci < colSpanZ; ci++) {
+          const cz = z - d * 0.5 + (d * ci) / colSpanZ;
+          const cLeft = new THREE.Mesh(colGeo, plinthMat);
+          cLeft.position.set(x - w * 0.5 - 0.16, 1.85, cz);
+          const cRight = new THREE.Mesh(colGeo, plinthMat);
+          cRight.position.set(x + w * 0.5 + 0.16, 1.85, cz);
+          group.add(cLeft, cRight);
+        }
+      }
+
+      // Real 3D Architectural Windows (recessed frames, projecting sills, mullions & live glowing interior glass!)
+      if (h >= 7 && w >= 8 && d >= 8) {
+        this.addArchitectural3DWindows(group, x, z, w, d, h, style, trimStoneMat, this.buildingSeedCounter);
       }
 
       // Sculpted Corner Pilasters & Mid-Tower Cornice Ledges for rich 3D architectural depth!
@@ -1313,6 +1408,21 @@ export class CityWorld {
       group.add(awning);
     }
 
+    // Real 3D Street-Facing Entrance Portal + Register EVERY building as enterable with a rich 3D interior!
+    this.addBuildingEntranceAndRegister(
+      group,
+      x,
+      z,
+      w,
+      d,
+      h,
+      style,
+      landmark,
+      neonTrimHex,
+      shape,
+      this.buildingSeedCounter++
+    );
+
     this.scene.add(group);
     const colTag = landmark ?? 'building';
     if (shape === 'l_wing') {
@@ -1387,6 +1497,403 @@ export class CityWorld {
 
     this.footprints.push({ x, z, w, d, color: colorStr, landmark });
     return group;
+  }
+
+  /**
+   * Builds real projecting 3D architectural windows (sills, lintels, mullions, live glowing interior panes,
+   * floor belt cornices & AC boxes) on every facade so buildings feel like real 3D structures, not flat wallpaper!
+   */
+  private addArchitectural3DWindows(
+    group: THREE.Group,
+    x: number,
+    z: number,
+    w: number,
+    d: number,
+    h: number,
+    style: FacadeStyle,
+    trimStoneMat: THREE.MeshStandardMaterial,
+    seed: number
+  ): void {
+    const frameHex =
+      style === 'glass' || style === 'glassGold'
+        ? 0x1e293b
+        : style === 'mediterranean'
+        ? 0x6b3a24
+        : style === 'brick'
+        ? 0x26201e
+        : 0x334155;
+    const frameMat = new THREE.MeshStandardMaterial({ color: frameHex, roughness: 0.46, metalness: 0.35 });
+    const acMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.65, metalness: 0.25 });
+
+    const floorStart = h >= 8 ? 4.4 : 2.1;
+    const floorStep = 4.2;
+    const maxFloors = Math.min(6, Math.floor((h - floorStart - 0.6) / floorStep));
+    if (maxFloors <= 0) return;
+
+    const colsX = Math.max(2, Math.min(5, Math.floor((w - 2.4) / 4.2)));
+    const colsZ = Math.max(2, Math.min(5, Math.floor((d - 2.4) / 4.2)));
+    const winW = 2.05;
+    const winH = 2.35;
+
+    const paneGeoNS = new THREE.BoxGeometry(winW, winH, 0.14);
+    const paneGeoEW = new THREE.BoxGeometry(0.14, winH, winW);
+    const sillGeoNS = new THREE.BoxGeometry(winW + 0.46, 0.22, 0.44);
+    const sillGeoEW = new THREE.BoxGeometry(0.44, 0.22, winW + 0.46);
+    const lintelGeoNS = new THREE.BoxGeometry(winW + 0.38, 0.22, 0.34);
+    const lintelGeoEW = new THREE.BoxGeometry(0.34, 0.22, winW + 0.38);
+    const mullionVGeoNS = new THREE.BoxGeometry(0.12, winH, 0.24);
+    const mullionHGeoNS = new THREE.BoxGeometry(winW + 0.1, 0.12, 0.24);
+    const mullionVGeoEW = new THREE.BoxGeometry(0.24, winH, 0.12);
+    const mullionHGeoEW = new THREE.BoxGeometry(0.24, 0.12, winW + 0.1);
+    const sideJambNS = new THREE.BoxGeometry(0.16, winH + 0.18, 0.28);
+    const sideJambEW = new THREE.BoxGeometry(0.28, winH + 0.18, 0.16);
+    const acGeo = new THREE.BoxGeometry(0.82, 0.52, 0.42);
+
+    let hash = seed * 131 + 17;
+    const nextHash = () => {
+      hash = (hash * 1103515245 + 12345) & 0x7fffffff;
+      return hash;
+    };
+
+    for (let fl = 0; fl < maxFloors; fl++) {
+      const wy = floorStart + fl * floorStep + winH * 0.5;
+      if (wy + winH * 0.55 > h - 0.5) break;
+
+      // Projecting floor belt ledge between stories
+      if (fl > 0) {
+        const ledge = new THREE.Mesh(new THREE.BoxGeometry(w + 0.54, 0.26, d + 0.54), trimStoneMat);
+        ledge.position.set(x, floorStart + fl * floorStep - 0.16, z);
+        group.add(ledge);
+      }
+
+      // North & South facades (+Z / -Z)
+      const spanX = w - 2.8;
+      for (const sz of [-1, 1]) {
+        const fz = z + sz * (d * 0.5 + 0.05);
+        const outZ = sz * 0.12;
+        for (let c = 0; c < colsX; c++) {
+          const frac = colsX === 1 ? 0.5 : c / (colsX - 1);
+          const wx = x - spanX * 0.5 + frac * spanX;
+          const hVal = nextHash();
+          const isLive = hVal % 10 < 6;
+          const pMat = isLive
+            ? this.liveWindowMats[hVal % this.liveWindowMats.length].mat
+            : this.darkGlass3DMat;
+
+          const pane = new THREE.Mesh(paneGeoNS, pMat);
+          pane.position.set(wx, wy, fz);
+          const sill = new THREE.Mesh(sillGeoNS, trimStoneMat);
+          sill.position.set(wx, wy - winH * 0.5 - 0.08, fz + outZ);
+          const lintel = new THREE.Mesh(lintelGeoNS, trimStoneMat);
+          lintel.position.set(wx, wy + winH * 0.5 + 0.08, fz + outZ * 0.75);
+          const jambL = new THREE.Mesh(sideJambNS, frameMat);
+          jambL.position.set(wx - winW * 0.5 - 0.06, wy, fz + outZ * 0.5);
+          const jambR = new THREE.Mesh(sideJambNS, frameMat);
+          jambR.position.set(wx + winW * 0.5 + 0.06, wy, fz + outZ * 0.5);
+          const mulV = new THREE.Mesh(mullionVGeoNS, frameMat);
+          mulV.position.set(wx, wy, fz + outZ * 0.45);
+          const mulH = new THREE.Mesh(mullionHGeoNS, frameMat);
+          mulH.position.set(wx, wy + 0.08, fz + outZ * 0.45);
+          group.add(pane, sill, lintel, jambL, jambR, mulV, mulH);
+
+          if (hVal % 9 === 0 && style !== 'glass' && style !== 'glassGold') {
+            const ac = new THREE.Mesh(acGeo, acMat);
+            ac.position.set(wx + 0.55, wy - winH * 0.5 - 0.36, fz + sz * 0.24);
+            group.add(ac);
+          }
+        }
+      }
+
+      // East & West facades (+X / -X)
+      const spanZ = d - 2.8;
+      for (const sx of [-1, 1]) {
+        const fx = x + sx * (w * 0.5 + 0.05);
+        const outX = sx * 0.12;
+        for (let c = 0; c < colsZ; c++) {
+          const frac = colsZ === 1 ? 0.5 : c / (colsZ - 1);
+          const wz = z - spanZ * 0.5 + frac * spanZ;
+          const hVal = nextHash();
+          const isLive = hVal % 10 < 6;
+          const pMat = isLive
+            ? this.liveWindowMats[hVal % this.liveWindowMats.length].mat
+            : this.darkGlass3DMat;
+
+          const pane = new THREE.Mesh(paneGeoEW, pMat);
+          pane.position.set(fx, wy, wz);
+          const sill = new THREE.Mesh(sillGeoEW, trimStoneMat);
+          sill.position.set(fx + outX, wy - winH * 0.5 - 0.08, wz);
+          const lintel = new THREE.Mesh(lintelGeoEW, trimStoneMat);
+          lintel.position.set(fx + outX * 0.75, wy + winH * 0.5 + 0.08, wz);
+          const jambL = new THREE.Mesh(sideJambEW, frameMat);
+          jambL.position.set(fx + outX * 0.5, wy, wz - winW * 0.5 - 0.06);
+          const jambR = new THREE.Mesh(sideJambEW, frameMat);
+          jambR.position.set(fx + outX * 0.5, wy, wz + winW * 0.5 + 0.06);
+          const mulV = new THREE.Mesh(mullionVGeoEW, frameMat);
+          mulV.position.set(fx + outX * 0.45, wy, wz);
+          const mulH = new THREE.Mesh(mullionHGeoEW, frameMat);
+          mulH.position.set(fx + outX * 0.45, wy + 0.08, wz);
+          group.add(pane, sill, lintel, jambL, jambR, mulV, mulH);
+        }
+      }
+    }
+  }
+
+  /**
+   * Builds a sculpted 3D street-facing doorway with glass doors, canopy & warm entry lamp,
+   * and registers EVERY building in `this.enterableBuildings` so players can walk inside ANY building!
+   */
+  private addBuildingEntranceAndRegister(
+    group: THREE.Group,
+    x: number,
+    z: number,
+    w: number,
+    d: number,
+    h: number,
+    style: FacadeStyle,
+    landmark: string | undefined,
+    neonTrimHex: number | undefined,
+    shape: string,
+    seed: number
+  ): void {
+    if (w < 6 || d < 6 || h < 5) return;
+
+    const distToNearestRoad = (px: number, pz: number): number => {
+      let best = 9999;
+      for (const rc of ROAD_COORDS) {
+        best = Math.min(best, Math.abs(px - rc), Math.abs(pz - rc));
+      }
+      return best;
+    };
+
+    const radOffX = shape === 'cylindrical' || shape === 'tapered_prism' ? Math.min(w, d) * 0.52 : w * 0.5;
+    const radOffZ = shape === 'cylindrical' || shape === 'tapered_prism' ? Math.min(w, d) * 0.52 : d * 0.5;
+    const candidates = [
+      { wallX: x, wallZ: z + radOffZ, nx: 0, nz: 1, yaw: 0 },
+      { wallX: x, wallZ: z - radOffZ, nx: 0, nz: -1, yaw: Math.PI },
+      { wallX: x + radOffX, wallZ: z, nx: 1, nz: 0, yaw: Math.PI / 2 },
+      { wallX: x - radOffX, wallZ: z, nx: -1, nz: 0, yaw: -Math.PI / 2 },
+    ];
+    let bestSide = candidates[0];
+    let bestScore = 99999;
+    for (const c of candidates) {
+      const tx = c.wallX + c.nx * 2.4;
+      const tz = c.wallZ + c.nz * 2.4;
+      if (this.isInWater(tx, tz)) continue;
+      const sc = distToNearestRoad(tx, tz);
+      if (sc < bestScore) {
+        bestScore = sc;
+        bestSide = c;
+      }
+    }
+
+    const portalX = bestSide.wallX + bestSide.nx * 0.16;
+    const portalZ = bestSide.wallZ + bestSide.nz * 0.16;
+    const triggerX = bestSide.wallX + bestSide.nx * 2.25;
+    const triggerZ = bestSide.wallZ + bestSide.nz * 2.25;
+
+    // 3D Sculpted Entry Portal (Stone Surround, Illuminated Glass Double Doors, Gold Handles, Canopy & Entry Lamp!)
+    const entryGroup = new THREE.Group();
+    entryGroup.position.set(portalX, 0, portalZ);
+    entryGroup.rotation.y = bestSide.yaw;
+
+    const stoneFrameMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.5, metalness: 0.18 });
+    const doorGlassMat = new THREE.MeshStandardMaterial({
+      color: 0xfef3c7,
+      emissive: 0xffd27d,
+      emissiveIntensity: 0.85,
+      roughness: 0.12,
+      metalness: 0.45,
+    });
+    const doorMetalMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.72 });
+    const handleMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.25, metalness: 0.9 });
+    const canopyMat = new THREE.MeshStandardMaterial({
+      color: neonTrimHex ?? (style === 'mediterranean' ? 0xb45309 : 0x1e293b),
+      roughness: 0.45,
+      metalness: 0.4,
+    });
+
+    const frameL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 3.15, 0.48), stoneFrameMat);
+    frameL.position.set(-1.36, 1.575, 0.08);
+    const frameR = frameL.clone();
+    frameR.position.x = 1.36;
+    const frameTop = new THREE.Mesh(new THREE.BoxGeometry(3.15, 0.38, 0.54), stoneFrameMat);
+    frameTop.position.set(0, 3.2, 0.1);
+
+    const doorL = new THREE.Mesh(new THREE.BoxGeometry(1.12, 2.86, 0.14), doorGlassMat);
+    doorL.position.set(-0.6, 1.43, 0.06);
+    const doorR = doorL.clone();
+    doorR.position.x = 0.6;
+    const centerBar = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.88, 0.2), doorMetalMat);
+    centerBar.position.set(0, 1.44, 0.08);
+    const hL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.42, 0.12), handleMat);
+    hL.position.set(-0.14, 1.32, 0.16);
+    const hR = hL.clone();
+    hR.position.x = 0.14;
+
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.22, 1.55), canopyMat);
+    canopy.position.set(0, 3.45, 0.72);
+    const lamp = new THREE.Mesh(
+      new THREE.BoxGeometry(1.6, 0.1, 0.32),
+      new THREE.MeshBasicMaterial({ color: 0xfff5d6 })
+    );
+    lamp.position.set(0, 3.31, 0.92);
+    const mat = new THREE.Mesh(
+      new THREE.BoxGeometry(2.3, 0.04, 1.15),
+      new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.9 })
+    );
+    mat.position.set(0, 0.03, 0.85);
+
+    entryGroup.add(frameL, frameR, frameTop, doorL, doorR, centerBar, hL, hR, canopy, lamp, mat);
+    group.add(entryGroup);
+
+    // Avoid overlapping existing named INTERACTIVE_BUILDINGS portals
+    for (const ib of INTERACTIVE_BUILDINGS) {
+      if (Math.hypot(ib.x - triggerX, ib.z - triggerZ) < 13.5) return;
+    }
+
+    const distInfo = getDistrictAt(x, z);
+    let bType: InteractiveBuildingType = 'apartment';
+    let icon = '🏠';
+    let color = '#4ade80';
+    let colorHex = 0x4ade80;
+    let title = 'Апартаменты';
+    let subtitle = 'Жилой дом с уютным интерьером';
+
+    const aptNames = ['Резиденция «Сол»', 'Апартаменты «Бэйсайд»', 'ЖК «Пальма-Виста»', 'Лофт «Вера-Парк»', 'Пентхаус «Лазурный»', 'Дом «Закат 86»'];
+    const hotelNames = ['Гранд-Отель «Санта-Вера»', 'Отель «Пальма-Роял»', 'Отель «Океан-Бриз»', 'Курорт «Солнечный»', 'Отель «Эль-Дорадо»'];
+    const officeNames = ['Бизнес-Центр «Веритас»', 'Башня «Горизонт»', 'Офисы «Метрополис»', 'Финансовый Центр «Атлант»', 'Техно-Плаза «Неон»'];
+    const cafeNames = ['Кофейня «Арома»', 'Пекарня «Сол-Бич»', 'Бистро «Кафе-дель-Мар»', 'Эспрессо-Бар «Вера»'];
+    const barNames = ['Лаунж-Бар «Неон-86»', 'Коктейль-Бар «Закат»', 'Джаз-Бар «Полуночный»', 'Паб «Гавань»'];
+    const shopNames = ['Бутик «Сол-Стайл»', 'Галерея «Версаль»', 'Магазин «Тропикана»', 'Салон «Мираж»'];
+    const wareNames = ['Портовый Склад-Лофт', 'Ангар-Мастерская', 'Логистический Хаб', 'Студийный Павильон'];
+
+    if (landmark === 'police') {
+      bType = 'police';
+      icon = '🚓';
+      color = '#3b82f6';
+      colorHex = 0x3b82f6;
+      title = 'Полицейский Участок SVPD';
+      subtitle = 'Дежурная часть, сводки и оплата штрафов';
+    } else if (landmark === 'hotel' || landmark === 'resort' || landmark === 'starfish_mansion' || (style === 'deco' && h >= 18)) {
+      bType = 'hotel';
+      icon = '🏨';
+      color = '#fbbf24';
+      colorHex = 0xfbbf24;
+      title = hotelNames[seed % hotelNames.length];
+      subtitle = 'Роскошный холл отеля, ресепшн и отдых';
+    } else if (landmark === 'veritas' || landmark === 'airport' || style === 'glass' || style === 'glassGold') {
+      bType = 'office';
+      icon = '🏛';
+      color = '#06b6d4';
+      colorHex = 0x06b6d4;
+      title = landmark === 'veritas' ? 'Штаб «Торре-Веритас»' : officeNames[seed % officeNames.length];
+      subtitle = 'Современный бизнес-центр, кабинеты и офисный сейф';
+    } else if (landmark === 'docks' || landmark === 'refinery' || landmark === 'studio' || landmark === 'smugglers' || style === 'industrial') {
+      bType = 'warehouse';
+      icon = '📦';
+      color = '#f97316';
+      colorHex = 0xf97316;
+      title = landmark === 'studio' ? 'Кинопавильон «Вера-Студиос»' : wareNames[seed % wareNames.length];
+      subtitle = 'Промышленный лофт, стеллажи и тайник';
+    } else if (landmark === 'club' || style === 'neon') {
+      bType = 'bar';
+      icon = '🍸';
+      color = '#ec4899';
+      colorHex = 0xec4899;
+      title = barNames[seed % barNames.length];
+      subtitle = 'Атмосферный лаунж-бар, бильярд и джукбокс';
+    } else if (landmark === 'cafe') {
+      bType = 'cafe';
+      icon = '☕';
+      color = '#f59e0b';
+      colorHex = 0xf59e0b;
+      title = cafeNames[seed % cafeNames.length];
+      subtitle = 'Свежий эспрессо, выпечка и уютные столики';
+    } else if (landmark === 'shop' || landmark === 'mall') {
+      const mPick = seed % 3;
+      if (mPick === 0) {
+        bType = 'boutique';
+        icon = '🛍';
+        color = '#e879f9';
+        colorHex = 0xe879f9;
+        title = landmark === 'mall' ? 'ТЦ «Норт-Пойнт Молл»' : shopNames[seed % shopNames.length];
+        subtitle = 'Стильный бутик одежды и аксессуаров';
+      } else if (mPick === 1) {
+        bType = 'cafe';
+        icon = '☕';
+        color = '#f59e0b';
+        colorHex = 0xf59e0b;
+        title = cafeNames[seed % cafeNames.length];
+        subtitle = 'Кофейня, десерты и бодрящий кофе';
+      } else {
+        bType = 'supermarket';
+        icon = '🛒';
+        color = '#22c55e';
+        colorHex = 0x22c55e;
+        title = 'Минимаркет 24/7';
+        subtitle = 'Напитки, перекусы и аптечки';
+      }
+    } else {
+      const roll = seed % 10;
+      if (h >= 24 && roll < 4) {
+        bType = 'office';
+        icon = '🏛';
+        color = '#06b6d4';
+        colorHex = 0x06b6d4;
+        title = officeNames[seed % officeNames.length];
+        subtitle = 'Бизнес-этаж, кабинеты и офисный сейф';
+      } else if (h >= 16 && roll === 4) {
+        bType = 'hotel';
+        icon = '🏨';
+        color = '#fbbf24';
+        colorHex = 0xfbbf24;
+        title = hotelNames[seed % hotelNames.length];
+        subtitle = 'Лобби отеля, ресепшн и зона отдыха';
+      } else if (roll === 5) {
+        bType = 'cafe';
+        icon = '☕';
+        color = '#f59e0b';
+        colorHex = 0xf59e0b;
+        title = cafeNames[seed % cafeNames.length];
+        subtitle = 'Уютная кофейня и свежий эспрессо';
+      } else if (roll === 6) {
+        bType = 'bar';
+        icon = '🍸';
+        color = '#ec4899';
+        colorHex = 0xec4899;
+        title = barNames[seed % barNames.length];
+        subtitle = 'Вечерний бар, музыка и коктейли';
+      } else if (roll === 7) {
+        bType = 'boutique';
+        icon = '🛍';
+        color = '#e879f9';
+        colorHex = 0xe879f9;
+        title = shopNames[seed % shopNames.length];
+        subtitle = 'Городской бутик и примерка образов';
+      } else {
+        bType = 'apartment';
+        icon = '🏠';
+        color = '#4ade80';
+        colorHex = 0x4ade80;
+        title = aptNames[seed % aptNames.length];
+        subtitle = 'Уютные жилые апартаменты с панорамными окнами';
+      }
+    }
+
+    this.enterableBuildings.push({
+      id: `bldg_${seed}_${bType}`,
+      type: bType,
+      name: title,
+      subtitle,
+      district: distInfo.name,
+      x: triggerX,
+      z: triggerZ,
+      radius: 3.8,
+      color,
+      colorHex,
+      icon,
+      seed,
+    });
   }
 
   private addSignBoard(
@@ -5344,6 +5851,21 @@ export class CityWorld {
 
     this.skyMat.uniforms.uSunDir.value.copy(this.tmpSunDir);
     this.starField.rotation.y = elapsed * 0.004;
+
+    // Living 3D Windows: rooms across the city organically turn lights on & off at dusk/night!
+    if (this.liveWindowMats.length > 0) {
+      const nightBias = Math.max(this.nightFactor, this.weather === 'storm' ? 0.8 : this.weather === 'rain' ? 0.55 : 0);
+      for (let i = 0; i < this.liveWindowMats.length; i++) {
+        const lw = this.liveWindowMats[i];
+        const wave = 0.5 + 0.5 * Math.sin(elapsed * lw.speed + lw.phase);
+        const roomLit = wave > 0.24 ? 1.0 : 0.14;
+        const glow = (0.18 + nightBias * 1.12) * roomLit;
+        lw.mat.emissiveIntensity = glow;
+        // Subtle daylight glass tint vs warm illuminated room interior at night
+        const tintMix = Math.min(1, glow * 0.65);
+        lw.mat.color.setHex(0x203852).lerp(lw.warmColor, tintMix * 0.72);
+      }
+    }
 
     // Directional shadow light follows the Sun by day, Moon by night!
     const activeLightDir = sunDirY > 0.05 ? this.tmpSunDir : this.tmpMoonDir;
