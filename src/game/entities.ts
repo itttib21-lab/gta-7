@@ -173,12 +173,12 @@ export class Actor {
           roughness: 0.3,
           metalness: 0.6,
         });
-        const chestPlate = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.48, 0.36), crimsonCoreMat);
+        const chestPlate = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.44, 0.27), crimsonCoreMat);
         chestPlate.position.set(0, 1.18, 0);
-        const pauldronL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.18, 0.32), goldArmorMat);
-        pauldronL.position.set(-0.36, 1.38, 0);
+        const pauldronL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.22), goldArmorMat);
+        pauldronL.position.set(-0.24, 1.35, 0);
         const pauldronR = pauldronL.clone();
-        pauldronR.position.x = 0.36;
+        pauldronR.position.x = 0.24;
         // Distinct floating gold/crimson Elite Chevron overhead so player spots Elite Bandits immediately!
         const eliteMarker = new THREE.Mesh(
           new THREE.OctahedronGeometry(0.17, 0),
