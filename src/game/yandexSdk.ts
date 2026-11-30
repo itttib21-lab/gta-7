@@ -522,6 +522,52 @@ export class YandexGamesBridge {
     }
   }
 
+  public getPlayerName(): string | null {
+    try {
+      const yaName = this.player?.getName?.();
+      if (yaName && typeof yaName === 'string' && yaName.trim()) {
+        return yaName.trim().slice(0, 18);
+      }
+    } catch {
+      // ignore
+    }
+    try {
+      const gpName = gamepushSdk.getPlayerName();
+      if (gpName && gpName.trim()) {
+        return gpName.trim().slice(0, 18);
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  }
+
+  /** Extracts optional multiplayer invite room code from Yandex Games `environment.payload` or URL `?payload=room=CODE`. */
+  public getInviteRoomFromPayload(): string | null {
+    try {
+      const candidates: (string | null | undefined)[] = [this.ysdk?.environment?.payload];
+      const gpInst = gamepushSdk.getRawSdk() as
+        | { platform?: { getNativeSDK?: () => YandexSDKInstance | undefined } }
+        | null;
+      const nativeYa = gpInst?.platform?.getNativeSDK?.();
+      if (nativeYa?.environment?.payload) {
+        candidates.push(nativeYa.environment.payload);
+      }
+      if (typeof window !== 'undefined' && window.location?.search) {
+        const params = new URLSearchParams(window.location.search);
+        candidates.push(params.get('payload'));
+      }
+      for (const payload of candidates) {
+        if (!payload || typeof payload !== 'string') continue;
+        const m = payload.match(/room=([A-Za-z0-9_-]{2,16})/i);
+        if (m && m[1]) return m[1].toUpperCase();
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  }
+
   public async maybeRequestReview(): Promise<void> {
     if (!this.useDirectYandexSdk && (this.isGamePushPlatform || gamepushSdk.isReady)) {
       await gamepushSdk.maybeRequestReview();

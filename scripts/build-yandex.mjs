@@ -93,6 +93,14 @@ try {
         allJs.includes('multiplayer'),
     },
     {
+      name: 'Yandex Turbo Low-Latency MP (Binary P2P UDP + 1ms Fast-Lane + GP Fast) bundled',
+      ok:
+        allJs.includes('vera_noir_turbo_') &&
+        allJs.includes('max-bundle') &&
+        allJs.includes('rtc_sig') &&
+        allJs.includes('vera_gp_ch_'),
+    },
+    {
       name: 'Tab visibility & focus auto-pause integrated',
       ok: allJs.includes('visibilitychange') && allJs.includes('setPlatformPaused'),
     },

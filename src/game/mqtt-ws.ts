@@ -6,9 +6,10 @@
  */
 
 export const DEFAULT_PUBLIC_MQTT_BROKERS: readonly string[] = [
+  'wss://broker.emqx.io:8084/mqtt',
   'wss://broker.hivemq.com:8884/mqtt',
   'wss://mqtt.eclipseprojects.io/mqtt',
-  'wss://broker.emqx.io:8084/mqtt',
+  'wss://test.mosquitto.org:8081/mqtt',
 ];
 
 const encoder = new TextEncoder();
@@ -118,8 +119,8 @@ export class MqttWsClient {
     this.clientId =
       opts.clientId ||
       `vn_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
-    this.connectTimeoutMs = opts.connectTimeoutMs ?? 6000;
-    this.keepAliveSec = opts.keepAliveSec ?? 25;
+    this.connectTimeoutMs = opts.connectTimeoutMs ?? 4500;
+    this.keepAliveSec = opts.keepAliveSec ?? 20;
   }
 
   /** Races all brokers in parallel — lowest-latency CONNACK wins immediately! */

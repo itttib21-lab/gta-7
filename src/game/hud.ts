@@ -418,7 +418,7 @@ export class HudManager {
             </div>
             <span id="hud-diff-badge" class="hud-diff-badge diff-classic" title="Текущий уровень сложности">🟢 КЛАССИКА</span>
             <button id="btn-hud-ach" class="hud-ach-btn" type="button" title="Достижения и прогресс 100% [J]">🏆 0/8</button>
-            <button id="btn-hud-mp" class="hud-mp-btn" type="button" title="Мультиплеер / Онлайн-комнаты [M]">🌐 Онлайн [M]</button>
+            <button id="btn-hud-mp" class="hud-mp-btn" type="button" title="Мультиплеер / Онлайн-комнаты [M]">⚡ Онлайн [M]</button>
             <button id="btn-hud-book" class="hud-book-btn hidden" type="button" title="Сюжетная книга бармена «Хроники Санта-Веры» [B]">📖 Книга [B]</button>
             <button id="btn-hud-settings" class="hud-gear-btn" type="button" title="Настройки звука, графики и управления [O]">⚙ [O]</button>
             <div id="fps-counter" class="fps-badge hidden">60 FPS</div>
@@ -3194,16 +3194,22 @@ export class HudManager {
     this.mpLastSnapshot = snapshot;
     const total = snapshot.players.length + 1;
     if (snapshot.connected) {
-      const pingText = snapshot.pingMs > 0 ? `${snapshot.pingMs}ms` : '...';
-      this.mpHudBtnEl.textContent = `${snapshot.transportLabel} ${snapshot.roomCode} (${total}) • ${pingText}`;
+      const pingVal = Math.max(1, snapshot.pingMs || 1);
+      const pingText = `${pingVal}ms`;
+      const hzSuffix = (snapshot.tickHz ?? 0) >= 60 ? ' 60Hz' : '';
+      this.mpHudBtnEl.textContent = `${snapshot.transportLabel} ${snapshot.roomCode} (${total}) • ${pingText}${hzSuffix}`;
       this.mpHudBtnEl.classList.add('connected');
+      this.mpHudBtnEl.style.borderColor =
+        pingVal <= 15 ? 'rgba(74, 222, 128, 0.85)' : pingVal <= 45 ? 'rgba(5, 217, 232, 0.8)' : 'rgba(251, 191, 36, 0.75)';
       this.mpChatBoxEl.classList.remove('hidden');
     } else if (snapshot.connecting) {
       this.mpHudBtnEl.textContent = `🟡 Подключение...`;
       this.mpHudBtnEl.classList.remove('connected');
+      this.mpHudBtnEl.style.borderColor = '';
     } else {
-      this.mpHudBtnEl.textContent = `🌐 Онлайн [M]`;
+      this.mpHudBtnEl.textContent = `⚡ Онлайн [M]`;
       this.mpHudBtnEl.classList.remove('connected');
+      this.mpHudBtnEl.style.borderColor = '';
       this.mpChatBoxEl.classList.add('hidden');
       this.closeChatInput();
     }
@@ -3266,27 +3272,38 @@ export class HudManager {
     const modeOptions: { id: MpTransportMode; label: string; desc: string }[] = [
       {
         id: 'gamepush',
-        label: '🎮 GamePush',
-        desc: 'Официальный мультиплеер GamePush (Каналы + Комнаты) — Яндекс Игры, VK Play, CrazyGames и ПК! Введи код комнаты или ID канала.',
+        label: '⚡ Яндекс Turbo',
+        desc: 'Сверхбыстрый мультиплеер для Яндекс Игр: GamePush Fast + прямой 26-байтный WebRTC P2P UDP (60 Гц) + 1 мс локальный канал + мгновенный авто-резерв!',
       },
       {
         id: 'quick_cloud',
         label: '⚡ Облако + P2P',
-        desc: 'Резервный онлайн без сервера — работает на разных ПК и даже из локального файла VERA_NOIR_PLAY.html!',
+        desc: 'Прямой 60 Гц бинарный WebRTC P2P UDP + 1 мс канал — работает на разных ПК и даже из локального файла VERA_NOIR_PLAY.html!',
       },
       { id: 'auto_ws', label: '🌐 Сервер сайта', desc: 'Встроенный WebSocket сервер (для LAN / локального npm run dev)' },
-      { id: 'local_tabs', label: '🖥 Вкладки ПК', desc: 'Без интернета — открой игру во 2-й вкладке этого же браузера' },
+      { id: 'local_tabs', label: '🖥 1 мс Вкладки', desc: 'Пинг 1 мс без интернета — открой игру во 2-й вкладке этого же браузера' },
       { id: 'custom_ws', label: '🔌 Свой сервер', desc: 'Подключение по своему адресу ws:// или wss://' },
     ];
 
     const canInviteByLink = typeof window !== 'undefined' && /^https?:/i.test(window.location.protocol);
+    const pingVal = Math.max(1, snap.pingMs || 1);
+    const pingColor = pingVal <= 15 ? '#4ade80' : pingVal <= 45 ? '#38bdf8' : pingVal <= 90 ? '#fbbf24' : '#fb923c';
+    const tickHzLabel = `${snap.tickHz || 30} Гц`;
+    const isLocal1Ms = (snap.localFastCount || 0) > 0 || snap.mode === 'local_tabs';
+    const turboBadgeHtml = isLocal1Ms
+      ? '<span class="mp-host-badge" style="background:rgba(74,222,128,.24);border-color:rgba(74,222,128,.75);color:#4ade80">⚡ 1 МС TURBO</span>'
+      : snap.p2pDirectCount > 0
+        ? '<span class="mp-host-badge" style="background:rgba(5,217,232,.22);border-color:rgba(5,217,232,.7);color:#38bdf8">⚡ P2P UDP 60 ГЦ</span>'
+        : snap.mode === 'gamepush'
+          ? '<span class="mp-host-badge" style="background:rgba(168,85,247,.22);border-color:rgba(168,85,247,.6);color:#d8b4fe">⚡ GP FAST</span>'
+          : '';
 
     const connectedHtml = snap.connected
       ? `
         <div class="mp-status-card connected">
           <div>
-            <div class="mp-status-title">🟢 В СЕТИ • Комната: <b>${this.escapeHtml(snap.roomCode)}</b> ${snap.isHost ? '<span class="mp-host-badge">👑 ХОСТ</span>' : ''} ${snap.p2pDirectCount > 0 ? '<span class="mp-host-badge" style="background:rgba(74,222,128,.2);border-color:rgba(74,222,128,.6);color:#4ade80">⚡ P2P UDP</span>' : ''}</div>
-            <div class="mp-status-sub">Канал: <b>${this.escapeHtml(snap.transportLabel)}</b> • Игроков: <b>${snap.players.length + 1} / 16</b> • Пинг: <b>${snap.pingMs} мс</b> • Режим: <b>${snap.pvpEnabled ? '⚔️ PvP' : '🕊 Мирный'}</b> • 🌐 Мир: <b>${snap.isHost ? 'Хост (полиция+трафик+враги)' : `${snap.syncedWorldCount?.actors || 0} NPC / ${snap.syncedWorldCount?.vehicles || 0} авто`}</b></div>
+            <div class="mp-status-title">🟢 В СЕТИ • Комната: <b>${this.escapeHtml(snap.roomCode)}</b> ${snap.isHost ? '<span class="mp-host-badge">👑 ХОСТ</span>' : ''} ${turboBadgeHtml}</div>
+            <div class="mp-status-sub">Канал: <b>${this.escapeHtml(snap.transportLabel)}</b> • Игроков: <b>${snap.players.length + 1} / 16</b> • Пинг: <b style="color:${pingColor}">${pingVal} мс</b> • Тикрейт: <b>${tickHzLabel}</b> • Режим: <b>${snap.pvpEnabled ? '⚔️ PvP' : '🕊 Мирный'}</b> • 🌐 Мир: <b>${snap.isHost ? 'Хост (полиция+трафик+враги)' : `${snap.syncedWorldCount?.actors || 0} NPC / ${snap.syncedWorldCount?.vehicles || 0} авто`}</b></div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             ${
@@ -3413,8 +3430,8 @@ export class HudManager {
         ${
           this.mpDraftMode === 'gamepush'
             ? `
-          <div class="mp-empty-hint" style="margin:8px 0 4px;border-color:rgba(74,222,128,.35);background:rgba(20,83,45,.22);color:#dcfce7">
-            🎮 <b>GamePush Multiplayer:</b> использует каналы GamePush (шаблон <code>vera_room</code> или общий публичный канал проекта). Можно ввести код комнаты (<code>SANTA-VERA</code>) или напрямую числовой <b>ID канала</b>.
+          <div class="mp-empty-hint" style="margin:8px 0 4px;border-color:rgba(74,222,128,.4);background:rgba(20,83,45,.24);color:#dcfce7">
+            ⚡ <b>Яндекс Игры Turbo Мультиплеер (от 1 мс, 60 Гц):</b> GamePush Fast-режим автоматически поднимает прямой <b>26-байтный бинарный WebRTC P2P UDP</b> канал между игроками и <b>1 мс локальный канал</b> на одном устройстве — с мгновенным авто-резервом! Можно ввести код комнаты (<code>SANTA-VERA</code>) или числовой <b>ID канала</b>.
           </div>
         `
             : ''

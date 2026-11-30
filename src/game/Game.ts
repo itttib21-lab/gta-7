@@ -2318,13 +2318,30 @@ export class Game {
 
     const syncPlatformState = async () => {
       this.hud.setTouchControlsEnabled(yandexSdk.isMobileOrTablet);
-      // Keep Multiplayer visible whenever GamePush is active or bootstrapped (official GamePush Multiplayer is platform-approved)
-      this.hud.setYandexPlatformMode(
-        yandexSdk.isYandexPlatform && !yandexSdk.isGamePushPlatform && !yandexSdk.hasGamePushBootstrap
-      );
+      // Fast Turbo Multiplayer (GamePush 'fast' + Direct Binary WebRTC P2P UDP + 1ms Local Fast-Lane)
+      // is always available in Yandex Games & desktop builds!
+      this.hud.setYandexPlatformMode(false);
       // Apply GamePush / Yandex environment language if player hasn't manually picked one yet
       applyEnvironmentDefaultLanguage(yandexSdk.lang);
       this.hud.syncLanguageButtons();
+
+      // Adopt Yandex / GamePush player display name when user hasn't customized one yet
+      const platName = yandexSdk.getPlayerName();
+      if (platName) {
+        this.mp.adoptPlatformPlayerName(platName);
+      }
+
+      // Auto-join multiplayer room passed via Yandex Games invite payload (?payload=room=CODE)
+      if (!this.mp.getHudSnapshot().connected && !this.mp.getHudSnapshot().connecting) {
+        const yandexInviteRoom = yandexSdk.getInviteRoomFromPayload();
+        if (yandexInviteRoom) {
+          this.connectMultiplayer({
+            mode: 'gamepush',
+            roomCode: yandexInviteRoom,
+            playerName: this.mp.getHudSnapshot().playerName,
+          });
+        }
+      }
 
       // Merge cloud save if it has more progress than localStorage
       const cloud = await yandexSdk.loadCloudSave();

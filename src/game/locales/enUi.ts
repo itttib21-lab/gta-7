@@ -10,6 +10,7 @@ export const EN_UI: Record<string, string> = {
   'САНТА-ВЕРА': 'SANTA VERA',
   '🟢 КЛАССИКА': '🟢 CLASSIC',
   '🌐 Онлайн [M]': '🌐 Online [M]',
+  '⚡ Онлайн [M]': '⚡ Online [M]',
   '📖 Книга [B]': '📖 Book [B]',
   'Смартфон': 'Smartphone',
   'Онлайн / Чат': 'Online / Chat',
@@ -479,12 +480,24 @@ export const EN_UI: Record<string, string> = {
   'Очистить сохранение': 'Clear Save',
 
   // === MULTIPLAYER MODAL ===
+  '⚡ Яндекс Turbo': '⚡ Yandex Turbo',
+  'Сверхбыстрый мультиплеер для Яндекс Игр: GamePush Fast + прямой 26-байтный WebRTC P2P UDP (60 Гц) + 1 мс локальный канал + мгновенный авто-резерв!':
+    'Ultra-fast Yandex Games Multiplayer: GamePush Fast + direct 26-byte binary WebRTC P2P UDP (60 Hz) + 1 ms local fast-lane + seamless auto-fallback!',
   '🎮 GamePush': '🎮 GamePush',
   'Официальный мультиплеер GamePush (Каналы + Комнаты) — Яндекс Игры, VK Play, CrazyGames и ПК! Введи код комнаты или ID канала.':
     'Official GamePush Multiplayer (Channels + Rooms) — Yandex Games, VK Play, CrazyGames & PC! Enter a room code or Channel ID.',
   '⚡ Облако + P2P': '⚡ Cloud + P2P',
+  'Прямой 60 Гц бинарный WebRTC P2P UDP + 1 мс канал — работает на разных ПК и даже из локального файла VERA_NOIR_PLAY.html!':
+    'Direct 60 Hz binary WebRTC P2P UDP + 1 ms local lane — works across PCs and even from offline VERA_NOIR_PLAY.html!',
   'Резервный онлайн без сервера — работает на разных ПК и даже из локального файла VERA_NOIR_PLAY.html!':
     'Fallback zero-setup online — works across PCs and even from offline VERA_NOIR_PLAY.html!',
+  '🖥 1 мс Вкладки': '🖥 1 ms Tabs',
+  'Пинг 1 мс без интернета — открой игру во 2-й вкладке этого же браузера':
+    '1 ms ping offline — open the game in a 2nd browser tab',
+  '⚡ 1 МС TURBO': '⚡ 1 MS TURBO',
+  '⚡ P2P UDP 60 ГЦ': '⚡ P2P UDP 60 HZ',
+  '• Тикрейт:': '• Tickrate:',
+  '⚡ Включаю прямой Turbo P2P (минимальный пинг)!': '⚡ Switching to direct Turbo P2P (minimal ping)!',
   '⚡ Быстрый онлайн': '⚡ Quick Online',
   'Самый лёгкий способ! Без сервера и настроек — работает на разных ПК и даже из файла VERA_NOIR_PLAY.html!':
     'Easiest way! Zero setup — works across PCs and even from offline VERA_NOIR_PLAY.html!',

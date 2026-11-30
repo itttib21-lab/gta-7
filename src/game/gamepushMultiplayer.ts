@@ -24,7 +24,7 @@ export interface GamePushMpEvents {
   }) => void;
   onMessage: (eventName: string, senderGpId: string, data: unknown) => void;
   onHostChange: (isHost: boolean, reason: string) => void;
-  onDisconnect: (reason: string) => void;
+  onDisconnect: (reason: string, fallbackRecommended?: boolean) => void;
 }
 
 function extractGpError(err: unknown): string {
@@ -179,49 +179,89 @@ export class GamePushMultiplayerTransport {
     const stats = this.gp?.multiplayer?.networkStats;
     const raw = stats?.ping ?? stats?.rtt ?? stats?.latency;
     if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
-      return Math.round(raw);
+      return Math.max(1, Math.round(raw));
     }
     return null;
   }
 
+  private getCachedChannel(slug: string): { id: number; dedicated: boolean } | null {
+    try {
+      const raw = sessionStorage.getItem(`vera_gp_ch_${slug}`);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as { id?: number; dedicated?: boolean; ts?: number };
+      if (
+        typeof parsed.id === 'number' &&
+        parsed.id > 0 &&
+        typeof parsed.ts === 'number' &&
+        Date.now() - parsed.ts < 10 * 60 * 1000
+      ) {
+        return { id: parsed.id, dedicated: Boolean(parsed.dedicated) };
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return null;
+  }
+
+  private setCachedChannel(slug: string, id: number, dedicated: boolean): void {
+    try {
+      sessionStorage.setItem(`vera_gp_ch_${slug}`, JSON.stringify({ id, dedicated, ts: Date.now() }));
+    } catch {
+      // ignore
+    }
+  }
+
+  private clearCachedChannel(slug: string): void {
+    try {
+      sessionStorage.removeItem(`vera_gp_ch_${slug}`);
+    } catch {
+      // ignore
+    }
+  }
+
   public async connect(): Promise<void> {
     const startMs = performance.now();
-    this.events.onStatus('🎮 Подключение к GamePush SDK...');
+    this.events.onStatus('⚡ Быстрое подключение к GamePush Turbo...');
 
-    const gp = await gamepushSdk.ensureSdkReady(4500);
+    const gp = await gamepushSdk.ensureSdkReady(2600);
     if (this.disposed) return;
 
     if (!gp) {
       this.events.onDisconnect(
-        'GamePush SDK не загружен (откройте игру на платформе или используйте «⚡ Облако + P2P»)'
+        'GamePush SDK не загружен — переход на прямой Turbo P2P...',
+        true
       );
       return;
     }
 
     if (!gp.multiplayer?.connect || !gp.channels) {
       this.events.onDisconnect(
-        'Модуль GamePush Multiplayer недоступен в текущей сборке SDK — проверьте включение «Мультиплеер» в панели GamePush'
+        'Модуль GamePush Multiplayer недоступен — переход на прямой Turbo P2P...',
+        true
       );
       return;
     }
 
     this.gp = gp;
+    const slug = roomCodeToTagSlug(this.roomCode.trim());
 
     try {
-      this.events.onStatus(`🎮 Поиск комнаты «${this.roomCode}» в GamePush...`);
+      this.events.onStatus(`⚡ Поиск комнаты «${this.roomCode}»...`);
       const resolved = await this.resolveOrCreateChannel(gp);
       if (this.disposed) return;
 
       this.channelId = resolved.channel.id;
       this.dedicatedChannel = resolved.dedicated;
+      this.setCachedChannel(slug, resolved.channel.id, resolved.dedicated);
 
       // Ensure membership in the GamePush channel before calling gp.multiplayer.connect
       if (!resolved.channel.isJoined && gp.channels.join) {
-        this.events.onStatus(`🎮 Вход в канал GamePush #${resolved.channel.id}...`);
+        this.events.onStatus(`⚡ Вход в канал #${resolved.channel.id}...`);
         try {
           await gp.channels.join({ channelId: resolved.channel.id });
         } catch (joinErr) {
           if (!isAlreadyJoinedError(joinErr)) {
+            this.clearCachedChannel(slug);
             throw joinErr;
           }
         }
@@ -231,14 +271,14 @@ export class GamePushMultiplayerTransport {
       // Attach listeners before connect() so we never miss becameHost / initial events
       this.attachSdkListeners(gp);
 
-      // 'smooth' (20Hz) pairs seamlessly with our 60/120 FPS dead-reckoning interpolator
+      // 'fast' mode removes SDK-side smoothing buffer for lowest possible latency (our 60/120 FPS dead-reckoning + P2P UDP handles smoothness!)
       try {
-        gp.multiplayer.setMode?.('smooth');
+        gp.multiplayer.setMode?.('fast');
       } catch {
         // optional in some SDK builds
       }
 
-      this.events.onStatus(`🎮 Подключение к мультиплееру (канал #${resolved.channel.id})...`);
+      this.events.onStatus(`⚡ Синхронизация (канал #${resolved.channel.id})...`);
       await gp.multiplayer.connect({ channelId: resolved.channel.id });
       if (this.disposed) {
         this.cleanupSdkSession();
@@ -249,7 +289,7 @@ export class GamePushMultiplayerTransport {
       const gpPlayerId =
         gp.player?.id != null ? `gp_${gp.player.id}` : `gp_${Math.random().toString(36).slice(2, 9)}`;
       const gpPlayerName = gamepushSdk.getPlayerName();
-      const connectMs = Math.max(8, Math.round(performance.now() - startMs));
+      const connectMs = Math.max(1, Math.round(performance.now() - startMs));
 
       this.events.onConnect({
         channelId: resolved.channel.id,
@@ -262,9 +302,19 @@ export class GamePushMultiplayerTransport {
       });
     } catch (err) {
       if (this.disposed) return;
+      this.clearCachedChannel(slug);
       this.detachSdkListeners();
       const rawMsg = extractGpError(err);
-      this.events.onDisconnect(`GamePush Multiplayer: ${formatReadableGpError(rawMsg)}`);
+      const low = rawMsg.toLowerCase();
+      // If platform sandbox / domain / missing template prevents GamePush channel, recommend instant Turbo P2P fallback
+      const shouldFallback =
+        !this.connected &&
+        (low.includes('origin_not_allowed') ||
+          low.includes('player_not_found') ||
+          low.includes('project_not_found') ||
+          low.includes('канал не найден') ||
+          low.includes('channel_not_found'));
+      this.events.onDisconnect(`GamePush Multiplayer: ${formatReadableGpError(rawMsg)}`, shouldFallback);
     }
   }
 
@@ -511,31 +561,42 @@ export class GamePushMultiplayerTransport {
     const slug = roomCodeToTagSlug(trimmed);
     const roomTag = `${GP_MP_ROOM_TAG_PREFIX}${slug}`;
 
-    // 2. Look up existing room channel by tags ['vera_room', 'room_<slug>']
-    if (channels.fetchChannels) {
+    // 1b. Instant session cache hit (< 150ms reconnect into previously resolved room!)
+    const cached = this.getCachedChannel(slug);
+    if (cached && channels.fetchChannel) {
       try {
-        const byTags = normalizeChannelList(
-          await channels.fetchChannels({
-            tags: [GP_MP_CHANNEL_TEMPLATE, roomTag],
-            limit: 10,
-          })
-        );
+        const ch = await this.fetchChannelSafe(channels, cached.id);
+        if (ch && hasFreeCapacity(ch) && !ch.hasPassword && !ch.private) {
+          return { channel: ch, dedicated: cached.dedicated };
+        }
+      } catch {
+        this.clearCachedChannel(slug);
+      }
+    }
+
+    // 2. Parallel lookup by room tags AND exact room name (2x faster discovery!)
+    if (channels.fetchChannels) {
+      const [tagRes, searchRes] = await Promise.allSettled([
+        channels.fetchChannels({
+          tags: [GP_MP_CHANNEL_TEMPLATE, roomTag],
+          limit: 10,
+        }),
+        channels.fetchChannels({
+          search: trimmed,
+          limit: 10,
+        }),
+      ]);
+
+      if (tagRes.status === 'fulfilled') {
+        const byTags = normalizeChannelList(tagRes.value);
         const matchByTag = byTags.find((c) => hasFreeCapacity(c) && !c.hasPassword && !c.private);
         if (matchByTag) {
           return { channel: matchByTag, dedicated: true };
         }
-      } catch {
-        // continue to search/create fallback
       }
 
-      // 2b. Look up static channel created in dashboard whose name matches roomCode
-      try {
-        const bySearch = normalizeChannelList(
-          await channels.fetchChannels({
-            search: trimmed,
-            limit: 10,
-          })
-        );
+      if (searchRes.status === 'fulfilled') {
+        const bySearch = normalizeChannelList(searchRes.value);
         const exactNameMatch = bySearch.find(
           (c) =>
             hasFreeCapacity(c) &&
@@ -546,8 +607,6 @@ export class GamePushMultiplayerTransport {
         if (exactNameMatch) {
           return { channel: exactNameMatch, dedicated: true };
         }
-      } catch {
-        // continue
       }
     }
 

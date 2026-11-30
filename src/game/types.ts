@@ -508,6 +508,8 @@ export interface MpHudSnapshot {
   pvpEnabled: boolean;
   pingMs: number;
   p2pDirectCount: number;
+  localFastCount?: number;
+  tickHz?: number;
   transportLabel: string;
   players: MpRemotePlayerInfo[];
   statusText: string;
