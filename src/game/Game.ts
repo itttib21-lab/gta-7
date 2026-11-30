@@ -163,7 +163,7 @@ export class Game {
   private autoFpsAccum = 0;
   private autoFpsFrames = 0;
   private dynamicDprScale = 1.0;
-  private minimapAccum = 0;
+  private minimapAccum = 1;
   private frameCounter = 0;
   private actorCullDist = 135;
   private vehCullDist = 215;
@@ -8214,7 +8214,8 @@ export class Game {
     const quickKey = `${Math.round(this.player.hp)}|${Math.round(this.player.armor)}|${this.player.weapon}|${this.player.ammo[this.player.weapon] ?? 0}|${this.player.vehicle ? this.player.vehicle.id : 0}|${this.wantedLevel}|${this.cash}`;
     const forceHud = quickKey !== this.lastHudSnapKey;
     const hudDue = forceHud || this.hudAccum >= 0.05;
-    const minimapDue = this.settings.showMinimap && this.minimapAccum >= 0.033;
+    // Smooth 60 Hz cap for pre-baked 1-blit minimap (stays silky even on 120/144 Hz screens!)
+    const minimapDue = this.settings.showMinimap && this.minimapAccum >= 0.016;
     if (!hudDue && !minimapDue) return;
 
     const insideRoom = this.interiors.isInside();
@@ -8481,12 +8482,6 @@ export class Game {
     }
 
     if (!minimapDue) return;
-    this.minimapAccum = 0;
-
-    // Throttle 2D Canvas minimap rendering to 25 Hz (saves ~60% 2D canvas draw time with silky-smooth radar!)
-    if (!this.settings.showMinimap) return;
-    this.minimapAccum += dt;
-    if (this.minimapAccum < 0.04) return;
     this.minimapAccum = 0;
 
     const blips: MinimapBlip[] = [];

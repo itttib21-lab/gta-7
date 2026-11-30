@@ -7,7 +7,7 @@ export class MinimapRenderer {
   private staticMapCanvas: HTMLCanvasElement | null = null;
   private bakedFootprintCount = -1;
   private readonly mapScale = 0.52;
-  private readonly mapWorldHalf = 720;
+  private readonly mapWorldHalf = 760;
 
   constructor(private canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext('2d')!;
@@ -101,6 +101,21 @@ export class MinimapRenderer {
     for (const px of [-245, 35, 245]) {
       ctx.fillRect(toX(px - 8), toY(-545), 16 * scale, 245 * scale);
     }
+
+    // Mount Santa Vera mountain silhouette + 94m Highway-66 San Valley Tunnel Pass indicator
+    ctx.fillStyle = 'rgba(38, 65, 72, 0.78)';
+    ctx.beginPath();
+    ctx.arc(toX(-25), toY(-476), 52 * scale, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#263244';
+    ctx.fillRect(toX(-72), toY(-556), 94 * scale, 22 * scale);
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(toX(-72), toY(-553), 94 * scale, 16 * scale);
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([4, 3]);
+    ctx.strokeRect(toX(-72), toY(-555), 94 * scale, 20 * scale);
+    ctx.setLineDash([]);
 
     // Airport SVX Concrete Apron & Runway
     ctx.fillStyle = '#2b3342';
@@ -276,7 +291,11 @@ export class MinimapRenderer {
     ctx.clearRect(0, 0, s, s);
 
     ctx.beginPath();
-    ctx.roundRect(0, 0, s, s, 14);
+    if (typeof ctx.roundRect === 'function') {
+      ctx.roundRect(0, 0, s, s, 14);
+    } else {
+      ctx.rect(0, 0, s, s);
+    }
     ctx.clip();
 
     // Base ocean backdrop
