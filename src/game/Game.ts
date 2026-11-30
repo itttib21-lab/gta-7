@@ -4416,6 +4416,7 @@ export class Game {
       }
       const fastBailout = !v.spec.isAquatic && Math.abs(v.speed) >= 11;
       v.hasNpcDriver = false;
+      if (v.rig.motoRider) v.rig.motoRider.root.visible = false;
       this.player.exitVehicle(this.world, fastBailout);
       this.audio.playCarDoor(true);
       if (fastBailout) {
@@ -4533,6 +4534,7 @@ export class Game {
   private completeVehicleEntry(v: Vehicle): void {
     this.player.enterVehicle(v);
     v.hasNpcDriver = false;
+    if (v.rig.motoRider) v.rig.motoRider.root.visible = false;
     v.closeDriverDoor();
     this.camYaw = v.yaw;
     this.audio.playCarDoor(false);
@@ -4668,6 +4670,7 @@ export class Game {
       if (!cj.driverEjected && prog >= 0.42) {
         cj.driverEjected = true;
         v.hasNpcDriver = false;
+        if (v.rig.motoRider) v.rig.motoRider.root.visible = false;
         const sideX = Math.cos(v.yaw);
         const sideZ = -Math.sin(v.yaw);
         const dropPos = this.world.resolveCircleCollision(
@@ -6593,12 +6596,14 @@ export class Game {
 
     // Visible seated rider leaning dynamically into turns on open motorcycles («Вайпер-900»)!
     if (v.spec.isMoto) {
+      if (v.rig.motoRider) v.rig.motoRider.root.visible = false;
       this.player.rootGroup.visible = true;
       const sinY = Math.sin(v.yaw);
       const cosY = Math.cos(v.yaw);
       // Anchor pelvis directly over the black saddle (local z = -0.27, seat top y = 0.95)
       this.player.rootGroup.position.set(v.x - sinY * 0.27, v.y + 0.21, v.z - cosY * 0.27);
-      this.player.rootGroup.rotation.set(0, v.yaw, 0);
+      this.player.rootGroup.rotation.order = 'YXZ';
+      this.player.rootGroup.rotation.set(v.rig.root.rotation.x, v.yaw, v.rig.root.rotation.z);
       this.player.rig.root.rotation.z = v.rig.bodyGroup.rotation.z;
       this.player.rig.animate(dt, 0, false, 0, 'bike_ride', steer);
     }
@@ -9438,6 +9443,7 @@ export class Game {
         isTaxi: v.isTaxi,
         isPolice,
         isMission: v.role !== 'traffic' && v.role !== 'parked' && v.role !== 'police',
+        hasNpcDriver: v.hasNpcDriver,
       });
     }
     this.vehVelCache = nextVehCache;

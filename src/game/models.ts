@@ -210,6 +210,7 @@ export interface VehicleRig {
   underglow?: THREE.Mesh;
   bossTurret?: THREE.Group;
   bossMuzzle?: THREE.Mesh;
+  motoRider?: CharacterRig;
   fireMount: THREE.Vector3;
 }
 
@@ -2113,7 +2114,12 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
   };
 }
 
-export function createVehicleMesh(type: VehicleType, colorHex?: number, isTaxi = false): VehicleRig {
+export function createVehicleMesh(
+  type: VehicleType,
+  colorHex?: number,
+  isTaxi = false,
+  riderSeed = 1
+): VehicleRig {
   const spec = VEHICLE_SPECS[type];
   const color = isTaxi ? 0xfacc15 : colorHex ?? spec.colors[Math.floor(Math.random() * spec.colors.length)];
 
@@ -2246,6 +2252,7 @@ export function createVehicleMesh(type: VehicleType, colorHex?: number, isTaxi =
     cabinRearRake
   );
   let cabin = new THREE.Mesh(cabinGeo, cabinPaint);
+  let motoRider: CharacterRig | undefined;
 
   if (type === 'moto') {
     // === SMOOTH SCULPTED CYBER SUPERBIKE «ВАЙПЕР-900» ===
@@ -2331,6 +2338,50 @@ export function createVehicleMesh(type: VehicleType, colorHex?: number, isTaxi =
       mPipeL,
       mPipeR
     );
+
+    // Mounted 3D NPC Biker Rig (visible whenever an NPC drives this motorcycle, hidden when parked or player-ridden)
+    const riderApp: CharacterAppearance =
+      riderSeed % 3 === 0 ? 'skater' : riderSeed % 3 === 1 ? 'bodyguard' : 'civilian';
+    motoRider = createCharacterMesh(riderApp, riderSeed + 31);
+    motoRider.setWeapon('fists');
+
+    // Sleek full-face motorcycle helmet with dark tinted visor & matching bike color stripe
+    const helmetMat = new THREE.MeshStandardMaterial({
+      color: riderSeed % 2 === 0 ? 0x111827 : color,
+      roughness: 0.24,
+      metalness: 0.55,
+    });
+    const visorMat = new THREE.MeshStandardMaterial({
+      color: 0x090d16,
+      emissive: color,
+      emissiveIntensity: 0.14,
+      roughness: 0.08,
+      metalness: 0.9,
+    });
+    const helmetShell = new THREE.Mesh(new THREE.SphereGeometry(0.188, 12, 10), helmetMat);
+    helmetShell.scale.set(0.98, 1.04, 1.08);
+    helmetShell.position.set(0, 0.025, -0.005);
+    const chinGuard = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.11, 0.17), helmetMat);
+    chinGuard.position.set(0, -0.065, 0.095);
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.095, 0.12), visorMat);
+    visor.position.set(0, 0.02, 0.125);
+    const helmetStripe = new THREE.Mesh(
+      new THREE.BoxGeometry(0.055, 0.03, 0.32),
+      new THREE.MeshStandardMaterial({
+        color,
+        emissive: color,
+        emissiveIntensity: 0.35,
+        roughness: 0.25,
+      })
+    );
+    helmetStripe.position.set(0, 0.205, -0.01);
+    motoRider.head.add(helmetShell, chinGuard, visor, helmetStripe);
+
+    // Anchor pelvis flush on the bike saddle (same local offset as player moto rider!)
+    motoRider.root.position.set(0, 0.21, -0.27);
+    motoRider.animate(0, 0, false, 0, 'bike_ride', 0);
+    motoRider.root.visible = false;
+    bodyGroup.add(motoRider.root);
   } else {
     // Smooth Aerodynamic Rounded Chassis (beveled fenders + subtly sloped hood!)
     const chassisGeo = createStreamlinedChassisGeometry(
@@ -3047,6 +3098,7 @@ export function createVehicleMesh(type: VehicleType, colorHex?: number, isTaxi =
   if (blueLightMesh) vehSkip.add(blueLightMesh);
   if (underglow) vehSkip.add(underglow);
   if (bossTurret) vehSkip.add(bossTurret);
+  if (motoRider) vehSkip.add(motoRider.root);
   vehSkip.add(coneGroup);
   vehSkip.add(flareGroup);
   mergeGroupMeshesByMaterial(bodyGroup, vehSkip, vehDynMats);
@@ -3073,6 +3125,7 @@ export function createVehicleMesh(type: VehicleType, colorHex?: number, isTaxi =
     underglow,
     bossTurret,
     bossMuzzle,
+    motoRider,
     fireMount: new THREE.Vector3(0, 0.9, l * 0.32),
   };
 }

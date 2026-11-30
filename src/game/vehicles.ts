@@ -132,7 +132,7 @@ export class Vehicle {
     this.yaw = yaw;
     this.hp = this.spec.maxHp;
     this.maxHp = this.spec.maxHp;
-    this.rig = createVehicleMesh(type, this.colorHex, isTaxi);
+    this.rig = createVehicleMesh(type, this.colorHex, isTaxi, id);
     this.rig.root.rotation.order = 'YXZ';
     this.rig.root.position.set(x, 0, z);
     this.rig.root.rotation.set(0, yaw, 0);
@@ -141,7 +141,15 @@ export class Vehicle {
       this.policeCrewCount = type === 'swat' ? 3 : 2;
       this.policeFlankSide = ([-1, 0, 1] as const)[id % 3];
     }
-    this.hasNpcDriver = role === 'traffic' || role === 'vigilante_target' || role === 'police';
+    this.hasNpcDriver =
+      role === 'traffic' ||
+      role === 'vigilante_target' ||
+      role === 'police' ||
+      role === 'syndicate_chase' ||
+      role === 'boss';
+    if (this.rig.motoRider) {
+      this.rig.motoRider.root.visible = this.hasNpcDriver;
+    }
     // Natural driver personality cruise speed by vehicle class
     const baseCruise =
       type === 'supercar' || type === 'sports' || type === 'moto' || type === 'hovercar'
@@ -1385,15 +1393,31 @@ export class Vehicle {
       : this.airTime > 0.05
       ? THREE.MathUtils.clamp(-this.vy * 0.025, -0.35, 0.28)
       : THREE.MathUtils.clamp(-accelEst * 0.0032, -0.075, 0.085);
-    const targetRoll = THREE.MathUtils.clamp(
-      this.steerAngle * Math.min(1, Math.abs(this.speed) / 18) * (this.isDrifting ? 0.22 : 0.13),
-      -0.14,
-      0.14
-    );
+    const targetRoll = this.spec.isMoto
+      ? THREE.MathUtils.clamp(
+          -this.steerAngle * Math.min(1, Math.abs(this.speed) / 14) * 0.44,
+          -0.42,
+          0.42
+        )
+      : THREE.MathUtils.clamp(
+          this.steerAngle * Math.min(1, Math.abs(this.speed) / 18) * (this.isDrifting ? 0.22 : 0.13),
+          -0.14,
+          0.14
+        );
     this.bodyPitch = THREE.MathUtils.lerp(this.bodyPitch, targetPitch, Math.min(1, dt * 9));
     this.bodyRoll = THREE.MathUtils.lerp(this.bodyRoll, targetRoll, Math.min(1, dt * 9));
     this.rig.bodyGroup.rotation.x = this.bodyPitch;
     this.rig.bodyGroup.rotation.z = this.bodyRoll;
+
+    // Visible 3D NPC Biker on motorcycles whenever driven by an NPC (auto-hidden when parked, hijacked, or player-ridden!)
+    if (this.rig.motoRider) {
+      const showNpcRider = this.hasNpcDriver && !this.destroyed && !this.waterlogged;
+      this.rig.motoRider.root.visible = showNpcRider;
+      if (showNpcRider) {
+        const steerNorm = THREE.MathUtils.clamp(this.steerAngle / 0.55, -1, 1);
+        this.rig.motoRider.animate(dt, 0, false, 0, 'bike_ride', steerNorm);
+      }
+    }
 
     // Spin wheels & steer front wheels
     this.wheelSpin += this.speed * dt * 2.4;

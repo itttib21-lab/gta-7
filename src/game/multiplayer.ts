@@ -82,6 +82,7 @@ export interface WorldEntitySyncSource {
     isTaxi: boolean;
     isPolice: boolean;
     isMission: boolean;
+    hasNpcDriver?: boolean;
   }[];
 }
 
@@ -216,6 +217,7 @@ interface SyncedWorldVehicle {
   isTaxi: boolean;
   isPolice: boolean;
   isMission: boolean;
+  hasNpcDriver: boolean;
   siren: boolean;
   destroyed: boolean;
   hp: number;
@@ -1339,7 +1341,8 @@ export class MultiplayerManager {
         (v.destroyed ? 2 : 0) |
         (v.isTaxi ? 4 : 0) |
         (v.isPolice ? 8 : 0) |
-        (v.isMission ? 16 : 0);
+        (v.isMission ? 16 : 0) |
+        (v.hasNpcDriver ? 32 : 0);
       return [
         v.id,
         encodeVehType(v.type),
@@ -1906,10 +1909,25 @@ export class MultiplayerManager {
       r.steer += (r.tsteer - r.steer) * rotAlpha;
 
       if (r.inVehicle && r.vehicleRig) {
-        r.charRig.root.visible = false;
         r.vehicleRig.root.visible = true;
         r.vehicleRig.root.position.set(r.x, r.y, r.z);
         r.vehicleRig.root.rotation.y = r.yaw;
+        if (r.vehicleRig.motoRider) r.vehicleRig.motoRider.root.visible = false;
+        if (r.vehicleType === 'moto') {
+          const leanZ = THREE.MathUtils.clamp(-r.steer * Math.min(1, Math.abs(r.speed) / 14) * 0.44, -0.42, 0.42);
+          r.vehicleRig.bodyGroup.rotation.z = THREE.MathUtils.lerp(r.vehicleRig.bodyGroup.rotation.z, leanZ, Math.min(1, dt * 10));
+          const sinY = Math.sin(r.yaw);
+          const cosY = Math.cos(r.yaw);
+          r.charRig.root.visible = true;
+          r.charRig.leftLeg.visible = true;
+          r.charRig.rightLeg.visible = true;
+          r.charRig.root.position.set(r.x - sinY * 0.27, r.y + 0.21, r.z - cosY * 0.27);
+          r.charRig.root.rotation.order = 'YXZ';
+          r.charRig.root.rotation.set(0, r.yaw, r.vehicleRig.bodyGroup.rotation.z);
+          r.charRig.animate(dt, 0, false, 0, 'bike_ride', THREE.MathUtils.clamp(r.steer / 0.55, -1, 1));
+        } else {
+          r.charRig.root.visible = false;
+        }
         r.wheelSpin += r.speed * dt * 2.3;
         for (const wh of r.vehicleRig.wheels) {
           wh.rotation.x = r.wheelSpin;
@@ -2764,11 +2782,13 @@ export class MultiplayerManager {
       const isTaxi = (fl & 4) !== 0;
       const isPolice = (fl & 8) !== 0;
       const isMission = (fl & 16) !== 0;
+      const hasNpcDriver = (fl & 32) !== 0;
 
       seenVehs.add(id);
       let ent = this.syncedVehicles.get(id);
       if (!ent) {
-        const rig = createVehicleMesh(type, colorHex, isTaxi);
+        const rig = createVehicleMesh(type, colorHex, isTaxi, id);
+        if (rig.motoRider) rig.motoRider.root.visible = hasNpcDriver && !destroyed;
         rig.root.position.set(x, y, z);
         rig.root.rotation.y = yaw;
         this.worldSyncGroup.add(rig.root);
@@ -2780,6 +2800,7 @@ export class MultiplayerManager {
           isTaxi,
           isPolice,
           isMission,
+          hasNpcDriver,
           siren,
           destroyed,
           hp,
@@ -2816,6 +2837,7 @@ export class MultiplayerManager {
         ent.destroyed = destroyed;
         ent.isPolice = isPolice;
         ent.isMission = isMission;
+        ent.hasNpcDriver = hasNpcDriver;
         ent.lastPacketMs = nowPerf;
         ent.lastSeenMs = nowMs;
       }
@@ -2875,6 +2897,13 @@ export class MultiplayerManager {
       v.wheelSpin += v.speed * dt * 2.2;
       for (const wh of v.rig.wheels) {
         wh.rotation.x = v.wheelSpin;
+      }
+      if (v.rig.motoRider) {
+        const showRider = v.hasNpcDriver && !v.destroyed;
+        v.rig.motoRider.root.visible = showRider;
+        if (showRider) {
+          v.rig.motoRider.animate(dt, 0, false, 0, 'bike_ride', 0);
+        }
       }
       // Police flashing red/blue lightbar!
       if (v.rig.redLightMesh && v.rig.blueLightMesh) {
