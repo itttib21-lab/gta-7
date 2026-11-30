@@ -83,6 +83,7 @@ export class Vehicle {
   public policeCrewCount = 0;
   public policeFlankSide: -1 | 0 | 1 = 0;
   public policeSearchTarget: { x: number; z: number } | null = null;
+  public policeBoatFireCd = 0;
   public isRoadblockCar = false;
   public policeDisembarkCooldown = 0;
 
@@ -314,14 +315,19 @@ export class Vehicle {
         this.terrainRoll = THREE.MathUtils.lerp(this.terrainRoll, 0, Math.min(1, dt * 8));
       }
     } else if (this.spec.isAquatic) {
-      if (verticalInput > 0.1) {
-        this.vy = THREE.MathUtils.lerp(this.vy, 5.5, Math.min(1, dt * 6));
-      } else if (verticalInput < -0.1) {
-        this.vy = THREE.MathUtils.lerp(this.vy, -5.5, Math.min(1, dt * 6));
+      if (this.type === 'police_boat') {
+        this.vy = 0;
+        this.y = -0.05;
       } else {
-        this.vy *= Math.exp(-6 * dt);
+        if (verticalInput > 0.1) {
+          this.vy = THREE.MathUtils.lerp(this.vy, 5.5, Math.min(1, dt * 6));
+        } else if (verticalInput < -0.1) {
+          this.vy = THREE.MathUtils.lerp(this.vy, -5.5, Math.min(1, dt * 6));
+        } else {
+          this.vy *= Math.exp(-6 * dt);
+        }
+        this.y = THREE.MathUtils.clamp(this.y + this.vy * dt, -3.6, 0.15);
       }
-      this.y = THREE.MathUtils.clamp(this.y + this.vy * dt, -3.6, 0.15);
       this.terrainPitch = 0;
       this.terrainRoll = 0;
     }
@@ -408,6 +414,20 @@ export class Vehicle {
     const col = world.resolveCircleCollision(nextX, nextZ, this.getRadius(), this.y, allowOcean);
     this.x = col.x;
     this.z = col.z;
+
+    // Keep aquatic boats/coast-guard interceptors strictly in water (hull + bow clearance, never beach onto piers!)
+    if (this.spec.isAquatic) {
+      const bowX = this.x + newFwdX * (this.spec.length * 0.55);
+      const bowZ = this.z + newFwdZ * (this.spec.length * 0.55);
+      const hitsShore = world.isOnSolidLand(this.x, this.z) || (this.type === 'police_boat' && world.isOnSolidLand(bowX, bowZ));
+      if (hitsShore && world.isInWater(prevX, prevZ)) {
+        this.x = prevX;
+        this.z = prevZ;
+        this.vx *= -0.35;
+        this.vz *= -0.35;
+        this.speed *= -0.25;
+      }
+    }
 
     // Realistic Ocean Water Physics: regular land vehicles CANNOT drive across water!
     if (!allowOcean && this.y < 0.8) {
@@ -1081,8 +1101,15 @@ export class Vehicle {
       this.syncTransform(dt, false, particles);
       return;
     }
-    const dx = targetX - this.x;
-    const dz = targetZ - this.z;
+    let navX = targetX;
+    let navZ = targetZ;
+    const bridgeWp = world.getBridgeRouteWaypoint(this.x, this.z, targetX, targetZ);
+    if (bridgeWp) {
+      navX = bridgeWp.x;
+      navZ = bridgeWp.z;
+    }
+    const dx = navX - this.x;
+    const dz = navZ - this.z;
     const dist = Math.hypot(dx, dz);
 
     // If stuck on a wall, back up and turn
@@ -1105,17 +1132,114 @@ export class Vehicle {
     let throttle = 0.88;
     if (Math.abs(diff) > 1.35) throttle = 0.35;
     if (this.speed > speedCap) throttle = 0.15;
-    if (dist < 7.5) throttle = -0.3;
+    if (!bridgeWp && dist < 7.5) throttle = -0.3;
 
     this.driveWithControls(dt, throttle, steer, Math.abs(diff) > 1.2 && this.speed > 14, false, world, particles);
   }
 
   /**
+   * Coast Guard / Police Interceptor Boat AI:
+   * - Pursues suspects across open ocean, coves & tiny islands
+   * - Continuously scans ahead to avoid beaching onto piers, islands or shorelines
+   * - Orbits smoothly at 22..32m when suspect is on a nearby pier/beach so onboard officers can fire!
+   */
+  private updatePoliceBoatAI(
+    dt: number,
+    goalX: number,
+    goalZ: number,
+    goalVx: number,
+    goalVz: number,
+    isPursuit: boolean,
+    world: CityWorld,
+    particles: ParticleSystem,
+    speedCap: number
+  ): void {
+    let destX = goalX;
+    let destZ = goalZ;
+    const directDist = Math.hypot(goalX - this.x, goalZ - this.z);
+    const targetInWater = world.isInWater(goalX, goalZ);
+
+    if (isPursuit && targetInWater) {
+      const leadT = Math.min(0.6, directDist / Math.max(18, speedCap * 1.3));
+      destX += goalVx * leadT;
+      destZ += goalVz * leadT;
+      // Flank slightly so multiple police boats fan out around the suspect
+      if (directDist > 16 && this.policeFlankSide !== 0) {
+        const nx = -(goalZ - this.z) / Math.max(1, directDist);
+        const nz = (goalX - this.x) / Math.max(1, directDist);
+        destX += nx * this.policeFlankSide * 8.5;
+        destZ += nz * this.policeFlankSide * 8.5;
+      }
+    } else if (!targetInWater && directDist < 42) {
+      // Orbit smoothly in open water off the shoreline/pier where the suspect stands
+      const ang = Math.atan2(this.z - goalZ, this.x - goalX) + (this.policeFlankSide || 1) * 0.65;
+      destX = goalX + Math.cos(ang) * 28;
+      destZ = goalZ + Math.sin(ang) * 28;
+    }
+
+    let desiredYaw = Math.atan2(destX - this.x, destZ - this.z);
+
+    // Multi-ray shoreline/pier avoidance with hull clearance margin so bow never clips piers!
+    const rayClearInWater = (yaw: number): boolean => {
+      const fx = Math.sin(yaw);
+      const fz = Math.cos(yaw);
+      const rx = Math.cos(yaw);
+      const rz = -Math.sin(yaw);
+      return (
+        world.isDeepWater(this.x + fx * 7, this.z + fz * 7) &&
+        world.isDeepWater(this.x + fx * 15, this.z + fz * 15) &&
+        world.isInWater(this.x + fx * 25, this.z + fz * 25) &&
+        world.isInWater(this.x + fx * 11 + rx * 3.2, this.z + fz * 11 + rz * 3.2) &&
+        world.isInWater(this.x + fx * 11 - rx * 3.2, this.z + fz * 11 - rz * 3.2)
+      );
+    };
+
+    if (!rayClearInWater(desiredYaw)) {
+      const offsets = [0.45, -0.45, 0.9, -0.9, 1.4, -1.4, 2.0, -2.0, 2.6, -2.6];
+      for (const off of offsets) {
+        const cand = desiredYaw + off;
+        if (rayClearInWater(cand)) {
+          desiredYaw = cand;
+          break;
+        }
+      }
+    }
+
+    // Unstick if somehow pinched against a pier pilings
+    if (Math.abs(this.speed) < 1.5 && directDist > 16) {
+      this.aiStuckTimer += dt;
+    } else {
+      this.aiStuckTimer = Math.max(0, this.aiStuckTimer - dt * 2.5);
+    }
+    if (this.aiStuckTimer > 1.1) {
+      this.driveWithControls(dt, -0.85, this.aiUnstickSign * 0.95, false, false, world, particles);
+      if (this.aiStuckTimer > 1.9) {
+        this.aiStuckTimer = 0;
+        this.aiUnstickSign = this.aiUnstickSign === 1 ? -1 : 1;
+      }
+      return;
+    }
+
+    const diff = normalizeAngle(desiredYaw - this.yaw);
+    const steer = THREE.MathUtils.clamp(diff * 2.3, -1, 1);
+    const effCap = isPursuit ? Math.max(24, speedCap) : 16;
+    let throttle = isPursuit ? 0.92 : 0.58;
+    if (Math.abs(diff) > 1.25) throttle = 0.35;
+    if (this.speed > effCap) throttle = 0.14;
+    if (targetInWater && directDist < 13) throttle = 0.15;
+
+    this.driveWithControls(dt, throttle, steer, false, false, world, particles);
+  }
+
+  /**
    * Smart Tactical Police / SWAT Vehicle AI:
+   * - Full mega-map bridge routing across all 6 inter-island bridges & bay-bypass corners
+   * - Dedicated Coast Guard boat pursuit AI when operating a police_boat on water
+   * - Proactive shoreline water-avoidance lookahead (never slams repeatedly into beaches/water)
    * - Road-grid aware navigation around buildings when LOS is blocked
    * - Predictive velocity-lead intercept & lateral flank/PIT offset during active chase
-   * - Search-grid sweeping around Last Known Position (LKP) during 'searching' phase
-   * - Automatic crew disembark signal when closing in on a foot suspect or arriving at LKP
+   * - Full-map search-grid sweeping around Last Known Position (LKP) during 'searching' phase
+   * - Safe dry-land crew disembark signal
    */
   public updateSmartPoliceAI(
     dt: number,
@@ -1138,57 +1262,76 @@ export class Vehicle {
       this.policeDisembarkCooldown = Math.max(0, this.policeDisembarkCooldown - dt);
     }
 
+    // Coast Guard / Police Interceptor Boat AI on water!
+    if (this.spec.isAquatic) {
+      this.updatePoliceBoatAI(dt, goalX, goalZ, goalVx, goalVz, isPursuit, world, particles, speedCap);
+      return { wantsDisembark: false };
+    }
+
     // If all crew disembarked, park cruiser cleanly with flashing lights
     if (this.policeCrewCount <= 0) {
       this.driveWithControls(dt, 0, 0, true, false, world, particles);
       return { wantsDisembark: false };
     }
 
-    // Determine effective destination (Pursuit with velocity lead & flank vs Search patrol)
+    // Determine effective destination (Pursuit with velocity lead & flank vs full-map Search patrol)
     let destX = goalX;
     let destZ = goalZ;
     const directDist = Math.hypot(goalX - this.x, goalZ - this.z);
+    const goalInWater = world.isInWater(goalX, goalZ);
 
     if (isPursuit) {
       this.policeSearchTarget = null;
       const targetSpd = Math.hypot(goalVx, goalVz);
-      if (targetSpd > 5.5 && directDist > 16) {
+      if (targetSpd > 5.5 && directDist > 16 && !goalInWater) {
         const leadT = Math.min(0.65, directDist / Math.max(18, speedCap * 1.4));
-        destX += goalVx * leadT;
-        destZ += goalVz * leadT;
-      }
-      // Gentle pursuit spacing so cruisers don't rubberband-ram cleanly around every corner
-      if (directDist > 14 && directDist < 52 && this.policeFlankSide !== 0) {
-        const nx = -(goalZ - this.z) / Math.max(1, directDist);
-        const nz = (goalX - this.x) / Math.max(1, directDist);
-        destX += nx * this.policeFlankSide * 3.4;
-        destZ += nz * this.policeFlankSide * 3.4;
+        const leadX = destX + goalVx * leadT;
+        const leadZ = destZ + goalVz * leadT;
+        if (world.isOnSolidLand(leadX, leadZ)) {
+          destX = leadX;
+          destZ = leadZ;
+        }
       }
     } else {
-      // SEARCH MODE: sweep road intersections around Last Known Position (goalX, goalZ)
-      if (!this.policeSearchTarget || Math.hypot(this.policeSearchTarget.x - this.x, this.policeSearchTarget.z - this.z) < 12) {
-        const angle = Math.random() * Math.PI * 2;
-        const rad = 14 + Math.random() * 48;
-        let sx = THREE.MathUtils.clamp(goalX + Math.cos(angle) * rad, -245, 250);
-        let sz = THREE.MathUtils.clamp(goalZ + Math.sin(angle) * rad, -245, 250);
-        // Snap search point near nearest road corridor for clean patrolling
-        let bestRx: number = ROAD_COORDS[0];
-        let bestRz: number = ROAD_COORDS[0];
-        for (const rc of ROAD_COORDS) {
-          if (Math.abs(rc - sx) < Math.abs(bestRx - sx)) bestRx = rc;
-          if (Math.abs(rc - sz) < Math.abs(bestRz - sz)) bestRz = rc;
+      // SEARCH MODE: sweep valid dry roads anywhere across the full mega-map around LKP!
+      if (!this.policeSearchTarget || Math.hypot(this.policeSearchTarget.x - this.x, this.policeSearchTarget.z - this.z) < 14) {
+        const pt = world.findSafeRoadSpawnNear(goalX, goalZ, 18, 72, true);
+        if (pt) {
+          this.policeSearchTarget = { x: pt.x, z: pt.z };
+        } else {
+          this.policeSearchTarget = { x: goalX, z: goalZ };
         }
-        if (Math.random() < 0.5) sx = bestRx;
-        else sz = bestRz;
-        this.policeSearchTarget = { x: sx, z: sz };
       }
       destX = this.policeSearchTarget.x;
       destZ = this.policeSearchTarget.z;
     }
 
-    // Road-grid obstacle avoidance: if a building sits between us and dest, route via nearest road corridor!
+    // 1. Inter-island bridge & cove-bypass navigation (lets police cross ALL 6 bridges smoothly!)
+    const bridgeWp = world.getBridgeRouteWaypoint(this.x, this.z, destX, destZ);
+    const onBridge = Boolean(bridgeWp?.onBridge);
+    if (bridgeWp) {
+      destX = bridgeWp.x;
+      destZ = bridgeWp.z;
+    } else if (isPursuit && directDist > 14 && directDist < 52 && this.policeFlankSide !== 0 && !goalInWater) {
+      // Gentle pursuit spacing only on open dry land (never push cars off bridge edges!)
+      const nx = -(goalZ - this.z) / Math.max(1, directDist);
+      const nz = (goalX - this.x) / Math.max(1, directDist);
+      const fx = destX + nx * this.policeFlankSide * 3.4;
+      const fz = destZ + nz * this.policeFlankSide * 3.4;
+      if (world.isOnSolidLand(fx, fz)) {
+        destX = fx;
+        destZ = fz;
+      }
+    }
+
+    // 2. Downtown 8x8 road-grid obstacle avoidance (strictly scoped to Downtown so outer districts/islands never pull back to center!)
+    const inDowntown =
+      Math.abs(this.x) < 252 &&
+      Math.abs(this.z) < 252 &&
+      Math.abs(destX) < 252 &&
+      Math.abs(destZ) < 252;
     const hasStraightClear = world.hasLineOfSight(this.x, 1.2, this.z, destX, 1.2, destZ);
-    if (!hasStraightClear && Math.hypot(destX - this.x, destZ - this.z) > 16) {
+    if (inDowntown && !bridgeWp && !hasStraightClear && Math.hypot(destX - this.x, destZ - this.z) > 16) {
       let nearestRx: number = ROAD_COORDS[0];
       let nearestRz: number = ROAD_COORDS[0];
       for (const rc of ROAD_COORDS) {
@@ -1198,7 +1341,6 @@ export class Vehicle {
       const distToXRoad = Math.abs(this.x - nearestRx);
       const distToZRoad = Math.abs(this.z - nearestRz);
       if (distToXRoad < distToZRoad) {
-        // Ride along vertical road X = nearestRx until aligned with a horizontal road closer to destZ
         let targetRz: number = ROAD_COORDS[0];
         for (const rc of ROAD_COORDS) {
           if (Math.abs(rc - destZ) < Math.abs(targetRz - destZ)) targetRz = rc;
@@ -1208,7 +1350,6 @@ export class Vehicle {
           destZ = targetRz;
         }
       } else {
-        // Ride along horizontal road Z = nearestRz until aligned with a vertical road closer to destX
         let targetRx: number = ROAD_COORDS[0];
         for (const rc of ROAD_COORDS) {
           if (Math.abs(rc - destX) < Math.abs(targetRx - destX)) targetRx = rc;
@@ -1221,13 +1362,23 @@ export class Vehicle {
     }
 
     // Should the crew jump out on foot?
-    // 1. Player is on foot & cruiser got within 16m with clear sight
-    // 2. Or cruiser arrived right near a stopped player vehicle (< 13m) & player speed < 3
+    // Never disembark mid-bridge or right on a narrow water edge!
+    const dryAroundCar =
+      !onBridge &&
+      world.isOnSolidLand(this.x + 2.8, this.z) &&
+      world.isOnSolidLand(this.x - 2.8, this.z) &&
+      world.isOnSolidLand(this.x, this.z + 2.8) &&
+      world.isOnSolidLand(this.x, this.z - 2.8);
     const targetSpdNow = Math.hypot(goalVx, goalVz);
+    const arrivedAtShoreWatchingWater =
+      goalInWater && dryAroundCar && Math.hypot(destX - this.x, destZ - this.z) < 12 && directDist < 55;
     const shouldStopAndDeploy =
       isPursuit &&
+      dryAroundCar &&
       this.policeDisembarkCooldown <= 0 &&
-      ((playerOnFoot && directDist < 17) || (!playerOnFoot && targetSpdNow < 2.8 && directDist < 13.5));
+      (arrivedAtShoreWatchingWater ||
+        (!bridgeWp &&
+          ((playerOnFoot && directDist < 17) || (!playerOnFoot && targetSpdNow < 2.8 && directDist < 13.5))));
 
     if (shouldStopAndDeploy) {
       this.driveWithControls(dt, -0.5, 0, true, false, world, particles);
@@ -1240,6 +1391,12 @@ export class Vehicle {
     const dx = destX - this.x;
     const dz = destZ - this.z;
     const dist = Math.hypot(dx, dz);
+
+    // Park calmly at the shoreline if player is far out in ocean & we've reached our dry shore watch point
+    if (goalInWater && dist < 8) {
+      this.driveWithControls(dt, 0, 0, true, false, world, particles);
+      return { wantsDisembark: false };
+    }
 
     // Stuck recovery with randomized steer
     if (Math.abs(this.speed) < 1.6 && dist > 8) {
@@ -1257,21 +1414,43 @@ export class Vehicle {
       return { wantsDisembark: false };
     }
 
-    const desiredYaw = Math.atan2(dx, dz);
+    let desiredYaw = Math.atan2(dx, dz);
+
+    // 3. Proactive shoreline water-avoidance lookahead (keeps cruisers on dry ground & curves cleanly around coves!)
+    if (!onBridge) {
+      const dryAhead = (yaw: number): boolean => {
+        const fx = Math.sin(yaw);
+        const fz = Math.cos(yaw);
+        return (
+          world.isOnSolidLand(this.x + fx * 7.5, this.z + fz * 7.5) &&
+          world.isOnSolidLand(this.x + fx * 15.0, this.z + fz * 15.0)
+        );
+      };
+      if (!dryAhead(desiredYaw)) {
+        const steerAngles = [0.42, -0.42, 0.85, -0.85, 1.35, -1.35, 1.9, -1.9, 2.5, -2.5];
+        for (const off of steerAngles) {
+          if (dryAhead(desiredYaw + off)) {
+            desiredYaw += off;
+            break;
+          }
+        }
+      }
+    }
+
     const diff = normalizeAngle(desiredYaw - this.yaw);
     const steer = THREE.MathUtils.clamp(diff * 2.5, -1, 1);
 
-    const effCap = isPursuit ? speedCap : Math.min(18, speedCap * 0.65);
+    const effCap = onBridge ? Math.min(speedCap, 22) : isPursuit ? speedCap : Math.min(18, speedCap * 0.65);
     let throttle = isPursuit ? 0.94 : 0.62;
     if (Math.abs(diff) > 1.25) throttle = 0.32;
     if (this.speed > effCap) throttle = 0.12;
-    if (isPursuit && directDist < 8.0 && playerOnFoot) throttle = -0.35;
+    if (!bridgeWp && isPursuit && directDist < 8.0 && playerOnFoot) throttle = -0.35;
 
     this.driveWithControls(
       dt,
       throttle,
       steer,
-      Math.abs(diff) > 1.15 && this.speed > 13,
+      !onBridge && Math.abs(diff) > 1.15 && this.speed > 13,
       false,
       world,
       particles

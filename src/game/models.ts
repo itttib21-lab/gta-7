@@ -2158,6 +2158,7 @@ export function createVehicleMesh(
     type === 'supercar' ||
     type === 'sports' ||
     type === 'police' ||
+    type === 'police_boat' ||
     type === 'swat' ||
     type === 'aerocar' ||
     type === 'moto' ||
@@ -2682,6 +2683,53 @@ export function createVehicleMesh(
     bow.rotation.y = Math.PI / 4;
     bow.position.set(0, 0.72, l * 0.5 + 0.65);
     bodyGroup.add(dome, fin, bow);
+  } else if (type === 'police_boat') {
+    // Coast Guard / Police Interceptor Boat («Шторм-ПД»): flush pointed marine bow, white-blue livery, cabin & lightbar!
+    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.28, metalness: 0.15 });
+    const blueStripeMat = new THREE.MeshStandardMaterial({
+      color: 0x2563eb,
+      emissive: 0x1d4ed8,
+      emissiveIntensity: 0.55,
+      roughness: 0.3,
+    });
+    const bowShape = new THREE.Shape();
+    bowShape.moveTo(-w * 0.52, 0);
+    bowShape.lineTo(w * 0.52, 0);
+    bowShape.lineTo(0, 1.95);
+    bowShape.closePath();
+    const bowGeo = new THREE.ExtrudeGeometry(bowShape, { depth: 0.62, bevelEnabled: false });
+    bowGeo.rotateX(Math.PI / 2);
+    const bow = new THREE.Mesh(bowGeo, whiteMat);
+    bow.position.set(0, 1.05, l * 0.5 - 0.08);
+    const sideDeck = new THREE.Mesh(new THREE.BoxGeometry(w + 0.08, 0.56, l * 0.94), whiteMat);
+    sideDeck.position.set(0, 0.77, -0.04);
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(w + 0.12, 0.16, l * 0.92), blueStripeMat);
+    stripe.position.set(0, 0.72, -0.04);
+    // Twin outboard motors at stern
+    for (const mx of [-0.55, 0.55]) {
+      const motor = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.78, 0.44), trimMat);
+      motor.position.set(mx, 0.58, -l * 0.5 - 0.18);
+      bodyGroup.add(motor);
+    }
+    // Roof radar mast + flashing red/blue police lightbar!
+    const barY = cabin.position.y + cabinH * 0.5 + 0.12;
+    const barBase = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.09, 0.3), trimMat);
+    barBase.position.set(0, barY - 0.03, cabinZ + 0.1);
+    const redMat = new THREE.MeshStandardMaterial({
+      color: 0xff2222,
+      emissive: 0xff1111,
+      emissiveIntensity: 2.6,
+    });
+    const blueMat = new THREE.MeshStandardMaterial({
+      color: 0x2266ff,
+      emissive: 0x1155ff,
+      emissiveIntensity: 2.6,
+    });
+    redLightMesh = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.16, 0.26), redMat);
+    redLightMesh.position.set(-0.34, barY + 0.05, cabinZ + 0.1);
+    blueLightMesh = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.16, 0.26), blueMat);
+    blueLightMesh.position.set(0.34, barY + 0.05, cabinZ + 0.1);
+    bodyGroup.add(bow, sideDeck, stripe, barBase, redLightMesh, blueLightMesh);
   } else if (type === 'muscle') {
     // Classic Retro V8 Muscle («Валькирия V8»): Chrome supercharger blower + twin stripes + rear louvers + ducktail!
     const stripeMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, roughness: 0.25, metalness: 0.4 });
@@ -2887,7 +2935,7 @@ export function createVehicleMesh(
   const spokeGeo = new THREE.BoxGeometry(tireW + 0.015, wheelRadius * 1.1, wheelRadius * 0.13);
 
   const wheelPositions: [number, number, boolean][] =
-    type === 'sub'
+    type === 'sub' || type === 'police_boat'
       ? []
       : type === 'moto'
       ? [

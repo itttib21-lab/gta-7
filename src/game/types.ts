@@ -25,6 +25,7 @@ export type VehicleType =
   | 'sedan'
   | 'suv'
   | 'police'
+  | 'police_boat'
   | 'swat'
   | 'van'
   | 'boss'

@@ -7093,6 +7093,363 @@ export class CityWorld {
     return { x: 265, z: 0 };
   }
 
+  /**
+   * Classifies any world coordinate into its connected drivable landmass region
+   * ('mainland', 'fort_vera', 'palma_keys', 'starfish') or 'water' (open ocean / bridge-less tiny islands).
+   */
+  public getLandRegion(x: number, z: number): 'mainland' | 'fort_vera' | 'palma_keys' | 'starfish' | 'water' {
+    if (!this.isOnSolidLand(x, z)) return 'water';
+
+    // Bridge-less small ocean islands -> reachable by police boats & chopper!
+    const ldx = x - LANDMARKS.lighthouseIsland.x;
+    const ldz = z - LANDMARKS.lighthouseIsland.z;
+    if (ldx * ldx + ldz * ldz <= 25 * 25) return 'water';
+    const sdx = x - LANDMARKS.smugglersIsland.x;
+    const sdz = z - LANDMARKS.smugglersIsland.z;
+    if (sdx * sdx + sdz * sdz <= 33 * 33 || (x >= 442 && x <= 467 && z >= 170 && z <= 180)) return 'water';
+
+    // Starfish Island (and its bridge approaches)
+    if (x >= 419 && x <= 669 && z >= 285 && z <= 483) return 'starfish';
+    // Palma Keys Resort Island
+    if (x >= 462 && x <= 674 && z >= -254 && z <= 82) return 'palma_keys';
+    // Fort Vera Deep-Water Peninsula
+    if (x >= -356 && x <= 271 && z >= 371.5 && z <= 486.5) return 'fort_vera';
+
+    // On one of the 6 inter-island bridges: assign to whichever side is closer
+    if (x >= 252 && x <= 475 && z >= -150.5 && z <= -129.5) return x > 364 ? 'palma_keys' : 'mainland';
+    if (x >= 555.5 && x <= 574.5 && z >= -276 && z <= -244) return z > -260 ? 'palma_keys' : 'mainland';
+    if (x >= 602.5 && x <= 621.5 && z >= 76 && z <= 294) return z > 185 ? 'starfish' : 'palma_keys';
+    if (x >= 262 && x <= 430 && z >= 405.5 && z <= 424.5) return x > 346 ? 'starfish' : 'fort_vera';
+    if (z >= 325 && z <= 378 && ((x >= -150.5 && x <= -129.5) || (x >= 109.5 && x <= 130.5))) {
+      return z > 352 ? 'fort_vera' : 'mainland';
+    }
+
+    return 'mainland';
+  }
+
+  /** Fast check whether the straight-line segment (x1,z1)->(x2,z2) crosses ocean water. */
+  public segmentCrossesWater(x1: number, z1: number, x2: number, z2: number): boolean {
+    const dist = Math.hypot(x2 - x1, z2 - z1);
+    if (dist < 4) return false;
+    const steps = Math.min(28, Math.max(4, Math.ceil(dist / 10)));
+    for (let i = 1; i < steps; i++) {
+      const t = i / steps;
+      if (this.isInWater(x1 + (x2 - x1) * t, z1 + (z2 - z1) * t)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Computes an intelligent bridge or bay-bypass waypoint so police & pursuit cars can
+   * drive across ANY of the 6 Santa Vera bridges instead of getting stuck against ocean shorelines!
+   */
+  public getBridgeRouteWaypoint(
+    fromX: number,
+    fromZ: number,
+    toX: number,
+    toZ: number
+  ): { x: number; z: number; onBridge: boolean } | null {
+    type Reg = 'mainland' | 'fort_vera' | 'palma_keys' | 'starfish';
+    interface BridgeDef {
+      regA: Reg;
+      regB: Reg;
+      ax: number;
+      az: number;
+      mx: number;
+      mz: number;
+      bx: number;
+      bz: number;
+      axis: 'x' | 'z';
+    }
+
+    const bridges: BridgeDef[] = [
+      // 1. Golden Dawn Suspension Bridge (Mainland <-> Palma Keys)
+      { regA: 'mainland', regB: 'palma_keys', ax: 248, az: -140, mx: 364, mz: -140, bx: 486, bz: -140, axis: 'x' },
+      // 2. Vice Point North Link Bridge (Mainland <-> Palma Keys)
+      { regA: 'mainland', regB: 'palma_keys', ax: 565, az: -288, mx: 565, mz: -260, bx: 565, bz: -226, axis: 'z' },
+      // 3. Palma Keys <-> Starfish North Bridge
+      { regA: 'palma_keys', regB: 'starfish', ax: 612, az: 60, mx: 612, mz: 185, bx: 612, bz: 308, axis: 'z' },
+      // 4. Fort Vera <-> Starfish West Bridge
+      { regA: 'fort_vera', regB: 'starfish', ax: 248, az: 415, mx: 346, mz: 415, bx: 442, bz: 415, axis: 'x' },
+      // 5. Port San Lazaro <-> Fort Vera West Causeway
+      { regA: 'mainland', regB: 'fort_vera', ax: -140, az: 312, mx: -140, mz: 352, bx: -140, bz: 392, axis: 'z' },
+      // 6. Port San Lazaro <-> Fort Vera East Causeway
+      { regA: 'mainland', regB: 'fort_vera', ax: 120, az: 312, mx: 120, mz: 352, bx: 120, bz: 392, axis: 'z' },
+    ];
+
+    const fromReg = this.getLandRegion(fromX, fromZ);
+    const toReg = this.getLandRegion(toX, toZ);
+    if (fromReg === 'water') return null;
+
+    // If target is in open ocean or on a bridge-less tiny island, guide ground units cleanly to dry shore
+    if (toReg === 'water') {
+      const landPt = this.findNearestLand(toX, toZ);
+      const landReg = this.getLandRegion(landPt.x, landPt.z);
+      if (landReg !== 'water' && landReg !== fromReg) {
+        return this.getBridgeRouteWaypoint(fromX, fromZ, landPt.x, landPt.z);
+      }
+      // Pull 4m inland away from water edge so cruiser parks safely without drowning
+      const dx = fromX - landPt.x;
+      const dz = fromZ - landPt.z;
+      const d = Math.hypot(dx, dz) || 1;
+      const safeX = landPt.x + (dx / d) * 4.5;
+      const safeZ = landPt.z + (dz / d) * 4.5;
+      return {
+        x: this.isOnSolidLand(safeX, safeZ) ? safeX : landPt.x,
+        z: this.isOnSolidLand(safeX, safeZ) ? safeZ : landPt.z,
+        onBridge: false,
+      };
+    }
+
+    // Same landmass region: check if straight line cuts across an ocean cove/bay (e.g. Vice Point North <-> Sol-Beach or Port <-> Little Havana)
+    if (fromReg === toReg) {
+      if (!this.segmentCrossesWater(fromX, fromZ, toX, toZ)) return null;
+
+      // Safe inland corner waypoints around mainland coves & bays
+      const bayCorners: [number, number][] = [
+        [245, -285], // Corner linking Downtown/Sol-Beach <-> Vice Point North
+        [345, -352], // Vice Point North inland throat
+        [245, 145],  // North of Bayside Marina water cove
+        [245, 245],  // Port San Lazaro inland corner
+        [-380, 305], // Corner linking Port/Airport <-> Little Havana
+      ];
+      let bestCorner: { x: number; z: number } | null = null;
+      let bestCost = Infinity;
+      for (const [cx, cz] of bayCorners) {
+        if (!this.segmentCrossesWater(fromX, fromZ, cx, cz)) {
+          const cost = Math.hypot(cx - fromX, cz - fromZ) + Math.hypot(toX - cx, toZ - cz);
+          if (cost < bestCost) {
+            bestCost = cost;
+            bestCorner = { x: cx, z: cz };
+          }
+        }
+      }
+      return bestCorner ? { x: bestCorner.x, z: bestCorner.z, onBridge: false } : null;
+    }
+
+    // Different landmass regions: find shortest 1-bridge or 2-bridge path!
+    type DirBridge = {
+      b: BridgeDef;
+      ex: number;
+      ez: number;
+      mx: number;
+      mz: number;
+      ox: number;
+      oz: number;
+      nextReg: Reg;
+    };
+    const orient = (b: BridgeDef, from: Reg): DirBridge | null => {
+      if (b.regA === from) return { b, ex: b.ax, ez: b.az, mx: b.mx, mz: b.mz, ox: b.bx, oz: b.bz, nextReg: b.regB };
+      if (b.regB === from) return { b, ex: b.bx, ez: b.bz, mx: b.mx, mz: b.mz, ox: b.ax, oz: b.az, nextReg: b.regA };
+      return null;
+    };
+
+    let chosenFirst: DirBridge | null = null;
+    let bestTotalDist = Infinity;
+
+    for (const b1 of bridges) {
+      const d1 = orient(b1, fromReg);
+      if (!d1) continue;
+      const leg1 = Math.hypot(d1.ex - fromX, d1.ez - fromZ) + Math.hypot(d1.ox - d1.ex, d1.oz - d1.ez);
+      if (d1.nextReg === toReg) {
+        const total = leg1 + Math.hypot(toX - d1.ox, toZ - d1.oz);
+        if (total < bestTotalDist) {
+          bestTotalDist = total;
+          chosenFirst = d1;
+        }
+      } else {
+        // 2-hop bridge route (e.g. mainland -> palma_keys -> starfish or mainland -> fort_vera -> starfish)
+        for (const b2 of bridges) {
+          if (b2 === b1) continue;
+          const d2 = orient(b2, d1.nextReg);
+          if (!d2 || d2.nextReg !== toReg) continue;
+          const total =
+            leg1 +
+            Math.hypot(d2.ex - d1.ox, d2.ez - d1.oz) +
+            Math.hypot(d2.ox - d2.ex, d2.oz - d2.ez) +
+            Math.hypot(toX - d2.ox, toZ - d2.oz);
+          if (total < bestTotalDist) {
+            bestTotalDist = total;
+            chosenFirst = d1;
+          }
+        }
+      }
+    }
+
+    if (!chosenFirst) return null;
+
+    // Guide smoothly along bridge entry -> center deck -> exit without veering into water!
+    const distToEntry = Math.hypot(chosenFirst.ex - fromX, chosenFirst.ez - fromZ);
+    const distToExit = Math.hypot(chosenFirst.ox - fromX, chosenFirst.oz - fromZ);
+    const bridgeLen = Math.hypot(chosenFirst.ox - chosenFirst.ex, chosenFirst.oz - chosenFirst.ez);
+
+    // Check if vehicle is aligned with bridge corridor and already crossing it
+    const lateralErr =
+      chosenFirst.b.axis === 'x' ? Math.abs(fromZ - chosenFirst.mz) : Math.abs(fromX - chosenFirst.mx);
+    const onDeck = lateralErr < 13 && distToExit < bridgeLen + 14;
+    if (onDeck && distToExit < bridgeLen - 8) {
+      return { x: chosenFirst.ox, z: chosenFirst.oz, onBridge: true };
+    }
+    if (distToEntry < 24 && lateralErr < 16) {
+      return { x: chosenFirst.mx, z: chosenFirst.mz, onBridge: true };
+    }
+    // Check if entry itself needs a bay-bypass corner on mainland (e.g. driving from Sol-Beach to Vice Point Link)
+    if (fromReg === 'mainland' && this.segmentCrossesWater(fromX, fromZ, chosenFirst.ex, chosenFirst.ez)) {
+      const bypass = this.getBridgeRouteWaypoint(fromX, fromZ, chosenFirst.ex, chosenFirst.ez);
+      if (bypass) return bypass;
+    }
+    return { x: chosenFirst.ex, z: chosenFirst.ez, onBridge: false };
+  }
+
+  /** Checks that a vehicle footprint at (x,z) sits fully on dry solid land clear of buildings & mountains. */
+  public isVehicleSpawnSpotValid(x: number, z: number, radius = 2.5): boolean {
+    if (!this.isOnSolidLand(x, z)) return false;
+    if (
+      !this.isOnSolidLand(x + 2.2, z) ||
+      !this.isOnSolidLand(x - 2.2, z) ||
+      !this.isOnSolidLand(x, z + 2.2) ||
+      !this.isOnSolidLand(x, z - 2.2)
+    ) {
+      return false;
+    }
+    const col = this.resolveCircleCollision(x, z, radius, 0.35, false);
+    if (col.hit) return false;
+    return true;
+  }
+
+  /**
+   * Finds a guaranteed valid dry-land road spawn point ANYWHERE across the 1460x1255m Santa Vera mega-map
+   * (Downtown, San Valley / Highway-66, Airport, Steel City, Vera Studios, Little Havana, Vice Point North,
+   * Fort Vera, Palma Keys, Starfish Island) — prioritizing the same landmass region as the anchor!
+   */
+  public findSafeRoadSpawnNear(
+    anchorX: number,
+    anchorZ: number,
+    minDist = 58,
+    maxDist = 132,
+    requireSameRegion = true
+  ): { x: number; z: number; yaw: number } | null {
+    const anchorReg = this.getLandRegion(anchorX, anchorZ);
+
+    type RoadSeg = { axis: 'x' | 'z'; coord: number; min: number; max: number; reg: string };
+    const segs: RoadSeg[] = [];
+    // Core 8x8 city avenues
+    for (const rc of ROAD_COORDS) {
+      segs.push({ axis: 'z', coord: rc, min: -245, max: 245, reg: 'mainland' });
+      segs.push({ axis: 'x', coord: rc, min: -245, max: 245, reg: 'mainland' });
+    }
+    // San Valley Highway-66 + Tunnel + Vera Studios + Vice Point North
+    segs.push({ axis: 'x', coord: -545, min: -625, max: 605, reg: 'mainland' });
+    segs.push({ axis: 'z', coord: -245, min: -545, max: -305, reg: 'mainland' });
+    segs.push({ axis: 'z', coord: 35, min: -545, max: -305, reg: 'mainland' });
+    segs.push({ axis: 'z', coord: 245, min: -545, max: -305, reg: 'mainland' });
+    segs.push({ axis: 'x', coord: -305, min: -424, max: 255, reg: 'mainland' });
+    segs.push({ axis: 'x', coord: -352, min: 115, max: 615, reg: 'mainland' });
+    segs.push({ axis: 'z', coord: 565, min: -545, max: -282, reg: 'mainland' });
+    // Vera Studios, Steel City, Airport SVX & Vera-Ring
+    segs.push({ axis: 'z', coord: -575, min: -545, max: -435, reg: 'mainland' });
+    segs.push({ axis: 'z', coord: -565, min: -245, max: 285, reg: 'mainland' });
+    segs.push({ axis: 'z', coord: -424, min: -305, max: 285, reg: 'mainland' });
+    segs.push({ axis: 'x', coord: -175, min: -565, max: -424, reg: 'mainland' });
+    segs.push({ axis: 'x', coord: 165, min: -565, max: -424, reg: 'mainland' });
+    segs.push({ axis: 'x', coord: 248, min: -565, max: -424, reg: 'mainland' });
+    // Little Havana
+    segs.push({ axis: 'x', coord: 415, min: -625, max: -370, reg: 'mainland' });
+    segs.push({ axis: 'x', coord: 488, min: -625, max: -385, reg: 'mainland' });
+    segs.push({ axis: 'z', coord: -444, min: 325, max: 488, reg: 'mainland' });
+    segs.push({ axis: 'z', coord: -574, min: 300, max: 488, reg: 'mainland' });
+    // Fort Vera Peninsula
+    segs.push({ axis: 'x', coord: 415, min: -320, max: 250, reg: 'fort_vera' });
+    // Palma Keys Island
+    segs.push({ axis: 'z', coord: 505, min: -215, max: 25, reg: 'palma_keys' });
+    segs.push({ axis: 'z', coord: 632, min: -215, max: 25, reg: 'palma_keys' });
+    segs.push({ axis: 'x', coord: -215, min: 505, max: 632, reg: 'palma_keys' });
+    segs.push({ axis: 'x', coord: -140, min: 485, max: 632, reg: 'palma_keys' });
+    segs.push({ axis: 'x', coord: 25, min: 505, max: 632, reg: 'palma_keys' });
+    // Starfish Island
+    segs.push({ axis: 'x', coord: 415, min: 438, max: 625, reg: 'starfish' });
+    segs.push({ axis: 'x', coord: 312, min: 466, max: 612, reg: 'starfish' });
+    segs.push({ axis: 'z', coord: 612, min: 305, max: 445, reg: 'starfish' });
+    segs.push({ axis: 'z', coord: 464, min: 312, max: 415, reg: 'starfish' });
+
+    const candidates: { x: number; z: number; yaw: number; sameReg: boolean }[] = [];
+    for (const s of segs) {
+      if (requireSameRegion && anchorReg !== 'water' && s.reg !== anchorReg) continue;
+      const distPerp = s.axis === 'x' ? Math.abs(anchorZ - s.coord) : Math.abs(anchorX - s.coord);
+      if (distPerp > maxDist) continue;
+      // Sample 2–3 points along the segment around the closest projection
+      const proj = THREE.MathUtils.clamp(s.axis === 'x' ? anchorX : anchorZ, s.min, s.max);
+      const offsets = [-95, -68, -42, 0, 42, 68, 95];
+      for (const off of offsets) {
+        const along = THREE.MathUtils.clamp(proj + off, s.min, s.max);
+        const cx = s.axis === 'x' ? along : s.coord;
+        const cz = s.axis === 'x' ? s.coord : along;
+        const d = Math.hypot(cx - anchorX, cz - anchorZ);
+        if (d < minDist || d > maxDist) continue;
+        if (!this.isVehicleSpawnSpotValid(cx, cz, 2.5)) continue;
+        const yaw =
+          s.axis === 'x'
+            ? anchorX >= cx
+              ? Math.PI / 2
+              : -Math.PI / 2
+            : anchorZ >= cz
+            ? 0
+            : Math.PI;
+        candidates.push({ x: cx, z: cz, yaw, sameReg: s.reg === anchorReg });
+      }
+    }
+
+    if (candidates.length > 0) {
+      const pick = candidates[Math.floor(Math.random() * candidates.length)];
+      return { x: pick.x, z: pick.z, yaw: pick.yaw };
+    }
+
+    // Radial dry-land fallback in the same region (covers beaches, countryside, airport aprons, off-road areas!)
+    const startAngle = Math.random() * Math.PI * 2;
+    for (let r = minDist; r <= maxDist + 35; r += 14) {
+      for (let i = 0; i < 20; i++) {
+        const a = startAngle + (i / 20) * Math.PI * 2;
+        const cx = THREE.MathUtils.clamp(anchorX + Math.cos(a) * r, WORLD_BOUNDS.minX + 18, WORLD_BOUNDS.maxX - 18);
+        const cz = THREE.MathUtils.clamp(anchorZ + Math.sin(a) * r, WORLD_BOUNDS.minZ + 18, WORLD_BOUNDS.maxZ - 18);
+        if (requireSameRegion && anchorReg !== 'water' && this.getLandRegion(cx, cz) !== anchorReg) continue;
+        if (!this.isVehicleSpawnSpotValid(cx, cz, 2.6)) continue;
+        return { x: cx, z: cz, yaw: Math.atan2(anchorX - cx, anchorZ - cz) };
+      }
+    }
+
+    if (requireSameRegion) {
+      return this.findSafeRoadSpawnNear(anchorX, anchorZ, minDist, maxDist + 45, false);
+    }
+    return null;
+  }
+
+  /** Finds a clean open-water spawn point for Coast Guard / Police Interceptor Boats! */
+  public findSafeWaterSpawnNear(
+    anchorX: number,
+    anchorZ: number,
+    minDist = 56,
+    maxDist = 135
+  ): { x: number; z: number; yaw: number } | null {
+    const startAngle = Math.random() * Math.PI * 2;
+    for (let r = minDist; r <= maxDist; r += 14) {
+      for (let i = 0; i < 24; i++) {
+        const a = startAngle + (i / 24) * Math.PI * 2;
+        const wx = THREE.MathUtils.clamp(anchorX + Math.cos(a) * r, OCEAN_BOUNDS.minX + 25, OCEAN_BOUNDS.maxX - 25);
+        const wz = THREE.MathUtils.clamp(anchorZ + Math.sin(a) * r, OCEAN_BOUNDS.minZ + 25, OCEAN_BOUNDS.maxZ - 25);
+        if (
+          this.isDeepWater(wx, wz) &&
+          this.isInWater(wx + 5, wz) &&
+          this.isInWater(wx - 5, wz) &&
+          this.isInWater(wx, wz + 5) &&
+          this.isInWater(wx, wz - 5)
+        ) {
+          return { x: wx, z: wz, yaw: Math.atan2(anchorX - wx, anchorZ - wz) };
+        }
+      }
+    }
+    return null;
+  }
+
   private isInsideTunnelCutout(x: number, z: number, altitude: number, t: MountainTunnelCutout): boolean {
     if (altitude >= t.clearHeight) return false;
     if (t.axis === 'x') {

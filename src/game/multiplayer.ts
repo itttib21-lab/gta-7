@@ -167,6 +167,8 @@ const VEH_TYPE_ORDER: VehicleType[] = [
   'supercar',
   'moto',
   'monster',
+  'aerocar',
+  'police_boat',
 ];
 const WEAPON_ORDER: WeaponId[] = ['fists', 'pistol', 'smg', 'rifle', 'grenade'];
 

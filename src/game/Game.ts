@@ -1707,6 +1707,7 @@ export class Game {
         hovercar: 1900,
         aerocar: 99999,
         police: 2500,
+        police_boat: 3800,
         swat: 7200,
         boss: 5000,
         muscle: 1650,
@@ -4553,6 +4554,8 @@ export class Game {
         '🚀 СЕКРЕТНЫЙ АЭРОКАР «Вера-Аэро X-86»! [ПРОБЕЛ] — взлёт вверх • [C / X / Ctrl] — снижение • [Shift] — форсаж!',
         '#22d3ee'
       );
+    } else if (v.type === 'police_boat') {
+      this.hud.showToast('🚤 Патрульный катер «Шторм-ПД»! Перехватывайте цели на воде!', '#38bdf8');
     } else if (v.spec.isAquatic) {
       this.hud.showToast('🌊 Субмарина «Нептун-7»: X — Погружение, Пробел — Всплытие!', '#facc15');
     } else if (v.role === 'police') {
@@ -5827,6 +5830,8 @@ export class Game {
 
       // Escalation Russian Police Dispatch Callouts (1★–6★ severity scaling!)
       if (this.wantedLevel > prev) {
+        // Trigger fast initial dispatch so police respond immediately anywhere on the map!
+        this.policeSpawnTimer = Math.min(this.policeSpawnTimer, 0.35);
         if (this.wantedLevel === 1 && !fromCrime) {
           this.pushPoliceDispatch('10-31', 'Патрулю: провести задержание нарушителя без стрельбы.');
         } else if (this.wantedLevel === 2) {
@@ -6941,12 +6946,26 @@ export class Game {
 
     const rightX = Math.cos(v.yaw);
     const rightZ = -Math.sin(v.yaw);
+    const backX = -Math.sin(v.yaw);
+    const backZ = -Math.cos(v.yaw);
     for (let k = 0; k < toDeploy; k++) {
       const side = k % 2 === 0 ? 1 : -1;
       const offset = 2.4 + Math.floor(k / 2) * 1.4;
-      const sx = v.x + rightX * side * offset;
-      const sz = v.z + rightZ * side * offset;
-      const col = this.world.resolveCircleCollision(sx, sz, 0.65);
+      // Try preferred side, opposite side, then behind trunk so officers NEVER disembark into ocean water!
+      const tries: [number, number][] = [
+        [v.x + rightX * side * offset, v.z + rightZ * side * offset],
+        [v.x - rightX * side * offset, v.z - rightZ * side * offset],
+        [v.x + backX * (3.2 + k * 0.9), v.z + backZ * (3.2 + k * 0.9)],
+      ];
+      let chosen: { x: number; z: number } | null = null;
+      for (const [tx, tz] of tries) {
+        const c = this.world.resolveCircleCollision(tx, tz, 0.65);
+        if (this.world.isOnSolidLand(c.x, c.z)) {
+          chosen = { x: c.x, z: c.z };
+          break;
+        }
+      }
+      if (!chosen) continue;
       const weapon: WeaponId = isSwatVan
         ? 'smg'
         : this.wantedLevel >= 3
@@ -6954,8 +6973,8 @@ export class Game {
         : 'pistol';
       const officer = this.spawnActor(
         'police',
-        col.x,
-        col.z,
+        chosen.x,
+        chosen.z,
         weapon,
         isSwatVan ? 100 : 60,
         undefined,
@@ -7460,43 +7479,61 @@ export class Game {
       }
     }
 
-    // 1. Clean up distant (>195m) stale police units / roadblocks so reinforcements stay around the action
+    // 1. Clean up distant (>245m) or stranded cross-water stale police units / roadblocks / foot officers
+    const playerRegion = this.world.getLandRegion(this.player.x, this.player.z);
+    const playerInWaterOrTinyIsland = playerRegion === 'water' || this.world.isInWater(this.player.x, this.player.z);
+
     for (let i = this.vehicles.length - 1; i >= 0; i--) {
       const v = this.vehicles[i];
       if (v.role === 'police' && v !== this.player.vehicle) {
         const d = Math.hypot(v.x - this.player.x, v.z - this.player.z);
-        if (d > 200 || (v.destroyed && d > 95)) {
+        const removeDistant = d > 250 || (v.destroyed && d > 95);
+        // If player moved far inland, retire distant police boats so road cruisers take their slots
+        const removeInlandBoat = v.type === 'police_boat' && !playerInWaterOrTinyIsland && d > 155;
+        if (removeDistant || removeInlandBoat) {
           this.scene.remove(v.rig.root);
           this.vehicles.splice(i, 1);
         }
       }
     }
+    for (let i = this.actors.length - 1; i >= 0; i--) {
+      const a = this.actors[i];
+      if (a.role === 'police' && !a.missionTag) {
+        const d = Math.hypot(a.x - this.player.x, a.z - this.player.z);
+        if (!a.alive && d > 75) {
+          this.scene.remove(a.rig.root);
+          this.actors.splice(i, 1);
+        } else if (d > 165) {
+          this.scene.remove(a.rig.root);
+          this.actors.splice(i, 1);
+        }
+      }
+    }
     for (let i = this.roadblocks.length - 1; i >= 0; i--) {
       const rb = this.roadblocks[i];
-      if (Math.hypot(rb.x - this.player.x, rb.z - this.player.z) > 210) {
+      if (Math.hypot(rb.x - this.player.x, rb.z - this.player.z) > 250) {
         this.scene.remove(rb.group);
         this.roadblocks.splice(i, 1);
       }
     }
 
-    // 1b. Nearby calm patrolling traffic police cruisers only join if reasonably close (42m)
+    // 1b. Nearby calm patrolling traffic police cruisers join the chase immediately (55m)
     for (const v of this.vehicles) {
       if (v.type === 'police' && v.role === 'traffic' && !v.destroyed && v !== this.player.vehicle) {
-        if (Math.hypot(v.x - this.player.x, v.z - this.player.z) < 42) {
+        if (Math.hypot(v.x - this.player.x, v.z - this.player.z) < 55) {
           v.role = 'police';
           v.sirenActive = true;
-          v.policeCrewCount = 1;
+          v.policeCrewCount = Math.max(1, v.policeCrewCount);
         }
       }
     }
 
-    // 2. Difficulty-scaled police response:
-    // - Classic: fewer, easily-evaded units
-    // - Hard: more active patrol units, earlier roadblocks & chopper
-    // - Expert: HEAVY police presence (up to 6 units + 2 SWAT vans + chopper from 2★) AND they ALWAYS know your position!
+    // 2. Difficulty-scaled FULL-MAP police response (Land Cruisers + SWAT + Coast Guard Interceptor Boats!):
     const diff = this.getDifficultyConfig();
-    const activePoliceCars = this.vehicles.filter((v) => v.role === 'police' && !v.destroyed && !v.isRoadblockCar);
-    const activeSwatVans = activePoliceCars.filter((v) => v.type === 'swat');
+    const activePoliceUnits = this.vehicles.filter((v) => v.role === 'police' && !v.destroyed && !v.isRoadblockCar);
+    const activeLandCars = activePoliceUnits.filter((v) => !v.spec.isAquatic);
+    const activePoliceBoats = activePoliceUnits.filter((v) => v.type === 'police_boat');
+    const activeSwatVans = activeLandCars.filter((v) => v.type === 'swat');
     const baseCruisers = this.wantedLevel <= 1 ? 1 : this.wantedLevel <= 2 ? 2 : this.wantedLevel <= 4 ? 3 : 4;
     const desiredCruisers = Math.max(1, Math.round(baseCruisers * diff.policeUnitsMul));
     const desiredSwatVans =
@@ -7511,43 +7548,100 @@ export class Game {
         : this.wantedLevel >= (diff.id === 'hard' ? 3 : 4)
         ? 1
         : 0;
+    const desiredBoats = playerInWaterOrTinyIsland
+      ? Math.min(3, Math.max(1, Math.ceil(desiredCruisers * 0.75)))
+      : 0;
+
+    const anchorX =
+      !diff.policeAlwaysKnows && this.wantedPhase === 'searching' && this.lastKnownPos
+        ? this.lastKnownPos.x
+        : this.player.x;
+    const anchorZ =
+      !diff.policeAlwaysKnows && this.wantedPhase === 'searching' && this.lastKnownPos
+        ? this.lastKnownPos.z
+        : this.player.z;
+    const anchorRegion = this.world.getLandRegion(anchorX, anchorZ);
+    const needBoatSpawn =
+      (anchorRegion === 'water' || playerInWaterOrTinyIsland) && activePoliceBoats.length < Math.max(1, desiredBoats);
+    const needLandSpawn = anchorRegion !== 'water' && activeLandCars.length < desiredCruisers;
 
     this.policeSpawnTimer -= dt;
-    if (!insideRoom && activePoliceCars.length < desiredCruisers && this.policeSpawnTimer <= 0) {
-      const baseSpawnInterval = Math.max(7.2, 10.5 - this.wantedLevel * 0.6);
-      this.policeSpawnTimer = Math.max(3.2, baseSpawnInterval / Math.max(0.7, diff.policeUnitsMul));
-      const anchorX =
-        !diff.policeAlwaysKnows && this.wantedPhase === 'searching' && this.lastKnownPos
-          ? this.lastKnownPos.x
-          : this.player.x;
-      const anchorZ =
-        !diff.policeAlwaysKnows && this.wantedPhase === 'searching' && this.lastKnownPos
-          ? this.lastKnownPos.z
-          : this.player.z;
-      const angle = Math.random() * Math.PI * 2;
-      const spawnDist = diff.id === 'expert' ? 68 + Math.random() * 24 : 86 + Math.random() * 28;
-      const sx = THREE.MathUtils.clamp(anchorX + Math.cos(angle) * spawnDist, -242, 242);
-      const sz = THREE.MathUtils.clamp(anchorZ + Math.sin(angle) * spawnDist, -242, 242);
-      const nearestRoadX = ROAD_COORDS.reduce((a, b) => (Math.abs(b - sx) < Math.abs(a - sx) ? b : a));
-      const needSwat = activeSwatVans.length < desiredSwatVans;
-      const pCar = this.spawnVehicle(
-        needSwat ? 'swat' : 'police',
-        nearestRoadX,
-        sz,
-        Math.atan2(anchorX - nearestRoadX, anchorZ - sz),
-        'police',
-        needSwat ? 0x0b1220 : 0x0f172a
-      );
-      pCar.sirenActive = true;
-      pCar.policeCrewCount =
-        diff.id === 'expert' ? (needSwat ? 4 : 3) : diff.id === 'hard' ? (needSwat ? 3 : 2) : 1;
+    if (!insideRoom && (needBoatSpawn || needLandSpawn) && this.policeSpawnTimer <= 0) {
+      const noActivePursuitUnits = activePoliceUnits.length === 0;
+      const baseSpawnInterval = noActivePursuitUnits
+        ? Math.max(1.8, 3.0 - this.wantedLevel * 0.2)
+        : Math.max(5.2, 8.6 - this.wantedLevel * 0.55);
+      this.policeSpawnTimer = Math.max(1.6, baseSpawnInterval / Math.max(0.7, diff.policeUnitsMul));
+
+      if (needBoatSpawn) {
+        const wSpot = this.world.findSafeWaterSpawnNear(anchorX, anchorZ, 58, 128);
+        if (wSpot) {
+          const pBoat = this.spawnVehicle('police_boat', wSpot.x, wSpot.z, wSpot.yaw, 'police', 0x0f172a);
+          pBoat.y = -0.05;
+          pBoat.sirenActive = true;
+          pBoat.policeCrewCount = 2;
+          pBoat.policeBoatFireCd = 1.4;
+          if (activePoliceBoats.length === 0) {
+            this.pushPoliceDispatch('МОР-ПАТРУЛЬ', 'Береговая охрана вышла на перехват подозреваемого в акватории!');
+          }
+        }
+      } else if (needLandSpawn) {
+        const minSpawnDist = diff.id === 'expert' ? 54 : 62;
+        const maxSpawnDist = diff.id === 'expert' ? 115 : 132;
+        const spot = this.world.findSafeRoadSpawnNear(anchorX, anchorZ, minSpawnDist, maxSpawnDist, true);
+        if (spot) {
+          const needSwat = activeSwatVans.length < desiredSwatVans;
+          const pCar = this.spawnVehicle(
+            needSwat ? 'swat' : 'police',
+            spot.x,
+            spot.z,
+            spot.yaw,
+            'police',
+            needSwat ? 0x0b1220 : 0x0f172a
+          );
+          pCar.sirenActive = true;
+          pCar.policeCrewCount =
+            diff.id === 'expert' ? (needSwat ? 4 : 3) : diff.id === 'hard' ? (needSwat ? 3 : 2) : 1;
+        } else {
+          // Retry quickly if spot search was momentarily blocked
+          this.policeSpawnTimer = 1.2;
+        }
+      }
     }
 
-    // Deploy Police Roadblocks (3★+ district cordon spawns roadblocks; 6★ state-wide spawns 2!)
+    // 2b. Onboard Coast Guard gunfire from active Police Interceptor Boats on 2★+!
+    if (!insideRoom && this.wantedPhase === 'pursuit' && (this.wantedLevel >= 2 || this.policeLethalAuthorized) && this.player.alive) {
+      for (const boat of activePoliceBoats) {
+        boat.policeBoatFireCd = Math.max(0, boat.policeBoatFireCd - dt);
+        if (boat.policeBoatFireCd > 0) continue;
+        const bd = Math.hypot(this.player.x - boat.x, this.player.z - boat.z);
+        if (bd < 72 && this.world.hasLineOfSight(boat.x, 1.8, boat.z, this.player.x, this.player.y + 1.2, this.player.z)) {
+          boat.policeBoatFireCd = diff.id === 'expert' ? 0.95 : diff.id === 'hard' ? 1.3 : 1.7;
+          const from = new THREE.Vector3(boat.x, boat.y + 1.65, boat.z);
+          const hits = Math.random() < (this.player.vehicle ? 0.24 : 0.32);
+          const spread = hits ? 0 : (Math.random() - 0.5) * 4.5;
+          const to = new THREE.Vector3(this.player.x + spread, this.player.y + 1.0, this.player.z + spread);
+          this.particles.spawnBulletTracer(from, to, 0x38bdf8);
+          this.audio.playWeaponSound('smg', 0.32);
+          if (hits) {
+            if (this.player.vehicle) {
+              this.player.vehicle.applyDamage(6);
+              this.damagePlayer(2);
+            } else {
+              this.damagePlayer(4);
+            }
+          }
+        }
+      }
+    }
+
+    // Deploy Police Roadblocks (3★+ district cordon spawns roadblocks across ALL districts; 6★ spawns 2!)
     this.roadblockSpawnTimer -= dt;
     const minRbStars = Math.min(3, diff.policeRoadblockMinStars);
     const maxRoadblocks =
-      this.wantedLevel >= 6
+      playerInWaterOrTinyIsland
+        ? 0
+        : this.wantedLevel >= 6
         ? 2
         : this.wantedLevel >= minRbStars
         ? diff.id === 'expert' && this.wantedLevel >= 4
@@ -7564,8 +7658,11 @@ export class Game {
       this.spawnPoliceRoadblock();
     }
 
-    // Deploy & update Pursuit Helicopter (Classic: 5★, Hard: 4★+, Expert: 2★+)
-    if (this.wantedLevel >= diff.policeChopperMinStars && !this.pursuitChopper) {
+    // Deploy & update Pursuit Helicopter (over open ocean deploys earlier at 3★ Classic / 2★ Hard & Expert!)
+    const chopperMinStars = playerInWaterOrTinyIsland
+      ? Math.max(2, diff.policeChopperMinStars - 2)
+      : diff.policeChopperMinStars;
+    if (this.wantedLevel >= chopperMinStars && !this.pursuitChopper) {
       const rig = createPursuitHelicopterMesh();
       const hx = this.player.x + 80;
       const hz = this.player.z - 80;
@@ -7582,7 +7679,7 @@ export class Game {
         orbitAngle: 0,
         fireCooldown: diff.id === 'expert' ? 1.4 : 2.2,
       };
-    } else if (this.wantedLevel < diff.policeChopperMinStars && this.pursuitChopper) {
+    } else if (this.wantedLevel < chopperMinStars && this.pursuitChopper) {
       this.scene.remove(this.pursuitChopper.rig.root);
       this.pursuitChopper = null;
     }
@@ -7766,31 +7863,30 @@ export class Game {
   }
 
   private spawnPoliceRoadblock(): void {
-    // Pick a road intersection ~75m ahead of the player's velocity/heading
+    // Pick a real dry road point ~75m ahead of the player ANYWHERE on the mega-map (same landmass region!)
     const fwdX = this.player.vehicle ? Math.sin(this.player.vehicle.yaw) : Math.sin(this.player.yaw);
     const fwdZ = this.player.vehicle ? Math.cos(this.player.vehicle.yaw) : Math.cos(this.player.yaw);
-    const estX = THREE.MathUtils.clamp(this.player.x + fwdX * 72, -235, 235);
-    const estZ = THREE.MathUtils.clamp(this.player.z + fwdZ * 72, -235, 235);
+    const estX = this.player.x + fwdX * 78;
+    const estZ = this.player.z + fwdZ * 78;
 
-    const rx = ROAD_COORDS.reduce((a, b) => (Math.abs(b - estX) < Math.abs(a - estX) ? b : a));
-    const rz = ROAD_COORDS.reduce((a, b) => (Math.abs(b - estZ) < Math.abs(a - estZ) ? b : a));
-
-    // Place roadblock mid-avenue near intersection so it visibly blocks oncoming escape
-    const alignAlongX = Math.abs(fwdX) > Math.abs(fwdZ);
-    const bx = alignAlongX ? rx : rx;
-    const bz = alignAlongX ? rz : rz;
+    const spot = this.world.findSafeRoadSpawnNear(estX, estZ, 4, 46, true);
+    if (!spot) return;
+    const bx = spot.x;
+    const bz = spot.z;
     if (Math.hypot(bx - this.player.x, bz - this.player.z) < 42) return;
     for (const existing of this.roadblocks) {
       if (Math.hypot(existing.x - bx, existing.z - bz) < 45) return;
     }
 
+    const alignAlongX = Math.abs(Math.sin(spot.yaw)) > Math.abs(Math.cos(spot.yaw));
+    const groundY = this.world.getGroundHeight(bx, bz);
     const rbGroup = createRoadblockMesh();
-    rbGroup.position.set(bx, 0, bz);
+    rbGroup.position.set(bx, groundY, bz);
     rbGroup.rotation.y = alignAlongX ? Math.PI / 2 : 0;
     this.scene.add(rbGroup);
     this.roadblocks.push({ group: rbGroup, x: bx, z: bz });
 
-    // Park 2 angled police/SWAT vehicles right behind the barriers + 2 armed guards!
+    // Park 2 angled police/SWAT vehicles right behind the barriers + 2 armed guards (strictly on dry land!)
     const isSwat = this.wantedLevel >= 4;
     const offsets: [number, number, number][] = alignAlongX
       ? [
@@ -7802,27 +7898,34 @@ export class Game {
           [3.4, 2.4, Math.PI * 0.5 - 0.3],
         ];
     for (const [ox, oz, yaw] of offsets) {
-      const car = this.spawnVehicle(isSwat ? 'swat' : 'police', bx + ox, bz + oz, yaw, 'police', isSwat ? 0x0b1220 : 0x0f172a);
+      const cx = bx + ox;
+      const cz = bz + oz;
+      if (!this.world.isOnSolidLand(cx, cz)) continue;
+      const car = this.spawnVehicle(isSwat ? 'swat' : 'police', cx, cz, yaw, 'police', isSwat ? 0x0b1220 : 0x0f172a);
       car.isRoadblockCar = true;
       car.sirenActive = true;
       car.policeCrewCount = 0;
 
-      const guard = this.spawnActor(
-        'police',
-        bx + ox * 1.45,
-        bz + oz * 1.45,
-        isSwat ? 'smg' : 'pistol',
-        isSwat ? 95 : 60,
-        undefined,
-        undefined,
-        isSwat ? 'swat' : 'police'
-      );
-      guard.isRoadblockGuard = true;
+      const gx = bx + ox * 1.45;
+      const gz = bz + oz * 1.45;
+      if (this.world.isOnSolidLand(gx, gz)) {
+        const guard = this.spawnActor(
+          'police',
+          gx,
+          gz,
+          isSwat ? 'smg' : 'pistol',
+          isSwat ? 95 : 60,
+          undefined,
+          undefined,
+          isSwat ? 'swat' : 'police'
+        );
+        guard.isRoadblockGuard = true;
+      }
     }
 
     this.pushPoliceDispatch(
       isSwat ? 'СВАТ' : '10-76',
-      `Выставлен полицейский блокпост на перекрёстке! Перекрываем пути отхода!`
+      `Выставлен полицейский блокпост на трассе! Перекрываем пути отхода!`
     );
   }
 
@@ -8333,6 +8436,8 @@ export class Game {
     if (pv?.spec.canFly) {
       const alt = Math.max(0, Math.round(pv.y));
       vehicleExtraHint = `🚀 АЭРО-ПОЛЁТ • Высота: ${alt} м • [Пробел] ↑ [C/X/Ctrl] ↓ • [Shift] Турбо`;
+    } else if (pv?.type === 'police_boat') {
+      vehicleExtraHint = `🚤 ПАТРУЛЬНЫЙ КАТЕР «Шторм-ПД» • [Shift] Форсаж • [F] Выход у берега`;
     } else if (pv?.spec.isAquatic) {
       vehicleExtraHint = `🌊 Глубина: ${pv.y < -0.2 ? `${Math.abs(pv.y).toFixed(1)}м` : 'Поверхность'} • X ↓ / Пробел ↑`;
     } else if (pv?.type === 'police') {
