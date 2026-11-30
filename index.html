@@ -51,6 +51,9 @@
           },
           n = () => {
             for (var k = 0; k < w.length; k++) if (!t[w[k]]) return j(w[k]);
+            if (!f) {
+              for (var i = 0; i < r.length; i++) if (!t[r[i]]) return j(r[i]);
+            }
           },
           q = () => {
             ++p >= m && !f && n();

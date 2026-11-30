@@ -18,18 +18,15 @@ if (!fs.existsSync(indexPath)) {
   process.exit(1);
 }
 
-// Create clean temporary staging copy where index.html uses direct Yandex Games /sdk.js (without external GamePush CDN)
+// Create clean temporary staging copy where index.html combines official Yandex Games /sdk.js
+// with GamePush Multi-CDN SDK Loader (Project #34135) + GamePush Multiplayer support.
 const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vera-yandex-'));
 try {
   fs.cpSync(distDir, stageDir, { recursive: true });
   const stageIndexPath = path.join(stageDir, 'index.html');
   let html = fs.readFileSync(stageIndexPath, 'utf8');
 
-  // Strip GamePush loader script block and inject official Yandex Games /sdk.js in <head>
-  html = html.replace(
-    /\s*<!-- Official GamePush Multi-CDN SDK Loader[\s\S]*?<\/script>/i,
-    ''
-  );
+  // Keep GamePush Multi-CDN SDK Loader intact and inject official Yandex Games /sdk.js in <head>
   if (!/<script[^>]*src="\/sdk\.js"[^>]*>/i.test(html)) {
     html = html.replace(
       /<\/head>/i,
@@ -52,6 +49,10 @@ try {
       ok: /<script[^>]*src="\/sdk\.js"[^>]*>/i.test(html),
     },
     {
+      name: 'index.html contains GamePush SDK Loader (Project ID: 34135, onGPInit)',
+      ok: html.includes('projectId=34135') && html.includes('onGPInit') && html.includes('GP_PROJECT_ID'),
+    },
+    {
       name: 'Relative asset paths (./assets/...), no broken absolute /assets/ paths',
       ok: !/(src|href)="\/assets\//i.test(html) && /\.\/assets\//.test(html),
     },
@@ -60,7 +61,7 @@ try {
       ok: /user-scalable=no/i.test(html),
     },
     {
-      name: 'Zero external CDN/Google Fonts/script URLs in index.html & CSS',
+      name: 'Zero raw external https:// URLs in index.html & CSS',
       ok: !/https?:\/\//i.test(html) && !/https?:\/\//i.test(allCss),
     },
     {
@@ -76,6 +77,22 @@ try {
       ok: allJs.includes('showFullscreenAdv') && allJs.includes('showRewardedVideo'),
     },
     {
+      name: 'GamePush SDK (gameStart, gameplayStart, ads, player) integrated in bundle',
+      ok:
+        allJs.includes('gameStart') &&
+        allJs.includes('gameplayStart') &&
+        allJs.includes('showFullscreen') &&
+        allJs.includes('showRewarded'),
+    },
+    {
+      name: 'GamePush Multiplayer (gp.channels + gp.multiplayer, vera_room) integrated in bundle',
+      ok:
+        allJs.includes('vera_room') &&
+        allJs.includes('createChannel') &&
+        allJs.includes('fetchChannels') &&
+        allJs.includes('multiplayer'),
+    },
+    {
       name: 'Tab visibility & focus auto-pause integrated',
       ok: allJs.includes('visibilitychange') && allJs.includes('setPlatformPaused'),
     },
@@ -86,7 +103,7 @@ try {
   ];
 
   let failed = 0;
-  console.log('\n🔍 Yandex Games Direct SDK Moderation Pre-Flight Check:');
+  console.log('\n🔍 Yandex Games + GamePush + Multiplayer Pre-Flight Check:');
   for (const c of checks) {
     console.log(`  ${c.ok ? '✅' : '❌'} ${c.name}`);
     if (!c.ok) failed++;
@@ -116,7 +133,7 @@ try {
     process.exit(1);
   }
 
-  console.log(`\n📦 Built Yandex Games direct release archive: yandex-games-release.zip`);
+  console.log(`\n📦 Built Yandex Games + GamePush release archive: yandex-games-release.zip`);
   console.log(`   Size: ${zipSizeKB} KB (${zipSizeMB} MB — Yandex limit is 100 MB)`);
   console.log(`   Files in archive (${zipEntries.length}): ${zipEntries.join(', ')}\n`);
 } finally {

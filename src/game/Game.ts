@@ -2295,8 +2295,10 @@ export class Game {
 
     const syncPlatformState = async () => {
       this.hud.setTouchControlsEnabled(yandexSdk.isMobileOrTablet);
-      // Keep Multiplayer visible when running on GamePush (official GamePush Multiplayer is platform-approved)
-      this.hud.setYandexPlatformMode(yandexSdk.isYandexPlatform && !yandexSdk.isGamePushPlatform);
+      // Keep Multiplayer visible whenever GamePush is active or bootstrapped (official GamePush Multiplayer is platform-approved)
+      this.hud.setYandexPlatformMode(
+        yandexSdk.isYandexPlatform && !yandexSdk.isGamePushPlatform && !yandexSdk.hasGamePushBootstrap
+      );
       // Apply GamePush / Yandex environment language if player hasn't manually picked one yet
       applyEnvironmentDefaultLanguage(yandexSdk.lang);
       this.hud.syncLanguageButtons();
