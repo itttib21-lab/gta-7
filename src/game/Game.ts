@@ -8163,6 +8163,8 @@ export class Game {
       desiredPos.x = THREE.MathUtils.clamp(desiredPos.x, b.minX + 0.55, b.maxX - 0.55);
       desiredPos.z = THREE.MathUtils.clamp(desiredPos.z, b.minZ + 0.55, b.maxZ - 0.55);
       desiredPos.y = THREE.MathUtils.clamp(desiredPos.y, 1.0, b.ceilingY - 0.45);
+    } else {
+      this.world.clampCameraInTunnels(desiredPos, this.player.x, this.player.y, this.player.z);
     }
 
     const vt = this.sittingBench?.viewTarget;
@@ -8183,6 +8185,8 @@ export class Game {
       this.camPos.x = THREE.MathUtils.clamp(this.camPos.x, b.minX + 0.5, b.maxX - 0.5);
       this.camPos.z = THREE.MathUtils.clamp(this.camPos.z, b.minZ + 0.5, b.maxZ - 0.5);
       this.camPos.y = THREE.MathUtils.clamp(this.camPos.y, 1.0, b.ceilingY - 0.4);
+    } else {
+      this.world.clampCameraInTunnels(this.camPos, this.player.x, this.player.y, this.player.z);
     }
 
     const baseFov = this.settings.fov;

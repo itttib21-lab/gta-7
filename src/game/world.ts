@@ -193,9 +193,52 @@ const SKY_KEYFRAMES: SkyKeyframe[] = [
   },
 ];
 
+export interface MountainTunnelCutout {
+  axis: 'x' | 'z';
+  centerX: number;
+  centerZ: number;
+  halfLength: number;
+  halfWidth: number;
+  clearHeight: number;
+  ceilingTopY: number;
+}
+
+export interface MountainCollider {
+  x: number;
+  z: number;
+  baseRadius: number;
+  baseY: number;
+  height: number;
+  sides: number;
+  rotY: number;
+  tunnels?: MountainTunnelCutout[];
+}
+
+function tileHorizontalUV<T extends THREE.BufferGeometry>(
+  geo: T,
+  worldW: number,
+  worldD: number,
+  tileMeters = 18
+): T {
+  const uv = geo.attributes.uv;
+  if (!uv) return geo;
+  const norm = geo.attributes.normal;
+  const sx = Math.max(1, worldW / tileMeters);
+  const sz = Math.max(1, worldD / tileMeters);
+  const isBox = geo instanceof THREE.BoxGeometry;
+  for (let i = 0; i < uv.count; i++) {
+    if (isBox && norm && Math.abs(norm.getY(i)) < 0.5) continue;
+    uv.setXY(i, uv.getX(i) * sx, uv.getY(i) * sz);
+  }
+  uv.needsUpdate = true;
+  return geo;
+}
+
 export class CityWorld {
   public scene: THREE.Scene;
   public colliders: BoxCollider[] = [];
+  public mountainColliders: MountainCollider[] = [];
+  public tunnels: MountainTunnelCutout[] = [];
   public footprints: BuildingFootprint[] = [];
   public destructibles: DestructibleProp[] = [];
   public waterMesh!: THREE.Mesh;
@@ -908,63 +951,71 @@ export class CityWorld {
     cityGround.receiveShadow = true;
     this.scene.add(cityGround);
 
-    // Expanded West & North playable terrain greenery (Steel City, Airport SVX, Vera-Ring, Serra-Alta & San Valley!)
-    const grassMat = new THREE.MeshStandardMaterial({ map: this.textures.grass, roughness: 0.95 });
-    const westStrip = new THREE.Mesh(new THREE.PlaneGeometry(460, 1080), grassMat);
-    westStrip.rotation.x = -Math.PI / 2;
-    westStrip.position.set(-494, -0.04, -150);
-    westStrip.receiveShadow = true;
-    this.scene.add(westStrip);
-
-    const northStrip = new THREE.Mesh(new THREE.PlaneGeometry(1140, 440), grassMat);
+    // Expanded West & North playable terrain greenery (strictly non-overlapping subdivided tiles -> zero Z-fighting!)
+    const grassTerrainMat = new THREE.MeshStandardMaterial({
+      map: this.textures.grass,
+      roughness: 0.94,
+    });
+    // North valley greenery: X [-724..342], Z [-702..-268] (clean seam with cityGround & Vice Point North!)
+    const northStrip = new THREE.Mesh(
+      tileHorizontalUV(new THREE.PlaneGeometry(1066, 434, 16, 8), 1066, 434, 18),
+      grassTerrainMat
+    );
     northStrip.rotation.x = -Math.PI / 2;
-    northStrip.position.set(-150, -0.04, -482);
+    northStrip.position.set(-191, -0.025, -485);
     northStrip.receiveShadow = true;
     this.scene.add(northStrip);
 
-    // Towering Scenic Serra-Alta & Western Coastal Mountain Range framing the mega-map!
+    // West coastal greenery: X [-724..-268], Z [-268..390] (zero overlap with northStrip or cityGround!)
+    const westStrip = new THREE.Mesh(
+      tileHorizontalUV(new THREE.PlaneGeometry(456, 658, 8, 12), 456, 658, 18),
+      grassTerrainMat
+    );
+    westStrip.rotation.x = -Math.PI / 2;
+    westStrip.position.set(-496, -0.025, 61);
+    westStrip.receiveShadow = true;
+    this.scene.add(westStrip);
+
+    // Far northeast strip behind Vice Point North toward mountain ridge: X [342..420], Z [-702..-585]
+    const neNorthStrip = new THREE.Mesh(
+      tileHorizontalUV(new THREE.PlaneGeometry(78, 117, 2, 3), 78, 117, 18),
+      grassTerrainMat
+    );
+    neNorthStrip.rotation.x = -Math.PI / 2;
+    neNorthStrip.position.set(381, -0.025, -643.5);
+    neNorthStrip.receiveShadow = true;
+    this.scene.add(neNorthStrip);
+
+    // Towering Scenic Serra-Alta & Western Coastal Mountain Range framing the mega-map (ALL with exact 3D collision!)
     const hillMat = new THREE.MeshStandardMaterial({ color: 0x264148, roughness: 0.94 });
     const hillPositions: [number, number, number, number][] = [
-      [-760, -480, 148, 118],
-      [-775, -200, 152, 128],
-      [-770, 90, 146, 116],
-      [-750, 320, 134, 96],
-      [-510, -720, 152, 124],
-      [-210, -735, 165, 138],
-      [110, -730, 158, 128],
-      [390, -700, 138, 106],
+      [-792, -480, 148, 118],
+      [-795, -200, 152, 128],
+      [-792, 90, 146, 116],
+      [-782, 320, 134, 96],
+      [-510, -756, 152, 124],
+      [-210, -766, 165, 138],
+      [110, -760, 158, 128],
+      [390, -736, 138, 106],
     ];
     for (const [hx, hz, hr, hh] of hillPositions) {
       const hill = new THREE.Mesh(new THREE.ConeGeometry(hr, hh, 7), hillMat);
       hill.position.set(hx, hh * 0.42, hz);
+      hill.userData.noGroundSurface = true;
       this.scene.add(hill);
+      this.mountainColliders.push({
+        x: hx,
+        z: hz,
+        baseRadius: hr,
+        baseY: hh * 0.42 - hh * 0.5,
+        height: hh,
+        sides: 7,
+        rotY: 0,
+      });
     }
 
-    // Mountain ridge directly supporting the iconic "SANTA VERA" Hollywood-style landmark sign!
-    const signHill = new THREE.Mesh(new THREE.ConeGeometry(108, 54, 8), hillMat);
-    signHill.position.set(0, 21, -486);
-    this.scene.add(signHill);
-    const signStrutMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.55, metalness: 0.7 });
-    for (const sx of [-38, -14, 14, 38]) {
-      const strut = new THREE.Mesh(new THREE.BoxGeometry(1.4, 34, 1.4), signStrutMat);
-      strut.position.set(sx, 26, -472.6);
-      this.scene.add(strut);
-    }
-
-    // Giant Illuminated "SANTA VERA" Hollywood-style landmark sign towering over Serra-Alta Hills!
-    this.addSignBoard(
-      0,
-      46,
-      -472,
-      96,
-      18,
-      0,
-      'SANTA VERA',
-      'ГОРОД МЕЧТЫ И ТЕНЕЙ',
-      '#0f172a',
-      '#f8fafc',
-      '#05d9e8'
-    );
+    // Mountain ridge supporting the iconic "SANTA VERA" Hollywood-style sign + full 3D Highway-66 Tunnel Pass!
+    this.buildSanValleyMountainTunnel(hillMat);
 
     // Rio-style tiered hillside favelas perched along the dramatic far-west ridge behind Steel City!
     const favelaColors = [0xd97706, 0xe11d48, 0x0284c7, 0xdc2626, 0xea580c, 0x16a34a, 0xf59e0b, 0x9333ea];
@@ -984,6 +1035,344 @@ export class CityWorld {
         this.scene.add(house);
       }
     }
+  }
+
+  /**
+   * Sculpted Mount Santa Vera ridge (supporting the iconic "SANTA VERA" sign) with a
+   * full 94m illuminated 3D Highway-66 Tunnel Pass carved cleanly through the rock at z = -545!
+   */
+  private buildSanValleyMountainTunnel(hillMat: THREE.MeshStandardMaterial): void {
+    const txMin = -72;
+    const txMax = 22;
+    const tLen = txMax - txMin; // 94m through-tunnel
+    const tCx = (txMin + txMax) * 0.5; // -25
+    const tCz = -545; // Highway-66 centerline
+
+    const tunnelCutout: MountainTunnelCutout = {
+      axis: 'x',
+      centerX: tCx,
+      centerZ: tCz,
+      halfLength: tLen * 0.5 + 3.0,
+      halfWidth: 9.4,
+      clearHeight: 10.8,
+      ceilingTopY: 42.0,
+    };
+    this.tunnels.push(tunnelCutout);
+
+    const rockDarkMat = new THREE.MeshStandardMaterial({ color: 0x1e353b, roughness: 0.96 });
+    const concreteMat = new THREE.MeshStandardMaterial({
+      map: this.textures.concrete,
+      color: 0xb8c2cc,
+      roughness: 0.84,
+      metalness: 0.08,
+    });
+    const darkConcreteMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.88, metalness: 0.1 });
+    const wallTileMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.72, metalness: 0.05 });
+    const ceilingMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.88 });
+    const barrierMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.85 });
+    const hazardYellowMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+    const hazardBlackMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.7 });
+    const amberStripMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
+    const lampGlowMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+    const laneGreenMat = new THREE.MeshBasicMaterial({ color: 0x4ade80 });
+    const beaconOrangeMat = new THREE.MeshBasicMaterial({ color: 0xfb923c });
+    const reflectorWhiteMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+
+    const markNoGround = (obj: THREE.Object3D): void => {
+      obj.userData.noGroundSurface = true;
+    };
+
+    // 1. Main Southern Peak ("Mount Santa Vera") supporting the Hollywood-style landmark sign!
+    // Positioned south of tunnel (z = -476, rGround = 52 -> north skirt ends at z = -528, 7m clear of tunnel bore!)
+    const mainPeak = new THREE.Mesh(new THREE.ConeGeometry(56, 56, 8), hillMat);
+    mainPeak.position.set(tCx, 24, -476);
+    markNoGround(mainPeak);
+    this.scene.add(mainPeak);
+    this.mountainColliders.push({
+      x: tCx,
+      z: -476,
+      baseRadius: 56,
+      baseY: -4,
+      height: 56,
+      sides: 8,
+      rotY: 0,
+      tunnels: [tunnelCutout],
+    });
+
+    // Steel struts & Giant Illuminated "SANTA VERA" Hollywood-style sign perched squarely on Mount Santa Vera!
+    const signStrutMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.55, metalness: 0.7 });
+    for (const sx of [-34, -12, 12, 34]) {
+      const strut = new THREE.Mesh(new THREE.BoxGeometry(1.4, 34, 1.4), signStrutMat);
+      strut.position.set(tCx + sx, 27, -464.6);
+      markNoGround(strut);
+      this.scene.add(strut);
+    }
+    this.addSignBoard(
+      tCx,
+      46,
+      -464,
+      92,
+      17,
+      0,
+      'SANTA VERA',
+      'ГОРОД МЕЧТЫ И ТЕНЕЙ',
+      '#0f172a',
+      '#f8fafc',
+      '#05d9e8'
+    );
+
+    // 2. Natural Multi-Tiered Sculpted Rock Ridge spanning OVER & AROUND the Highway-66 Tunnel!
+    // Cutout is strictly OUTSIDE the concrete tunnel liner (±11.4m walls, y=12.4m crown, bevel=false)
+    // so rock NEVER intrudes on the illuminated concrete walls, ribs, amber stripes, or ceiling lamps!
+    const makeRockArchSection = (
+      xStart: number,
+      xEnd: number,
+      crestY: number,
+      saddleY: number,
+      northFoot: number,
+      southFoot: number,
+      mat: THREE.Material
+    ): void => {
+      const s = new THREE.Shape();
+      s.moveTo(-southFoot, -2);
+      s.lineTo(-11.4, -2);
+      s.lineTo(-11.4, 8.2);
+      s.lineTo(-7.6, 12.4);
+      s.lineTo(7.6, 12.4);
+      s.lineTo(11.4, 8.2);
+      s.lineTo(11.4, -2);
+      s.lineTo(northFoot, -2);
+      s.lineTo(northFoot * 0.74, crestY * 0.42);
+      s.lineTo(northFoot * 0.34, crestY * 0.82);
+      s.lineTo(0.0, crestY);
+      s.lineTo(-southFoot * 0.32, saddleY);
+      s.lineTo(-southFoot * 0.74, saddleY * 0.65);
+      s.closePath();
+
+      const geo = new THREE.ExtrudeGeometry(s, { depth: xEnd - xStart, bevelEnabled: false });
+      geo.rotateY(Math.PI / 2);
+      geo.translate(xStart, 0, tCz);
+      const mesh = new THREE.Mesh(geo, mat);
+      markNoGround(mesh);
+      this.scene.add(mesh);
+    };
+
+    // 3 stepped natural mountain tiers (lower at portals -> towering rocky crest in the middle!)
+    makeRockArchSection(txMin + 0.8, txMin + 24, 28.5, 31.0, 21.0, 32.0, hillMat);
+    makeRockArchSection(txMin + 22, txMax - 22, 41.0, 44.0, 25.5, 48.0, hillMat);
+    makeRockArchSection(txMax - 24, txMax - 0.8, 27.5, 30.0, 21.0, 31.0, hillMat);
+
+    // Sculpted jagged summit peaks sitting strictly ABOVE the tunnel ceiling (base y >= 15.5m) for an organic mountain silhouette!
+    const summitPeaks: [number, number, number, number, number, THREE.Material][] = [
+      [tCx - 6, 33, tCz + 5, 34, 34, rockDarkMat],
+      [tCx + 15, 29, tCz - 1, 24, 26, hillMat],
+      [tCx - 24, 29.5, tCz + 1, 25, 27, hillMat],
+      [tCx + 2, 34.5, tCz + 15, 30, 36, rockDarkMat],
+    ];
+    for (const [px, py, pz, pr, ph, mat] of summitPeaks) {
+      const peak = new THREE.Mesh(new THREE.ConeGeometry(pr, ph, 7), mat);
+      peak.position.set(px, py, pz);
+      markNoGround(peak);
+      this.scene.add(peak);
+    }
+
+    // Rocky flank buttresses framing both tunnel portals naturally without entering the bore or Pass x=35
+    const rockFlanks: [number, number, number, number][] = [
+      [10, -514, 17, 32],  // SE flank (east edge ~25.5 -> clear of x=35 pass, north edge -531 -> clear of bore!)
+      [-60, -514, 19, 34], // SW flank
+      [11, -567, 11.5, 22], // NE flank (south edge -555.5 -> clear of bore, north edge -578.5!)
+      [-60, -567, 11.5, 22], // NW flank
+      [-25, -567, 12.5, 26], // North central crag
+    ];
+    for (const [fx, fz, fr, fh] of rockFlanks) {
+      const flank = new THREE.Mesh(new THREE.ConeGeometry(fr, fh, 6), rockDarkMat);
+      flank.position.set(fx, fh * 0.42, fz);
+      markNoGround(flank);
+      this.scene.add(flank);
+      this.mountainColliders.push({
+        x: fx,
+        z: fz,
+        baseRadius: fr,
+        baseY: fh * 0.42 - fh * 0.5,
+        height: fh,
+        sides: 6,
+        rotY: 0,
+        tunnels: [tunnelCutout],
+      });
+    }
+
+    // 3. Detailed Reinforced-Concrete Tunnel Liner (walls, chamfered arch vault, Jersey barriers, ribs & lights)
+    const linerLen = tLen + 0.8;
+    for (const side of [-1, 1] as const) {
+      const wallZ = tCz + side * 10.35; // -555.35 (north) & -534.65 (south)
+
+      // Dark granite lower dado + light concrete tiled upper wall
+      const dado = new THREE.Mesh(new THREE.BoxGeometry(linerLen, 1.7, 0.7), darkConcreteMat);
+      dado.position.set(tCx, 0.85, wallZ);
+      markNoGround(dado);
+
+      const upperWall = new THREE.Mesh(new THREE.BoxGeometry(linerLen, 5.7, 0.7), wallTileMat);
+      upperWall.position.set(tCx, 4.55, wallZ);
+      markNoGround(upperWall);
+
+      // Luminous amber safety stripe running the entire tunnel length
+      const safetyStripe = new THREE.Mesh(new THREE.BoxGeometry(linerLen - 0.6, 0.24, 0.08), amberStripMat);
+      safetyStripe.position.set(tCx, 1.72, wallZ - side * 0.37);
+      markNoGround(safetyStripe);
+
+      // Chamfered concrete arch ceiling haunch
+      const haunch = new THREE.Mesh(new THREE.BoxGeometry(linerLen, 0.6, 5.7), ceilingMat);
+      haunch.position.set(tCx, 9.25, tCz + side * 8.45);
+      haunch.rotation.x = side * 0.82;
+      markNoGround(haunch);
+
+      // Side concrete Jersey guardrails with bright reflector posts
+      const jerseyZ = tCz + side * 9.55;
+      const jersey = new THREE.Mesh(new THREE.BoxGeometry(linerLen, 0.92, 0.95), barrierMat);
+      jersey.position.set(tCx, 0.46, jerseyZ);
+      markNoGround(jersey);
+
+      for (let rx = txMin + 5; rx <= txMax - 5; rx += 10) {
+        const refl = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.35, 0.14), reflectorWhiteMat);
+        refl.position.set(rx, 0.95, jerseyZ - side * 0.45);
+        markNoGround(refl);
+        this.scene.add(refl);
+      }
+
+      this.scene.add(dado, upperWall, safetyStripe, haunch, jersey);
+    }
+
+    // Top ceiling slab closing the tunnel roof completely (y = 11.45)
+    const topCeiling = new THREE.Mesh(new THREE.BoxGeometry(linerLen, 0.7, 13.8), ceilingMat);
+    topCeiling.position.set(tCx, 11.55, tCz);
+    markNoGround(topCeiling);
+    this.scene.add(topCeiling);
+
+    // 9 Structural Concrete Arch Ribs + Warm Sodium-Amber Tunnel Lighting Rows!
+    for (let i = 0; i < 9; i++) {
+      const rx = txMin + 3.5 + i * ((tLen - 7) / 8);
+      for (const side of [-1, 1] as const) {
+        const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.85, 7.2, 0.45), darkConcreteMat);
+        pillar.position.set(rx, 3.6, tCz + side * 9.9);
+        markNoGround(pillar);
+        this.scene.add(pillar);
+      }
+      const roofBeam = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.55, 13.6), darkConcreteMat);
+      roofBeam.position.set(rx, 11.15, tCz);
+      markNoGround(roofBeam);
+      this.scene.add(roofBeam);
+
+      // Twin warm luminous tunnel lamp fixtures between ribs
+      if (i < 8) {
+        const lx = rx + (tLen - 7) / 16;
+        for (const lzOff of [-4.6, 4.6]) {
+          const housing = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.24, 0.75), darkConcreteMat);
+          housing.position.set(lx, 11.12, tCz + lzOff);
+          const bulb = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.14, 0.52), lampGlowMat);
+          bulb.position.set(lx, 10.97, tCz + lzOff);
+          markNoGround(housing);
+          markNoGround(bulb);
+          this.scene.add(housing, bulb);
+        }
+      }
+    }
+
+    // Three warm amber interior PointLights illuminating cars, walls & asphalt inside the 94m tunnel!
+    for (const lxOff of [-30, 0, 30]) {
+      const tunLight = new THREE.PointLight(0xffca6b, 3.6, 62, 1.35);
+      tunLight.position.set(tCx + lxOff, 9.0, tCz);
+      this.scene.add(tunLight);
+    }
+
+    // 4. Twin Monumental Reinforced-Concrete Portals (East x=+22.2 & West x=-72.2)
+    for (const dir of [1, -1] as const) {
+      const px = dir === 1 ? txMax + 0.2 : txMin - 0.2;
+
+      // Left & Right Portal Pylons + Flared Wing Walls gripping the mountain slopes
+      for (const side of [-1, 1] as const) {
+        const pylon = new THREE.Mesh(new THREE.BoxGeometry(3.4, 14.0, 3.8), concreteMat);
+        pylon.position.set(px, 7.0, tCz + side * 11.7);
+        markNoGround(pylon);
+
+        const wing = new THREE.Mesh(new THREE.BoxGeometry(6.8, 7.4, 1.8), darkConcreteMat);
+        wing.position.set(px + dir * 3.8, 3.7, tCz + side * 12.6);
+        wing.rotation.y = -dir * side * 0.28;
+        markNoGround(wing);
+
+        // Amber portal corner warning beacons
+        const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.42, 8, 8), beaconOrangeMat);
+        beacon.position.set(px + dir * 1.75, 11.4, tCz + side * 10.4);
+        markNoGround(beacon);
+
+        this.scene.add(pylon, wing, beacon);
+      }
+
+      // Massive Overhead Portal Lintel Beam + Dark Concrete Coping
+      const lintel = new THREE.Mesh(new THREE.BoxGeometry(3.6, 3.4, 27.2), concreteMat);
+      lintel.position.set(px, 12.6, tCz);
+      markNoGround(lintel);
+
+      const coping = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.55, 27.8), darkConcreteMat);
+      coping.position.set(px, 14.45, tCz);
+      markNoGround(coping);
+      this.scene.add(lintel, coping);
+
+      // Yellow-Black Clearance Hazard Chevron Bar along lower portal edge (y = 11.05)
+      const segs = 10;
+      const segW = 20.0 / segs;
+      for (let s = 0; s < segs; s++) {
+        const stripe = new THREE.Mesh(
+          new THREE.BoxGeometry(0.16, 0.42, segW),
+          s % 2 === 0 ? hazardYellowMat : hazardBlackMat
+        );
+        stripe.position.set(px + dir * 1.82, 11.1, tCz - 10 + (s + 0.5) * segW);
+        markNoGround(stripe);
+        this.scene.add(stripe);
+      }
+
+      // Green Overhead Lane Open Arrows above both driving lanes
+      for (const lzOff of [-4.5, 4.5]) {
+        const laneInd = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.55, 1.45), laneGreenMat);
+        laneInd.position.set(px + dir * 1.85, 10.45, tCz + lzOff);
+        markNoGround(laneInd);
+        this.scene.add(laneInd);
+      }
+
+      // Illuminated Highway Tunnel Signboard facing oncoming traffic!
+      this.addSignBoard(
+        px + dir * 2.02,
+        12.95,
+        tCz,
+        18.2,
+        2.5,
+        dir === 1 ? Math.PI / 2 : -Math.PI / 2,
+        'ТУННЕЛЬ САН-ВАЛЛИ',
+        dir === 1 ? 'ШОССЕ-66 • ГАБАРИТ 10 М' : 'ШОССЕ-66 • ЦЕНТР И СЕРРА-АЛЬТА',
+        '#052e16',
+        '#f8fafc',
+        '#4ade80'
+      );
+    }
+
+    // 5. Exact Solid Colliders for Tunnel Walls & Flanking Mountain Rock (leaving the 18.8m bore 100% open!)
+    // North tunnel wall + north rock massif (z: -571..-554.4)
+    this.colliders.push({
+      minX: txMin - 1.4,
+      maxX: txMax + 1.4,
+      minZ: tCz - 25.0,
+      maxZ: tCz - 9.4,
+      height: 36,
+      tag: 'tunnel_wall',
+    });
+    // South tunnel wall + south rock shoulder (z: -535.6..-520)
+    this.colliders.push({
+      minX: txMin - 1.4,
+      maxX: txMax + 1.4,
+      minZ: tCz + 9.4,
+      maxZ: tCz + 24.0,
+      height: 38,
+      tag: 'tunnel_wall',
+    });
   }
 
   private buildRoadNetwork(): void {
@@ -2485,7 +2874,7 @@ export class CityWorld {
 
   private buildMiniPark(bx: number, bz: number): void {
     const lawn = new THREE.Mesh(
-      new THREE.BoxGeometry(BLOCK_SIZE - 4, 0.28, BLOCK_SIZE - 4),
+      tileHorizontalUV(new THREE.BoxGeometry(BLOCK_SIZE - 4, 0.28, BLOCK_SIZE - 4), BLOCK_SIZE - 4, BLOCK_SIZE - 4, 18),
       new THREE.MeshStandardMaterial({ map: this.textures.grass, roughness: 0.92 })
     );
     lawn.position.set(bx, 0.14, bz);
@@ -2662,7 +3051,7 @@ export class CityWorld {
 
   private buildCentralPlaza(bx: number, bz: number): void {
     const lawn = new THREE.Mesh(
-      new THREE.BoxGeometry(BLOCK_SIZE - 4, 0.28, BLOCK_SIZE - 4),
+      tileHorizontalUV(new THREE.BoxGeometry(BLOCK_SIZE - 4, 0.28, BLOCK_SIZE - 4), BLOCK_SIZE - 4, BLOCK_SIZE - 4, 18),
       new THREE.MeshStandardMaterial({ map: this.textures.grass, roughness: 0.92 })
     );
     lawn.position.set(bx, 0.14, bz);
@@ -2994,12 +3383,18 @@ export class CityWorld {
         varying float vWave;
         void main() {
           vec4 wp = modelMatrix * vec4(position, 1.0);
-          float amp = mix(0.14, 0.52, uStorm);
+          float amp = mix(0.10, 0.24, uStorm);
           float w1 = sin(wp.x * 0.055 + uTime * 1.45) * cos(wp.z * 0.045 + uTime * 1.1);
           float w2 = sin((wp.x - wp.z) * 0.09 - uTime * 2.1) * 0.5;
           float wave = (w1 + w2) * amp;
-          wp.y += wave;
-          vWave = wave;
+          // Suppress ocean mesh deep beneath solid mainland & valleys so storm waves or grazing angles never bleed through grass!
+          float underMain = step(-732.0, wp.x) * step(wp.x, 266.0) * step(-708.0, wp.z) * step(wp.z, 330.0);
+          float underNorthValley = step(264.0, wp.x) * step(wp.x, 344.0) * step(-708.0, wp.z) * step(wp.z, -266.0);
+          float underVPNorth = step(340.0, wp.x) * step(wp.x, 622.0) * step(-588.0, wp.z) * step(wp.z, -268.0);
+          float underNEStrip = step(340.0, wp.x) * step(wp.x, 422.0) * step(-708.0, wp.z) * step(wp.z, -582.0);
+          float dryMask = clamp(underMain + underNorthValley + underVPNorth + underNEStrip, 0.0, 1.0);
+          wp.y += mix(wave, -5.0, dryMask);
+          vWave = wave * (1.0 - dryMask);
           vWorldPos = wp.xyz;
           gl_Position = projectionMatrix * viewMatrix * wp;
         }
@@ -3063,7 +3458,7 @@ export class CityWorld {
       `,
     });
     this.waterMesh = new THREE.Mesh(waterGeo, this.waterMat);
-    this.waterMesh.position.set(220, -0.45, 60);
+    this.waterMesh.position.set(220, -0.56, 60);
     this.scene.add(this.waterMesh);
 
     // 4) Grand Wooden Sunset Pier extending flush from Boardwalk out into Ocean at z = 0 (x: 271..406)
@@ -3529,7 +3924,7 @@ export class CityWorld {
     // 2. ГОНОЧНЫЙ ТРЕК «ВЕРА-РИНГ» — SOUTHWEST EXPANSION (-468..-282, 184..332)
     // =========================================================================
     const trackInfield = new THREE.Mesh(
-      new THREE.BoxGeometry(192, 0.18, 152),
+      tileHorizontalUV(new THREE.BoxGeometry(192, 0.18, 152), 192, 152, 18),
       new THREE.MeshStandardMaterial({ map: this.textures.grass, roughness: 0.95 })
     );
     trackInfield.position.set(-374, 0.04, 258);
@@ -3859,7 +4254,10 @@ export class CityWorld {
     const islandSand = new THREE.Mesh(new THREE.BoxGeometry(248, 0.72, 196), sandMat);
     islandSand.position.set(544, -0.2, 384);
     islandSand.receiveShadow = true;
-    const islandLawn = new THREE.Mesh(new THREE.BoxGeometry(224, 0.24, 172), grassMat);
+    const islandLawn = new THREE.Mesh(
+      tileHorizontalUV(new THREE.BoxGeometry(224, 0.24, 172), 224, 172, 18),
+      grassMat
+    );
     islandLawn.position.set(544, 0.14, 384);
     islandLawn.receiveShadow = true;
     this.scene.add(islandSand, islandLawn);
@@ -4093,9 +4491,12 @@ export class CityWorld {
     const pinkNeon = this.getNeonTrimMaterial(0xff2a6d);
     const tealNeon = this.getNeonTrimMaterial(0x2dd4bf);
 
-    // 1. Northeast Riviera landmass (x: 342..668, z: -585..-270) + golden northern beach strip!
-    const land = new THREE.Mesh(new THREE.BoxGeometry(288, 0.45, 315), grassMat);
-    land.position.set(486, -0.1, -427.5);
+    // 1. Northeast Riviera landmass (x: 342..623, z: -585..-270) + golden northern beach strip (x: 623..669)!
+    const land = new THREE.Mesh(
+      tileHorizontalUV(new THREE.BoxGeometry(281, 0.45, 315), 281, 315, 18),
+      grassMat
+    );
+    land.position.set(482.5, -0.1, -427.5);
     land.receiveShadow = true;
     const northBeach = new THREE.Mesh(new THREE.BoxGeometry(46, 0.42, 310), sandMat);
     northBeach.position.set(646, -0.08, -427.5);
@@ -4215,7 +4616,7 @@ export class CityWorld {
     const hwy66W = new THREE.Mesh(new THREE.BoxGeometry(220, 0.22, 18), asphaltMat);
     hwy66W.position.set(-542, 0.14, -545);
     const canyonLink = new THREE.Mesh(new THREE.BoxGeometry(16, 0.22, 130), asphaltMat);
-    canyonLink.position.set(-575, 0.14, -490);
+    canyonLink.position.set(-575, 0.148, -490);
     this.scene.add(hwy66W, canyonLink);
 
     // 3. Three Huge Film Soundstages (ПАВИЛЬОН 1, 2, 3) with Grounded Wall Signs!
@@ -4674,14 +5075,14 @@ export class CityWorld {
     // Main Industrial Boulevard N-S at x = -565 & 3 E-W connectors into Airport & Vera-Ring
     const mainBlvd = new THREE.Mesh(new THREE.PlaneGeometry(18, 555), asphaltMat);
     mainBlvd.rotation.x = -Math.PI / 2;
-    mainBlvd.position.set(-565, 0.032, 24);
+    mainBlvd.position.set(-565, 0.052, 24);
     mainBlvd.receiveShadow = true;
     this.scene.add(mainBlvd);
 
     for (const cz of [-175, 165, 248]) {
       const conn = new THREE.Mesh(new THREE.PlaneGeometry(165, 16), asphaltEWMat);
       conn.rotation.x = -Math.PI / 2;
-      conn.position.set(-512, 0.03, cz);
+      conn.position.set(-512, 0.036, cz);
       conn.receiveShadow = true;
       this.scene.add(conn);
     }
@@ -4869,7 +5270,10 @@ export class CityWorld {
     this.scene.add(islandBeach);
 
     const grassMat = new THREE.MeshStandardMaterial({ map: this.textures.grass, roughness: 0.9 });
-    const islandGreen = new THREE.Mesh(new THREE.BoxGeometry(182, 0.2, 298), grassMat);
+    const islandGreen = new THREE.Mesh(
+      tileHorizontalUV(new THREE.BoxGeometry(182, 0.2, 298), 182, 298, 18),
+      grassMat
+    );
     islandGreen.position.set(566, 0.0, -86);
     islandGreen.receiveShadow = true;
     this.scene.add(islandGreen);
@@ -4878,21 +5282,21 @@ export class CityWorld {
     for (const rx of [505, 632]) {
       const roadNS = new THREE.Mesh(new THREE.PlaneGeometry(16, 256), asphaltNSMat);
       roadNS.rotation.x = -Math.PI / 2;
-      roadNS.position.set(rx, 0.13, -95);
+      roadNS.position.set(rx, 0.135, -95);
       roadNS.receiveShadow = true;
       this.scene.add(roadNS);
     }
     for (const rz of [-215, -140, 25]) {
       const roadEW = new THREE.Mesh(new THREE.PlaneGeometry(142, 16), asphaltEWMat);
       roadEW.rotation.x = -Math.PI / 2;
-      roadEW.position.set(568, 0.132, rz);
+      roadEW.position.set(568, 0.15, rz);
       roadEW.receiveShadow = true;
       this.scene.add(roadEW);
     }
     // Connector strip from Golden Bridge onto Palma Boulevard West
     const bridgeLanding = new THREE.Mesh(new THREE.PlaneGeometry(46, 18), asphaltEWMat);
     bridgeLanding.rotation.x = -Math.PI / 2;
-    bridgeLanding.position.set(486, 0.135, -140);
+    bridgeLanding.position.set(486, 0.165, -140);
     this.scene.add(bridgeLanding);
 
     // Central Palma Fountain Plaza (565, -105)
@@ -4978,10 +5382,10 @@ export class CityWorld {
     const asphaltEWMat = new THREE.MeshStandardMaterial({ map: this.textures.roadEW, roughness: 0.86 });
     const asphaltNSMat = new THREE.MeshStandardMaterial({ map: this.textures.roadNS, roughness: 0.86 });
 
-    // Wide Suburban Highway-66 running E-W at z = -545 (x: -435..345)
+    // Wide Suburban Highway-66 running E-W at z = -545 (x: -435..345) — passes cleanly through San Valley Tunnel!
     const hwy66 = new THREE.Mesh(new THREE.PlaneGeometry(785, 18), asphaltEWMat);
     hwy66.rotation.x = -Math.PI / 2;
-    hwy66.position.set(-45, 0.032, -545);
+    hwy66.position.set(-45, 0.06, -545);
     hwy66.receiveShadow = true;
     this.scene.add(hwy66);
 
@@ -4989,24 +5393,24 @@ export class CityWorld {
     for (const px of [-245, 35, 245]) {
       const pass = new THREE.Mesh(new THREE.PlaneGeometry(16, 250), asphaltNSMat);
       pass.rotation.x = -Math.PI / 2;
-      pass.position.set(px, 0.028, -425);
+      pass.position.set(px, 0.044, -425);
       pass.receiveShadow = true;
       this.scene.add(pass);
     }
 
-    // Cozy Suburban Houses with pitched terracotta roofs, driveways & backyard pools!
+    // Cozy Suburban Houses with pitched terracotta roofs & driveways (100% clear of mountains & tunnel slopes!)
     const houseCoords: [number, number, number][] = [
       [-375, -586, 0xfef3c7],
       [-320, -586, 0xe0f2fe],
       [-270, -586, 0xfce7f3],
       [-190, -586, 0xdcfce7],
-      [-120, -586, 0xffedd5],
-      [-55, -586, 0xfef3c7],
+      [-128, -586, 0xffedd5],
+      [-86, -586, 0xfef3c7],
       [92, -586, 0xe0f2fe],
       [152, -586, 0xfce7f3],
       [-355, -504, 0xffedd5],
       [-295, -504, 0xdcfce7],
-      [-30, -504, 0xfef3c7],
+      [-200, -504, 0xfef3c7],
     ];
     for (const [hx, hz, tint] of houseCoords) {
       this.addBuilding(hx, hz, 22, 16, 8.2, 'mediterranean', tint, 'suburbs', undefined, { pitchedRoof: true });
@@ -5016,7 +5420,7 @@ export class CityWorld {
         new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.9 })
       );
       drive.rotation.x = -Math.PI / 2;
-      drive.position.set(hx + 7, 0.02, hz > -545 ? hz - 18 : hz + 18);
+      drive.position.set(hx + 7, 0.032, hz > -545 ? hz - 18 : hz + 18);
       this.scene.add(drive);
     }
 
@@ -5057,11 +5461,17 @@ export class CityWorld {
     this.scene.add(grainSilo, siloCap);
     this.colliders.push({ minX: 291, maxX: 301, minZ: -597, maxZ: -587, height: 23, tag: 'silo' });
 
-    // Suburban Pine & Leafy Trees framing Highway-66
+    // Suburban Pine & Leafy Trees framing Highway-66 (kept strictly clear of mountains & tunnel portals!)
     for (let tx = -420; tx <= 330; tx += 44) {
-      this.addLeafyTree(tx, -622);
-      if (Math.abs(tx + 245) > 22 && Math.abs(tx - 35) > 22 && Math.abs(tx - 245) > 22) {
-        this.addLeafyTree(tx + 15, -478);
+      this.addLeafyTree(tx, -608);
+      const southX = tx + 15;
+      if (
+        Math.abs(tx + 245) > 22 &&
+        Math.abs(tx - 35) > 22 &&
+        Math.abs(tx - 245) > 22 &&
+        (southX < -88 || southX > 32)
+      ) {
+        this.addLeafyTree(southX, -478);
       }
     }
   }
@@ -6683,6 +7093,31 @@ export class CityWorld {
     return { x: 265, z: 0 };
   }
 
+  private isInsideTunnelCutout(x: number, z: number, altitude: number, t: MountainTunnelCutout): boolean {
+    if (altitude >= t.clearHeight) return false;
+    if (t.axis === 'x') {
+      return Math.abs(x - t.centerX) <= t.halfLength && Math.abs(z - t.centerZ) <= t.halfWidth;
+    }
+    return Math.abs(z - t.centerZ) <= t.halfLength && Math.abs(x - t.centerX) <= t.halfWidth;
+  }
+
+  /** Keeps third-person camera cleanly inside tunnel ceiling & walls while driving through a mountain tunnel. */
+  public clampCameraInTunnels(pos: THREE.Vector3, playerX: number, playerY: number, playerZ: number): void {
+    for (let i = 0; i < this.tunnels.length; i++) {
+      const t = this.tunnels[i];
+      if (!this.isInsideTunnelCutout(playerX, playerZ, playerY, t)) continue;
+      if (t.axis === 'x') {
+        if (Math.abs(pos.x - t.centerX) <= t.halfLength) {
+          pos.z = THREE.MathUtils.clamp(pos.z, t.centerZ - t.halfWidth + 0.7, t.centerZ + t.halfWidth - 0.7);
+          pos.y = Math.min(pos.y, t.clearHeight - 0.75);
+        }
+      } else if (Math.abs(pos.z - t.centerZ) <= t.halfLength) {
+        pos.x = THREE.MathUtils.clamp(pos.x, t.centerX - t.halfWidth + 0.7, t.centerX + t.halfWidth - 0.7);
+        pos.y = Math.min(pos.y, t.clearHeight - 0.75);
+      }
+    }
+  }
+
   public resolveCircleCollision(
     x: number,
     z: number,
@@ -6764,6 +7199,107 @@ export class CityWorld {
       }
     }
 
+    // Solid polygonal 3D collision for ALL mountains (height-tapered cone matching visual geometry + tunnel cutouts!)
+    const sampleY = Math.max(0, altitude);
+    for (let i = 0; i < this.mountainColliders.length; i++) {
+      const m = this.mountainColliders[i];
+      const topY = m.baseY + m.height;
+      if (sampleY >= topY - 0.5) continue;
+
+      const frac = Math.max(0, Math.min(1, (topY - sampleY) / m.height));
+      const rAtY = m.baseRadius * frac;
+      if (rAtY < 0.5) continue;
+
+      const dx = outX - m.x;
+      const dz = outZ - m.z;
+      const maxR = rAtY + radius;
+      const distSq = dx * dx + dz * dz;
+      if (distSq >= maxR * maxR) continue;
+
+      // Skip mountain rock collision inside carved tunnel bores (tunnel walls handle lateral guidance!)
+      if (m.tunnels) {
+        let inTunnel = false;
+        for (let k = 0; k < m.tunnels.length; k++) {
+          if (this.isInsideTunnelCutout(outX, outZ, sampleY, m.tunnels[k])) {
+            inTunnel = true;
+            break;
+          }
+        }
+        if (inTunnel) continue;
+      }
+
+      const dist = Math.sqrt(distSq);
+      const sector = (Math.PI * 2) / m.sides;
+      const rawAngle = Math.atan2(dx, dz) - m.rotY;
+      const wrapped = ((rawAngle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+      const sectorIdx = Math.floor(wrapped / sector);
+      const fromMid = wrapped - (sectorIdx + 0.5) * sector;
+      const apothem = rAtY * Math.cos(sector * 0.5);
+      const polyR = apothem / Math.max(0.5, Math.cos(fromMid));
+
+      if (dist < polyR + radius) {
+        const midAngle = (sectorIdx + 0.5) * sector + m.rotY;
+        const fnx = Math.sin(midAngle);
+        const fnz = Math.cos(midAngle);
+        const proj = dx * fnx + dz * fnz;
+        const push = apothem + radius - proj;
+        if (push > 0) {
+          outX += fnx * push;
+          outZ += fnz * push;
+          hit = true;
+          normalX = fnx;
+          normalZ = fnz;
+        }
+      }
+    }
+
+    // Solid rock ridge overhead above tunnels (prevents helicopters/planes flying through rock above tunnel roof!)
+    for (let i = 0; i < this.tunnels.length; i++) {
+      const t = this.tunnels[i];
+      if (sampleY < t.clearHeight || sampleY > t.ceilingTopY) continue;
+      const minX = t.axis === 'x' ? t.centerX - t.halfLength + 2.5 : t.centerX - t.halfWidth - 1.5;
+      const maxX = t.axis === 'x' ? t.centerX + t.halfLength - 2.5 : t.centerX + t.halfWidth + 1.5;
+      const minZ = t.axis === 'x' ? t.centerZ - t.halfWidth - 1.5 : t.centerZ - t.halfLength + 2.5;
+      const maxZ = t.axis === 'x' ? t.centerZ + t.halfWidth + 1.5 : t.centerZ + t.halfLength - 2.5;
+      const closestX = Math.max(minX, Math.min(outX, maxX));
+      const closestZ = Math.max(minZ, Math.min(outZ, maxZ));
+      const dx = outX - closestX;
+      const dz = outZ - closestZ;
+      const distSq = dx * dx + dz * dz;
+      if (distSq < radius * radius) {
+        hit = true;
+        if (distSq > 0.00001) {
+          const dist = Math.sqrt(distSq);
+          const push = radius - dist;
+          const nx = dx / dist;
+          const nz = dz / dist;
+          outX += nx * push;
+          outZ += nz * push;
+          normalX = nx;
+          normalZ = nz;
+        } else {
+          const dLeft = Math.abs(outX - minX);
+          const dRight = Math.abs(maxX - outX);
+          const dTop = Math.abs(outZ - minZ);
+          const dBottom = Math.abs(maxZ - outZ);
+          const minD = Math.min(dLeft, dRight, dTop, dBottom);
+          if (minD === dLeft) {
+            outX = minX - radius;
+            normalX = -1;
+          } else if (minD === dRight) {
+            outX = maxX + radius;
+            normalX = 1;
+          } else if (minD === dTop) {
+            outZ = minZ - radius;
+            normalZ = -1;
+          } else {
+            outZ = maxZ + radius;
+            normalZ = 1;
+          }
+        }
+      }
+    }
+
     return { x: outX, z: outZ, hit, normalX, normalZ };
   }
 
@@ -6793,6 +7329,63 @@ export class CityWorld {
         closest = tmin;
       }
     }
+
+    // Raycast against all solid mountain cones (respecting carved tunnel bores!)
+    for (let i = 0; i < this.mountainColliders.length; i++) {
+      const m = this.mountainColliders[i];
+      const topY = m.baseY + m.height;
+      // Fast AABB slab reject around cone bounding cylinder
+      const tx1 = (m.x - m.baseRadius - origin.x) * invX;
+      const tx2 = (m.x + m.baseRadius - origin.x) * invX;
+      let tmin = Math.min(tx1, tx2);
+      let tmax = Math.max(tx1, tx2);
+      const tz1 = (m.z - m.baseRadius - origin.z) * invZ;
+      const tz2 = (m.z + m.baseRadius - origin.z) * invZ;
+      tmin = Math.max(tmin, Math.min(tz1, tz2));
+      tmax = Math.min(tmax, Math.max(tz1, tz2));
+      const ty1 = (m.baseY - origin.y) * invY;
+      const ty2 = (topY - origin.y) * invY;
+      tmin = Math.max(tmin, Math.min(ty1, ty2));
+      tmax = Math.min(tmax, Math.max(ty1, ty2));
+      if (tmax < Math.max(0, tmin) || tmin >= closest) continue;
+
+      const tStart = Math.max(0.2, tmin);
+      const tEnd = Math.min(closest, tmax);
+      const step = 1.6;
+      const sector = (Math.PI * 2) / m.sides;
+      const cosHalf = Math.cos(sector * 0.5);
+      for (let t = tStart; t <= tEnd; t += step) {
+        const px = origin.x + dir.x * t;
+        const py = origin.y + dir.y * t;
+        const pz = origin.z + dir.z * t;
+        if (py < m.baseY || py >= topY) continue;
+        const rAtY = m.baseRadius * ((topY - py) / m.height);
+        const dx = px - m.x;
+        const dz = pz - m.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > rAtY) continue;
+        const rawAngle = Math.atan2(dx, dz) - m.rotY;
+        const wrapped = ((rawAngle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+        const fromMid = wrapped - (Math.floor(wrapped / sector) + 0.5) * sector;
+        const polyR = (rAtY * cosHalf) / Math.max(0.5, Math.cos(fromMid));
+        if (dist <= polyR) {
+          let inTunnel = false;
+          if (m.tunnels) {
+            for (let k = 0; k < m.tunnels.length; k++) {
+              if (this.isInsideTunnelCutout(px, pz, py, m.tunnels[k])) {
+                inTunnel = true;
+                break;
+              }
+            }
+          }
+          if (!inTunnel) {
+            closest = t;
+            break;
+          }
+        }
+      }
+    }
+
     return closest;
   }
 

@@ -196,18 +196,47 @@ function createSidewalkTexture(): THREE.CanvasTexture {
 
 function createGrassTexture(): THREE.CanvasTexture {
   const [c, ctx] = makeCanvas(512, 512);
-  ctx.fillStyle = '#2d6e41';
+  ctx.fillStyle = '#2d6a3e';
   ctx.fillRect(0, 0, 512, 512);
-  // Subtle mowed lawn stripes
-  ctx.fillStyle = 'rgba(72, 152, 86, 0.14)';
-  for (let x = 0; x < 512; x += 64) {
-    ctx.fillRect(x, 0, 32, 512);
+
+  // Seamless organic meadow patches (wrapped across all 9 tile neighbors -> zero tile seams or flicker)
+  let seed = 41827;
+  const rnd = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  for (let i = 0; i < 42; i++) {
+    const cx = rnd() * 512;
+    const cy = rnd() * 512;
+    const r = 34 + rnd() * 68;
+    const lighter = rnd() > 0.45;
+    const col = lighter ? 'rgba(72, 142, 78, 0.16)' : 'rgba(22, 62, 34, 0.18)';
+    for (let ox = -512; ox <= 512; ox += 512) {
+      for (let oy = -512; oy <= 512; oy += 512) {
+        const px = cx + ox;
+        const py = cy + oy;
+        if (px + r < 0 || px - r > 512 || py + r < 0 || py - r > 512) continue;
+        const g = ctx.createRadialGradient(px, py, 2, px, py, r);
+        g.addColorStop(0, col);
+        g.addColorStop(1, 'rgba(45, 106, 62, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(px, py, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
   }
-  for (let i = 0; i < 6000; i++) {
-    ctx.fillStyle = Math.random() > 0.5 ? 'rgba(92,175,98,0.24)' : 'rgba(18,56,28,0.28)';
-    ctx.fillRect(Math.random() * 512, Math.random() * 512, 3, 5);
+
+  // Soft anti-aliased grass tufts (low aliasing -> crisp at grazing angles without shimmering)
+  for (let i = 0; i < 2400; i++) {
+    const gx = rnd() * 512;
+    const gy = rnd() * 512;
+    const w = 3 + rnd() * 4;
+    const h = 4 + rnd() * 6;
+    ctx.fillStyle = rnd() > 0.48 ? 'rgba(84, 158, 88, 0.18)' : 'rgba(20, 58, 30, 0.20)';
+    ctx.fillRect(gx, gy, w, h);
   }
-  return configureTex(c, 6, 6);
+  return configureTex(c, 1, 1);
 }
 
 function createSandTexture(): THREE.CanvasTexture {
@@ -777,13 +806,13 @@ export function createTextureLibrary(): TextureLibrary {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = '900 46px "Inter", "Segoe UI", sans-serif';
-    ctx.fillText(text, 256, subtext ? 64 : 82);
+    ctx.fillText(text, 256, subtext ? 64 : 82, 468);
 
     if (subtext) {
       ctx.shadowBlur = 0;
       ctx.fillStyle = '#e2e8f0';
       ctx.font = '700 22px "Inter", "Segoe UI", sans-serif';
-      ctx.fillText(subtext, 256, 120);
+      ctx.fillText(subtext, 256, 120, 468);
     }
     return configureTex(c);
   };
