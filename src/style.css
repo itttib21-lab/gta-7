@@ -3369,6 +3369,189 @@ body {
   color: #fca5a5;
 }
 
+/* === INTERACTIVE GYM WORKOUT HUD === */
+.gym-workout-hud {
+  pointer-events: auto;
+  width: min(520px, 92vw);
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: linear-gradient(160deg, rgba(9, 14, 26, 0.92), rgba(15, 23, 42, 0.94));
+  border: 1.5px solid rgba(16, 185, 129, 0.58);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.55), 0 0 24px rgba(16, 185, 129, 0.2);
+  backdrop-filter: blur(10px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gym-hud-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.gym-hud-title {
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 0.6px;
+  color: #ecfdf5;
+  text-transform: uppercase;
+}
+
+.gym-hud-badges {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.gym-hud-metric,
+.gym-hud-combo {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  color: #e2e8f0;
+}
+
+.gym-hud-combo.hot {
+  background: rgba(245, 158, 11, 0.24);
+  border-color: rgba(251, 191, 36, 0.8);
+  color: #fde68a;
+}
+
+.gym-hud-feedback {
+  font-size: 12px;
+  font-weight: 800;
+  color: #6ee7b7;
+  text-align: center;
+  min-height: 17px;
+}
+
+.gym-hud-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.gym-hud-bar-row {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  align-items: center;
+  gap: 8px;
+}
+
+.gym-bar-k {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  color: #94a3b8;
+}
+
+.gym-bar-track {
+  height: 11px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.95);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  overflow: hidden;
+}
+
+.gym-bar-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  transition: width 0.06s linear;
+}
+
+.gym-bar-fill.effort {
+  background: linear-gradient(90deg, #10b981, #22d3ee, #facc15);
+  box-shadow: 0 0 12px rgba(34, 211, 238, 0.55);
+}
+
+.gym-bar-fill.stamina {
+  background: linear-gradient(90deg, #38bdf8, #818cf8);
+}
+
+.gym-bar-fill.stamina.exhausted {
+  background: linear-gradient(90deg, #ef4444, #f97316);
+}
+
+.gym-hud-phys {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.gym-phys-lbl {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #cbd5e1;
+  margin-bottom: 3px;
+}
+
+.gym-hud-actions {
+  display: grid;
+  grid-template-columns: 1.5fr 0.9fr 0.9fr;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.gym-btn-pump,
+.gym-btn-sub,
+.gym-btn-exit {
+  border: none;
+  border-radius: 10px;
+  padding: 9px 10px;
+  font-weight: 900;
+  font-size: 12px;
+  cursor: pointer;
+  transition: transform 0.08s ease, filter 0.15s ease;
+}
+
+.gym-btn-pump {
+  background: linear-gradient(135deg, #10b981, #06b6d4);
+  color: #03141a;
+  box-shadow: 0 4px 16px rgba(16, 185, 129, 0.45);
+}
+
+.gym-btn-pump:active {
+  transform: scale(0.96);
+}
+
+.gym-btn-pump:disabled {
+  background: #475569;
+  color: #cbd5e1;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.gym-btn-sub {
+  background: rgba(30, 41, 59, 0.92);
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  color: #bae6fd;
+}
+
+.gym-btn-exit {
+  background: rgba(127, 29, 29, 0.72);
+  border: 1px solid rgba(248, 113, 113, 0.55);
+  color: #fecaca;
+}
+
+@media (max-width: 600px) {
+  .gym-hud-actions {
+    grid-template-columns: 1fr 1fr;
+  }
+  .gym-btn-pump {
+    grid-column: 1 / -1;
+    padding: 12px;
+    font-size: 14px;
+  }
+}
+
 /* === LANGUAGE SWITCHER (RU <-> EN) === */
 .menu-top-row {
   display: flex;

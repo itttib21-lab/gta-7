@@ -42,7 +42,7 @@ import {
   WorldPickup,
 } from './entities';
 import { HudManager } from './hud';
-import { InteriorManager } from './interiors';
+import { GymExerciseType, GymStationAnchor, InteriorManager } from './interiors';
 import { MinimapRenderer } from './minimap';
 import { MissionHost, MissionManager } from './missions';
 import {
@@ -375,6 +375,32 @@ export class Game {
   private waterWarnCooldown = 0;
   private gymWorkoutTimer = 0;
   private sprintFatBurnAcc = 0;
+  // Active Interactive Gym Equipment Workout State!
+  private activeGymWorkout: {
+    exercise: GymExerciseType;
+    returnX: number;
+    returnZ: number;
+    returnYaw: number;
+    savedWeapon: WeaponId;
+    anchor: GymStationAnchor;
+    weightTier: 0 | 1 | 2;
+    progress: number;
+    visualProgress: number;
+    peakHoldTimer: number;
+    stamina: number;
+    exhausted: boolean;
+    reps: number;
+    distanceAcc: number;
+    boxingAcc: number;
+    combo: number;
+    comboDecayTimer: number;
+    strikeIndex: number;
+    treadmillPace: number;
+    muscleGained: number;
+    fatBurned: number;
+    feedback: string;
+    feedbackColor: string;
+  } | null = null;
 
   // Dialogue queue
   private dialogueQueue: DialogueLine[] = [];
@@ -681,6 +707,9 @@ export class Game {
       onExitInteriorRoom: () => this.exitBuildingRoom(),
       onInteriorAction: (action, payload) => this.handleInteriorAction(action, payload),
       onInteractButtonClick: () => this.handleContextualInteract(),
+      onGymPump: () => this.pumpGymWorkout(),
+      onGymCycleWeight: () => this.cycleGymWeight(),
+      onGymExit: () => this.stopGymWorkout(),
       onOpenMultiplayer: () => this.openMultiplayerPanel(),
       onCloseMultiplayer: () => this.closeMultiplayerPanel(),
       onMpConnect: (opts) => this.connectMultiplayer(opts),
@@ -1374,6 +1403,9 @@ export class Game {
   }
 
   private forceExitInteriorImmediate(): void {
+    if (this.activeGymWorkout) {
+      this.stopGymWorkout(true);
+    }
     if (!this.interiors.isInside()) return;
     const out = this.interiors.exit();
     this.hud.setIndoorBanner(null);
@@ -1428,6 +1460,7 @@ export class Game {
       wantedLevel: this.wantedLevel,
       fat: this.player.fat,
       muscle: this.player.muscle,
+      gymTank: this.player.wearingGymTank,
       physiqueLabel: phys.statusLabel,
       physiqueBuffs: phys.buffs,
       physiqueDebuffs: phys.debuffs,
@@ -1620,34 +1653,23 @@ export class Game {
       return msg;
     }
 
-    if (action === 'gym_train' && payload) {
-      const gymMenu: Record<
-        string,
-        { cost: number; muscle: number; fat: number; spec: number; label: string }
-      > = {
-        treadmill: { cost: 20, muscle: 3, fat: -18, spec: 15, label: '🏃 Беговая дорожка' },
-        bench: { cost: 25, muscle: 16, fat: -8, spec: 10, label: '🏋️ Жим штанги' },
-        dumbbells: { cost: 20, muscle: 12, fat: -6, spec: 10, label: '💪 Гантели на бицепс' },
-        boxing: { cost: 30, muscle: 14, fat: -10, spec: 25, label: '🥊 Боксёрская груша' },
-      };
-      const ex = gymMenu[payload];
-      if (!ex) return;
-      if (this.cash < ex.cost) return `Недостаточно средств (нужно $${ex.cost})`;
-      this.cash -= ex.cost;
-      this.player.setPhysique(this.player.fat + ex.fat, this.player.muscle + ex.muscle);
-      this.player.specialMeter = Math.min(100, this.player.specialMeter + ex.spec);
-      this.gymWorkoutTimer = 1.9;
+    if (action === 'gym_tank_toggle') {
+      const next = !this.player.wearingGymTank;
+      this.player.setGymTank(next, true);
       this.audio.playPickup();
-      this.audio.playWeaponSound('fists');
-      this.particles.spawnBurst(this.player.x, 1.35, this.player.z, 0x10b981, 14, 3.8, 0.55, 6, 0.25);
-      this.saveProgress();
       this.hud.refreshInteriorState(this.getInteriorStateSnapshot());
-
-      const phys = this.player.getPhysiqueModifiers();
-      const buffNote = phys.buffs.length > 0 ? ` • Бафы: ${phys.buffs.slice(0, 2).join(', ')}` : '';
-      const msg = `${ex.label}! 💪 Мышцы: ${Math.round(this.player.muscle)}% • 🍔 Живот: ${Math.round(this.player.fat)}%${buffNote}`;
-      this.hud.showToast(msg, '#10b981');
+      const msg = next
+        ? '👕 Спортивная майка надета — теперь твои 3D-мышцы и бицепсы видны на улицах города!'
+        : '🧥 Вернули обычную куртку героя!';
+      this.hud.showToast(msg, '#38bdf8');
       return msg;
+    }
+
+    if (action === 'gym_train' && payload) {
+      const ex = payload as GymExerciseType;
+      if (ex !== 'bench' && ex !== 'dumbbells' && ex !== 'treadmill' && ex !== 'boxing') return;
+      this.startGymWorkout(ex);
+      return;
     }
 
     if (action === 'rob_store' && payload) {
@@ -4124,6 +4146,11 @@ export class Game {
           this.closeSettingsPanel();
           return;
         }
+        if (this.activeGymWorkout) {
+          e.preventDefault();
+          this.stopGymWorkout();
+          return;
+        }
         if (this.mode === 'phone') this.setMode('playing');
         else if (this.mode === 'playing') this.setMode('paused');
         else if (this.mode === 'paused') this.setMode('playing');
@@ -4185,6 +4212,27 @@ export class Game {
 
       if (this.mode !== 'playing') return;
       this.audio.unlock();
+
+      // Active Interactive Gym Equipment Controls!
+      if (this.activeGymWorkout) {
+        if (code === 'Space' || (code === 'KeyW' && this.activeGymWorkout.exercise === 'treadmill')) {
+          e.preventDefault();
+          if (!e.repeat) this.pumpGymWorkout();
+          this.keys.add(code);
+          return;
+        }
+        if (code === 'KeyQ') {
+          e.preventDefault();
+          this.cycleGymWeight();
+          return;
+        }
+        if (code === 'KeyF' || code === 'KeyE' || code === 'Backspace') {
+          e.preventDefault();
+          this.stopGymWorkout();
+          return;
+        }
+        return;
+      }
 
       // Context-sensitive E / G for Buildings, Street Props (ATM/Vending/Gas/Bench/Payphone), NPCs & Interiors!
       if (code === 'KeyG' || code === 'KeyE') {
@@ -4276,6 +4324,12 @@ export class Game {
     canvas.addEventListener('mousedown', (e) => {
       if (this.mode !== 'playing') return;
       this.audio.unlock();
+      if (this.activeGymWorkout) {
+        if (e.button === 0) {
+          this.pumpGymWorkout();
+        }
+        return;
+      }
       if (e.button === 0) {
         this.mouseDown = true;
         if (!this.isPointerLocked && !this.player.vehicle) {
@@ -6332,7 +6386,472 @@ export class Game {
     }
   }
 
+  // ==========================================
+  // INTERACTIVE 3D GYM WORKOUT SYSTEM (FREE REAL TRAINING ON ALL 4 MACHINES!)
+  // ==========================================
+
+  private getGymExerciseMeta(exercise: GymExerciseType, weightTier: 0 | 1 | 2): {
+    title: string;
+    actionLabel: string;
+    metricLabel: string;
+    weightLabel: string;
+    startHint: string;
+  } {
+    if (exercise === 'bench') {
+      const weights = ['60 кг (Лёгкий)', '100 кг (Средний)', '150 кг (Титан)'];
+      return {
+        title: '🏋️ ЖИМ ШТАНГИ ЛЁЖА',
+        actionLabel: '💪 ЖАТЬ! [ПРОБЕЛ / ЛКМ]',
+        metricLabel: 'ПОВТОРЫ',
+        weightLabel: weights[weightTier],
+        startHint: 'Быстро жми [ПРОБЕЛ] или [ЛКМ], чтобы выжать штангу вверх! [Q] — сменить вес',
+      };
+    }
+    if (exercise === 'dumbbells') {
+      const weights = ['16 кг (Разминка)', '28 кг (Памп)', '42 кг (Зверь)'];
+      return {
+        title: '💪 ГАНТЕЛИ НА БИЦЕПС',
+        actionLabel: '💪 ПОДНЯТЬ! [ПРОБЕЛ / ЛКМ]',
+        metricLabel: 'ПОВТОРЫ',
+        weightLabel: weights[weightTier],
+        startHint: 'Жми [ПРОБЕЛ] / [ЛКМ] — качай бицепсы и силу удара! [Q] — вес гантелей',
+      };
+    }
+    if (exercise === 'treadmill') {
+      const modes = ['Трусца', 'Кардио-темп', 'Спринт ×1.6'];
+      return {
+        title: '🏃 БЕГОВАЯ ДОРОЖКА',
+        actionLabel: '🏃 БЕЖАТЬ! [ПРОБЕЛ / W]',
+        metricLabel: 'ДИСТАНЦИЯ',
+        weightLabel: modes[weightTier],
+        startHint: 'Держи ритм [ПРОБЕЛ] / [W] / [ЛКМ] — сжигай живот в реальном времени!',
+      };
+    }
+    const modes = ['Спарринг', 'Ринг-темп', 'Нокаут'];
+    return {
+      title: '🥊 БОКСЁРСКАЯ ГРУША',
+      actionLabel: '🥊 УДАР! [ПРОБЕЛ / ЛКМ]',
+      metricLabel: 'УДАРЫ',
+      weightLabel: modes[weightTier],
+      startHint: 'Бей комбо [ПРОБЕЛ] / [ЛКМ]: Джеб → Кросс → Хук → Апперкот!',
+    };
+  }
+
+  private startGymWorkout(exercise: GymExerciseType): void {
+    if (!this.interiors.isInside() || this.interiors.activeBuilding?.type !== 'gym') return;
+    if (this.activeGymWorkout) {
+      this.stopGymWorkout(true);
+    }
+
+    // Close gym menu modal if launched from Coach Dima
+    if (this.mode === 'interior') {
+      this.hud.closeInterior();
+      this.setMode('playing');
+    }
+    this.exitPointerLock();
+    this.keys.clear();
+    this.mouseDown = false;
+    this.gymWorkoutTimer = 0;
+
+    const anchor = this.interiors.getGymStationAnchor(exercise);
+    const defaultTier: 0 | 1 | 2 = this.player.muscle >= 65 ? 2 : this.player.muscle >= 30 ? 1 : 0;
+    const meta = this.getGymExerciseMeta(exercise, defaultTier);
+
+    this.activeGymWorkout = {
+      exercise,
+      returnX: this.player.x,
+      returnZ: this.player.z,
+      returnYaw: this.player.yaw,
+      savedWeapon: this.player.weapon,
+      anchor,
+      weightTier: defaultTier,
+      progress: exercise === 'treadmill' ? 0.25 : 0,
+      visualProgress: 0,
+      peakHoldTimer: 0,
+      stamina: 100,
+      exhausted: false,
+      reps: 0,
+      distanceAcc: 0,
+      boxingAcc: 0,
+      combo: 1,
+      comboDecayTimer: 0,
+      strikeIndex: 0,
+      treadmillPace: exercise === 'treadmill' ? 0.3 : 0,
+      muscleGained: 0,
+      fatBurned: 0,
+      feedback: meta.startHint,
+      feedbackColor: '#6ee7b7',
+    };
+
+    // Put player on equipment, switch to bare-arm gym tank & equip matching 3D gear!
+    this.player.selectWeapon('fists');
+    this.player.setGymTankVisual(true);
+    this.player.setBarbellWeightTier(defaultTier);
+    this.player.setGymGear(
+      exercise === 'bench'
+        ? 'barbell'
+        : exercise === 'dumbbells'
+        ? 'dumbbells'
+        : exercise === 'boxing'
+        ? 'gloves'
+        : 'none'
+    );
+    this.interiors.setGymMarkersVisible(false);
+    if (exercise === 'bench') {
+      this.interiors.setGymBenchBarbellVisible(false);
+    }
+    if (exercise === 'treadmill') {
+      this.interiors.setGymTreadmillSpeed(2.0);
+    }
+
+    this.player.x = anchor.x;
+    this.player.y = anchor.y;
+    this.player.z = anchor.z;
+    this.player.yaw = anchor.yaw;
+    this.player.rootGroup.position.set(anchor.x, anchor.y, anchor.z);
+    this.player.rootGroup.rotation.set(0, anchor.yaw, 0);
+
+    this.audio.playUiClick();
+    this.syncGymWorkoutHud();
+  }
+
+  private cycleGymWeight(): void {
+    const w = this.activeGymWorkout;
+    if (!w) return;
+    w.weightTier = ((w.weightTier + 1) % 3) as 0 | 1 | 2;
+    this.player.setBarbellWeightTier(w.weightTier);
+    const meta = this.getGymExerciseMeta(w.exercise, w.weightTier);
+    w.feedback = `⚖️ Режим: ${meta.weightLabel}!`;
+    w.feedbackColor = '#38bdf8';
+    this.audio.playUiClick();
+    this.syncGymWorkoutHud();
+  }
+
+  private pumpGymWorkout(): void {
+    const w = this.activeGymWorkout;
+    if (!w || !this.player.alive) return;
+    if (w.exhausted) {
+      w.feedback = '😮‍💨 Дай мышцам 1 секунду передышки!';
+      w.feedbackColor = '#fbbf24';
+      this.syncGymWorkoutHud();
+      return;
+    }
+
+    const tierMul = [0.85, 1.15, 1.55][w.weightTier];
+    const musclePower = 1 + (this.player.muscle / 100) * 0.45;
+
+    if (w.exercise === 'bench' || w.exercise === 'dumbbells') {
+      if (w.peakHoldTimer > 0.04) return;
+      const stepGain = [0.35, 0.27, 0.21][w.weightTier] * musclePower;
+      const stamCost = [6.5, 9.5, 13.0][w.weightTier];
+      w.progress = Math.min(1, w.progress + stepGain);
+      w.stamina = Math.max(0, w.stamina - stamCost);
+      this.screenShake = Math.max(this.screenShake, 0.045);
+
+      if (w.progress >= 0.995) {
+        w.progress = 1;
+        w.peakHoldTimer = 0.2;
+        w.reps += 1;
+        w.strikeIndex += 1;
+        w.combo = Math.min(3, w.comboDecayTimer > 0 ? w.combo + 1 : 1);
+        w.comboDecayTimer = 4.6;
+        const comboMul = 1 + (w.combo - 1) * 0.22;
+        const dMus = (w.exercise === 'bench' ? 2.5 : 2.2) * tierMul * comboMul;
+        const dFat = (w.exercise === 'bench' ? 1.0 : 0.85) * tierMul;
+        const prevM = this.player.muscle;
+        const prevF = this.player.fat;
+        this.player.setPhysique(prevF - dFat, prevM + dMus);
+        this.player.specialMeter = Math.min(100, this.player.specialMeter + 3.5);
+        w.muscleGained += Math.max(0, this.player.muscle - prevM);
+        w.fatBurned += Math.max(0, prevF - this.player.fat);
+
+        this.audio.playPickup();
+        this.screenShake = Math.max(this.screenShake, 0.14);
+        this.particles.spawnBurst(
+          this.player.x,
+          w.exercise === 'bench' ? 1.15 : 1.24,
+          this.player.z,
+          0x10b981,
+          10,
+          2.2,
+          0.14,
+          2.6,
+          0.34
+        );
+        w.feedback = `🔥 ПОВТОР #${w.reps}! +${dMus.toFixed(1)}% мышц (ПАМП ×${w.combo})`;
+        w.feedbackColor = '#4ade80';
+      } else {
+        this.audio.playUiClick();
+        w.feedback = w.exercise === 'bench' ? '💪 Выжимаем вверх! Ещё!' : '💪 Тяни на бицепс до пика!';
+        w.feedbackColor = '#38bdf8';
+      }
+
+      if (w.stamina <= 0.5) {
+        w.exhausted = true;
+        w.feedback = '😮‍💨 Выносливость на нуле — передышка 1.5 сек!';
+        w.feedbackColor = '#f97316';
+      }
+      this.syncGymWorkoutHud();
+      return;
+    }
+
+    if (w.exercise === 'treadmill') {
+      const paceBoost = [0.24, 0.28, 0.34][w.weightTier];
+      w.treadmillPace = Math.min(1.35, w.treadmillPace + paceBoost);
+      w.stamina = Math.max(0, w.stamina - (2.6 + w.weightTier * 1.1));
+      if (w.stamina <= 0.5) {
+        w.exhausted = true;
+        w.feedback = '😮‍💨 Переведи дыхание на секунду!';
+        w.feedbackColor = '#f97316';
+      } else if (w.treadmillPace >= 0.72) {
+        w.feedback = '🔥 ОПТИМАЛЬНЫЙ КАРДИО-ТЕМП — ЖИР ГОРИТ ×1.5!';
+        w.feedbackColor = '#4ade80';
+      } else {
+        w.feedback = '🏃 Разгоняй темп бега! [ПРОБЕЛ / W]';
+        w.feedbackColor = '#38bdf8';
+      }
+      this.syncGymWorkoutHud();
+      return;
+    }
+
+    // Punching bag 4-strike combo!
+    if (w.progress > 0.08 && w.progress < 0.52) return; // short punch cooldown
+    w.strikeIndex = (w.strikeIndex + 1) % 4;
+    w.progress = 0.01;
+    w.reps += 1;
+    w.boxingAcc += 1;
+    w.combo = Math.min(3, w.comboDecayTimer > 0 ? w.combo + 1 : 1);
+    w.comboDecayTimer = 2.8;
+    w.stamina = Math.max(0, w.stamina - (5.5 + w.weightTier * 1.8));
+
+    const strikeNames = ['ЛЕВЫЙ ДЖЕБ!', 'ПРАВЫЙ КРОСС!', 'МОЩНЫЙ ХУК!', 'ВЗРЫВНОЙ АППЕРКОТ!'];
+    const isFinisher = w.strikeIndex === 3;
+    const hitPower = (0.85 + w.weightTier * 0.32) * (isFinisher ? 1.45 : 1.0);
+    const sideDir = w.strikeIndex === 2 ? 1.35 : w.strikeIndex === 3 ? -0.9 : 0.25;
+    this.interiors.kickGymPunchingBag(hitPower, sideDir);
+    this.audio.playWeaponSound('fists');
+    this.screenShake = Math.max(this.screenShake, isFinisher ? 0.2 : 0.11);
+
+    const hp = w.anchor.hitPoint;
+    if (hp) {
+      this.particles.spawnBurst(
+        hp.x,
+        hp.y,
+        hp.z,
+        isFinisher ? 0xfacc15 : 0xef4444,
+        isFinisher ? 14 : 8,
+        3.4,
+        0.35,
+        5,
+        0.18
+      );
+    }
+
+    if (w.boxingAcc >= 3 || isFinisher) {
+      w.boxingAcc = 0;
+      const comboMul = 1 + (w.combo - 1) * 0.22;
+      const dMus = 1.9 * tierMul * comboMul;
+      const dFat = 1.45 * tierMul;
+      const prevM = this.player.muscle;
+      const prevF = this.player.fat;
+      this.player.setPhysique(prevF - dFat, prevM + dMus);
+      this.player.specialMeter = Math.min(100, this.player.specialMeter + 5);
+      w.muscleGained += Math.max(0, this.player.muscle - prevM);
+      w.fatBurned += Math.max(0, prevF - this.player.fat);
+      if (isFinisher) this.audio.playPickup();
+      w.feedback = `🥊 ${strikeNames[w.strikeIndex]} +${dMus.toFixed(1)}% мышц, -${dFat.toFixed(1)}% жира!`;
+      w.feedbackColor = isFinisher ? '#facc15' : '#4ade80';
+    } else {
+      w.feedback = `🥊 ${strikeNames[w.strikeIndex]} (Серия ×${w.combo})`;
+      w.feedbackColor = '#fb7185';
+    }
+
+    if (w.stamina <= 0.5) {
+      w.exhausted = true;
+      w.feedback = '😮‍💨 Руки забились — передышка 1.5 сек!';
+      w.feedbackColor = '#f97316';
+    }
+    this.syncGymWorkoutHud();
+  }
+
+  private stopGymWorkout(silent = false): void {
+    const w = this.activeGymWorkout;
+    if (!w) return;
+    this.activeGymWorkout = null;
+
+    this.interiors.setGymMarkersVisible(true);
+    this.interiors.setGymBenchBarbellVisible(true);
+    this.interiors.setGymTreadmillSpeed(0);
+    this.player.setGymGear('none');
+    this.player.setGymTankVisual(this.player.wearingGymTank);
+    this.player.selectWeapon(w.savedWeapon);
+
+    // Return player safely to standing floor next to the machine & reset body transforms
+    this.player.x = w.returnX;
+    this.player.y = 0;
+    this.player.z = w.returnZ;
+    this.player.yaw = w.returnYaw;
+    this.player.rootGroup.position.set(w.returnX, 0, w.returnZ);
+    this.player.rootGroup.rotation.set(0, w.returnYaw, 0);
+    this.player.rig.body.position.set(0, 0, 0);
+    this.player.rig.body.rotation.set(0, 0, 0);
+    this.hud.updateGymWorkoutHud(null);
+
+    if (!silent) {
+      this.audio.playUiClick();
+      if (w.muscleGained >= 0.4 || w.fatBurned >= 0.4) {
+        const phys = this.player.getPhysiqueModifiers();
+        const buffNote = phys.buffs.length > 0 ? ` • ${phys.buffs[0]}` : '';
+        this.hud.showToast(
+          `🏆 Подход завершён! +${w.muscleGained.toFixed(1)}% мышц, -${w.fatBurned.toFixed(1)}% живота${buffNote}`,
+          '#10b981'
+        );
+        this.saveProgress();
+      }
+    }
+  }
+
+  private updateGymWorkout(dt: number): void {
+    const w = this.activeGymWorkout;
+    if (!w) return;
+
+    // Keep player pinned cleanly on the station anchor
+    this.player.x = w.anchor.x;
+    this.player.y = w.anchor.y;
+    this.player.z = w.anchor.z;
+    this.player.yaw = w.anchor.yaw;
+    this.player.rootGroup.position.set(w.anchor.x, w.anchor.y, w.anchor.z);
+    this.player.rootGroup.rotation.set(0, w.anchor.yaw, 0);
+
+    // Combo decay
+    if (w.comboDecayTimer > 0) {
+      w.comboDecayTimer = Math.max(0, w.comboDecayTimer - dt);
+      if (w.comboDecayTimer === 0) w.combo = 1;
+    }
+
+    // Stamina recovery (pauses smoothly for ~1.4s when exhausted!)
+    const stamRegen = w.exhausted ? 28 : 19;
+    w.stamina = Math.min(100, w.stamina + stamRegen * dt);
+    if (w.exhausted && w.stamina >= 40) {
+      w.exhausted = false;
+      w.feedback = '💪 Силы восстановились — жми дальше!';
+      w.feedbackColor = '#6ee7b7';
+    }
+
+    let pose: 'gym_bench' | 'gym_dumbbells' | 'gym_treadmill' | 'gym_boxing' = 'gym_bench';
+    let strain = 0;
+
+    if (w.exercise === 'bench' || w.exercise === 'dumbbells') {
+      pose = w.exercise === 'bench' ? 'gym_bench' : 'gym_dumbbells';
+      if (w.peakHoldTimer > 0) {
+        w.peakHoldTimer = Math.max(0, w.peakHoldTimer - dt);
+        if (w.peakHoldTimer === 0) {
+          w.progress = 0; // smoothly lower weight back down for next rep!
+        }
+      } else if (w.progress > 0) {
+        // Real gravity resistance pulls the heavy weight smoothly back down if player stops pressing!
+        const gravityPull = [0.28, 0.42, 0.56][w.weightTier];
+        w.progress = Math.max(0, w.progress - gravityPull * dt);
+      }
+      const smoothRate = w.peakHoldTimer > 0 ? 18 : 10.5;
+      w.visualProgress += (w.progress - w.visualProgress) * Math.min(1, dt * smoothRate);
+      strain = w.weightTier * 0.45 + (1 - w.stamina / 100) * 0.4;
+    } else if (w.exercise === 'treadmill') {
+      pose = 'gym_treadmill';
+      // Holding W gently sustains jogging; tapping Space/LMB sprints!
+      if (!w.exhausted && (this.keys.has('KeyW') || this.keys.has('ArrowUp'))) {
+        w.treadmillPace = Math.min(0.95, w.treadmillPace + dt * 0.62);
+      }
+      w.treadmillPace = Math.max(0.18, w.treadmillPace - dt * 0.42);
+      w.visualProgress += (w.treadmillPace - w.visualProgress) * Math.min(1, dt * 7);
+      w.progress = Math.min(1, w.treadmillPace / 1.25);
+      this.interiors.setGymTreadmillSpeed(w.visualProgress * 10);
+
+      // Accumulate real distance & burn belly fat every 10 meters!
+      const metersPerSec = w.visualProgress * 5.6;
+      w.distanceAcc += metersPerSec * dt;
+      w.reps = Math.floor(w.reps + metersPerSec * dt * 0); // keep reps synced cleanly below
+      if (w.distanceAcc >= 10) {
+        w.distanceAcc -= 10;
+        w.reps += 10;
+        const zoneMul = w.treadmillPace >= 0.72 ? 1.45 : 1.0;
+        const tierMul = [0.85, 1.15, 1.5][w.weightTier];
+        const dFat = 2.6 * zoneMul * tierMul;
+        const dMus = 0.65 * tierMul;
+        const prevM = this.player.muscle;
+        const prevF = this.player.fat;
+        this.player.setPhysique(prevF - dFat, prevM + dMus);
+        this.player.specialMeter = Math.min(100, this.player.specialMeter + 4.5);
+        w.muscleGained += Math.max(0, this.player.muscle - prevM);
+        w.fatBurned += Math.max(0, prevF - this.player.fat);
+        w.combo = w.treadmillPace >= 0.72 ? Math.min(3, w.combo + 1) : 1;
+        w.comboDecayTimer = 4.0;
+        this.audio.playPickup();
+        this.particles.spawnBurst(this.player.x, 1.35, this.player.z, 0x38bdf8, 8, 2.2, 0.14, 2.6, 0.32);
+        w.feedback = `🔥 ${w.reps} м! -${dFat.toFixed(1)}% живота, +${dMus.toFixed(1)}% мышц!`;
+        w.feedbackColor = '#38bdf8';
+      }
+    } else {
+      pose = 'gym_boxing';
+      if (w.progress > 0) {
+        w.progress += dt * 4.4;
+        if (w.progress >= 1) w.progress = 0;
+      }
+      w.visualProgress = w.progress;
+    }
+
+    this.player.rig.animate(
+      dt,
+      w.exercise === 'treadmill' ? w.visualProgress * 8 : 0,
+      false,
+      0,
+      pose,
+      w.visualProgress,
+      strain,
+      w.strikeIndex
+    );
+    this.syncGymWorkoutHud();
+  }
+
+  private syncGymWorkoutHud(): void {
+    const w = this.activeGymWorkout;
+    if (!w) {
+      this.hud.updateGymWorkoutHud(null);
+      return;
+    }
+    const meta = this.getGymExerciseMeta(w.exercise, w.weightTier);
+    const metricVal =
+      w.exercise === 'treadmill'
+        ? `${w.reps + Math.floor(w.distanceAcc)} м`
+        : `${w.reps}`;
+    this.hud.updateGymWorkoutHud({
+      active: true,
+      exercise: w.exercise,
+      title: meta.title,
+      actionLabel: meta.actionLabel,
+      metricLabel: meta.metricLabel,
+      metricValue: metricVal,
+      progress: w.exercise === 'boxing' ? Math.min(1, w.boxingAcc / 3) : w.visualProgress,
+      stamina: w.stamina,
+      exhausted: w.exhausted,
+      combo: w.combo,
+      weightLabel: meta.weightLabel,
+      muscle: this.player.muscle,
+      fat: this.player.fat,
+      muscleGained: w.muscleGained,
+      fatBurned: w.fatBurned,
+      feedback: w.feedback,
+      feedbackColor: w.feedbackColor,
+    });
+  }
+
   private updatePlayerOnFoot(dt: number): void {
+    // 0. Interactive 3D Gym Workout takes full body & animation control!
+    if (this.activeGymWorkout) {
+      this.updateGymWorkout(dt);
+      return;
+    }
+
     // 1. Multi-stage Animated Carjacking Sequence takes full body control
     if (this.carjackState) {
       this.updateCarjackSequence(dt);
@@ -8223,6 +8742,29 @@ export class Game {
 
   private updateCamera(dt: number): void {
     const insideRoom = this.interiors.isInside();
+    if (this.activeGymWorkout && insideRoom) {
+      const a = this.activeGymWorkout.anchor;
+      const sway = Math.sin(this.elapsed * 0.75) * 0.08;
+      const desiredGymPos = new THREE.Vector3(a.camPos.x + sway, a.camPos.y + Math.cos(this.elapsed * 0.6) * 0.03, a.camPos.z);
+      const desiredGymLook = a.camLook.clone();
+      if (this.camPos.distanceTo(desiredGymPos) > 18) {
+        this.camPos.copy(desiredGymPos);
+        this.camLook.copy(desiredGymLook);
+      } else {
+        const smoothGym = 1 - Math.exp(-8.5 * dt);
+        this.camPos.lerp(desiredGymPos, smoothGym);
+        this.camLook.lerp(desiredGymLook, smoothGym);
+      }
+      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, Math.min(62, this.settings.fov), Math.min(1, dt * 6));
+      this.camera.updateProjectionMatrix();
+      const shakeAmp = this.settings.screenShake ? this.screenShake : 0;
+      const sx = (Math.random() - 0.5) * shakeAmp;
+      const sy = (Math.random() - 0.5) * shakeAmp;
+      this.camera.position.set(this.camPos.x + sx, this.camPos.y + sy, this.camPos.z);
+      this.camera.lookAt(this.camLook);
+      return;
+    }
+
     const inCar = !!this.player.vehicle;
     const asPassenger = !!this.mpPassenger;
     const isFlying = Boolean(this.player.vehicle?.spec.canFly && this.player.y > 1.5);
@@ -8371,7 +8913,9 @@ export class Game {
     }
 
     let interactPrompt = '';
-    if (this.mpPassenger) {
+    if (this.activeGymWorkout) {
+      interactPrompt = '';
+    } else if (this.mpPassenger) {
       interactPrompt = `🚗 Пассажир у ${this.mpPassenger.driverName} (место #${this.mpPassenger.seatIdx}) • ЛКМ — стрельба из окна • [1–5] — оружие • [F] — выйти`;
     } else if (insideRoom) {
       const st = this.interiors.getNearestStation(this.player.x, this.player.z);
@@ -8549,6 +9093,7 @@ export class Game {
       physique: {
         fat: this.player.fat,
         muscle: this.player.muscle,
+        gymTank: this.player.wearingGymTank,
         ...this.player.getPhysiqueModifiers(),
       },
       clock: this.world.getFormattedClock(),

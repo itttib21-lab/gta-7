@@ -96,6 +96,10 @@ export interface HudCallbacks {
   onExitInteriorRoom: () => void;
   onInteriorAction: (action: string, payload?: string) => string | void;
   onInteractButtonClick: () => void;
+  // Interactive Gym Workout controls
+  onGymPump: () => void;
+  onGymCycleWeight: () => void;
+  onGymExit: () => void;
   // Multiplayer Lobby & Chat
   onOpenMultiplayer: () => void;
   onCloseMultiplayer: () => void;
@@ -116,6 +120,26 @@ export interface HudCallbacks {
   onCloseAchievements: () => void;
   // Language switcher (RU <-> EN)
   onSetLanguage: (lang: GameLanguage) => void;
+}
+
+export interface GymWorkoutHudSnapshot {
+  active: boolean;
+  exercise: 'bench' | 'dumbbells' | 'treadmill' | 'boxing';
+  title: string;
+  actionLabel: string;
+  metricLabel: string;
+  metricValue: string;
+  progress: number;
+  stamina: number;
+  exhausted: boolean;
+  combo: number;
+  weightLabel: string;
+  muscle: number;
+  fat: number;
+  muscleGained: number;
+  fatBurned: number;
+  feedback: string;
+  feedbackColor: string;
 }
 
 const PORTRAITS: Record<CharacterId, { bg: string; accent: string; svg: string }> = {
@@ -194,9 +218,25 @@ export class HudManager {
   private lastWantedInfo: WantedHudState | null = null;
   private lastFat = 12;
   private lastMuscle = 18;
+  private lastGymTank = false;
   private lastPhysiqueLabel = '⚖️ НОРМА';
   private lastPhysiqueBuffs: string[] = [];
   private lastPhysiqueDebuffs: string[] = [];
+  // Interactive Gym Workout HUD DOM
+  private gymWorkoutEl!: HTMLElement;
+  private gymTitleEl!: HTMLElement;
+  private gymMetricEl!: HTMLElement;
+  private gymComboEl!: HTMLElement;
+  private gymFeedbackEl!: HTMLElement;
+  private gymProgressFillEl!: HTMLElement;
+  private gymStaminaFillEl!: HTMLElement;
+  private gymMuscleValEl!: HTMLElement;
+  private gymMuscleFillEl!: HTMLElement;
+  private gymFatValEl!: HTMLElement;
+  private gymFatFillEl!: HTMLElement;
+  private gymPumpBtnEl!: HTMLButtonElement;
+  private gymWeightBtnEl!: HTMLButtonElement;
+  private gymExitBtnEl!: HTMLButtonElement;
   private clockEl!: HTMLElement;
   private timePhaseEl!: HTMLElement;
   private districtEl!: HTMLElement;
@@ -493,6 +533,41 @@ export class HudManager {
             <div class="arrest-track"><div id="arrest-fill" class="arrest-fill"></div></div>
           </div>
           <button id="interact-prompt" class="interact-prompt hidden" type="button"></button>
+          <div id="gym-workout-hud" class="gym-workout-hud hidden">
+            <div class="gym-hud-top">
+              <div id="gym-hud-title" class="gym-hud-title">🏋️ ЖИМ ШТАНГИ ЛЁЖА</div>
+              <div class="gym-hud-badges">
+                <span id="gym-hud-metric" class="gym-hud-metric">ПОВТОРЫ: 0</span>
+                <span id="gym-hud-combo" class="gym-hud-combo">ПАМП ×1</span>
+              </div>
+            </div>
+            <div id="gym-hud-feedback" class="gym-hud-feedback">Жми [ПРОБЕЛ] или [ЛКМ] чтобы выжать штангу!</div>
+            <div class="gym-hud-bars">
+              <div class="gym-hud-bar-row">
+                <span class="gym-bar-k">УСИЛИЕ</span>
+                <div class="gym-bar-track"><div id="gym-prog-fill" class="gym-bar-fill effort"></div></div>
+              </div>
+              <div class="gym-hud-bar-row">
+                <span class="gym-bar-k">СИЛЫ</span>
+                <div class="gym-bar-track"><div id="gym-stam-fill" class="gym-bar-fill stamina"></div></div>
+              </div>
+            </div>
+            <div class="gym-hud-phys">
+              <div class="gym-phys-item">
+                <div class="gym-phys-lbl"><span>💪 Мышцы</span><b id="gym-muscle-val">18%</b></div>
+                <div class="phys-track"><div id="gym-muscle-fill" class="phys-fill muscle" style="width:18%"></div></div>
+              </div>
+              <div class="gym-phys-item">
+                <div class="gym-phys-lbl"><span>🍔 Живот</span><b id="gym-fat-val">12%</b></div>
+                <div class="phys-track"><div id="gym-fat-fill" class="phys-fill fat" style="width:12%"></div></div>
+              </div>
+            </div>
+            <div class="gym-hud-actions">
+              <button id="gym-btn-pump" class="gym-btn-pump" type="button">💪 ЖАТЬ! [ПРОБЕЛ / ЛКМ]</button>
+              <button id="gym-btn-weight" class="gym-btn-sub" type="button">⚖️ 100 кг [Q]</button>
+              <button id="gym-btn-exit" class="gym-btn-exit" type="button">🚪 Закончить [F]</button>
+            </div>
+          </div>
           <div id="dialogue-box" class="dialogue-box hidden"></div>
         </div>
 
@@ -762,6 +837,37 @@ export class HudManager {
     this.nitroFillEl = this.root.querySelector('#nitro-fill')!;
     this.radioBannerEl = this.root.querySelector('#radio-banner')!;
     this.interactPromptEl = this.root.querySelector('#interact-prompt')!;
+    this.gymWorkoutEl = this.root.querySelector('#gym-workout-hud')!;
+    this.gymTitleEl = this.root.querySelector('#gym-hud-title')!;
+    this.gymMetricEl = this.root.querySelector('#gym-hud-metric')!;
+    this.gymComboEl = this.root.querySelector('#gym-hud-combo')!;
+    this.gymFeedbackEl = this.root.querySelector('#gym-hud-feedback')!;
+    this.gymProgressFillEl = this.root.querySelector('#gym-prog-fill')!;
+    this.gymStaminaFillEl = this.root.querySelector('#gym-stam-fill')!;
+    this.gymMuscleValEl = this.root.querySelector('#gym-muscle-val')!;
+    this.gymMuscleFillEl = this.root.querySelector('#gym-muscle-fill')!;
+    this.gymFatValEl = this.root.querySelector('#gym-fat-val')!;
+    this.gymFatFillEl = this.root.querySelector('#gym-fat-fill')!;
+    this.gymPumpBtnEl = this.root.querySelector('#gym-btn-pump') as HTMLButtonElement;
+    this.gymWeightBtnEl = this.root.querySelector('#gym-btn-weight') as HTMLButtonElement;
+    this.gymExitBtnEl = this.root.querySelector('#gym-btn-exit') as HTMLButtonElement;
+
+    this.gymPumpBtnEl.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.cb.onGymPump();
+    });
+    this.gymWeightBtnEl.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.cb.onGymCycleWeight();
+    });
+    this.gymExitBtnEl.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.cb.onGymExit();
+    });
+
     this.dialogueBoxEl = this.root.querySelector('#dialogue-box')!;
     this.toastContainerEl = this.root.querySelector('#toast-container')!;
     this.damageVignetteEl = this.root.querySelector('#damage-vignette')!;
@@ -1121,6 +1227,7 @@ export class HudManager {
       wantedLevel: number;
       fat?: number;
       muscle?: number;
+      gymTank?: boolean;
       physiqueLabel?: string;
       physiqueBuffs?: string[];
       physiqueDebuffs?: string[];
@@ -1139,10 +1246,16 @@ export class HudManager {
     this.lastWantedLevel = state.wantedLevel;
     if (state.fat !== undefined) this.lastFat = state.fat;
     if (state.muscle !== undefined) this.lastMuscle = state.muscle;
+    if (state.gymTank !== undefined) this.lastGymTank = state.gymTank;
     if (state.physiqueLabel !== undefined) this.lastPhysiqueLabel = state.physiqueLabel;
     if (state.physiqueBuffs !== undefined) this.lastPhysiqueBuffs = state.physiqueBuffs;
     if (state.physiqueDebuffs !== undefined) this.lastPhysiqueDebuffs = state.physiqueDebuffs;
     this.renderInterior();
+  }
+
+  public closeInterior(): void {
+    this.activeInteriorBuilding = null;
+    this.interiorModalEl.classList.add('hidden');
   }
 
   public refreshInteriorState(state: {
@@ -1157,6 +1270,7 @@ export class HudManager {
     wantedLevel: number;
     fat?: number;
     muscle?: number;
+    gymTank?: boolean;
     physiqueLabel?: string;
     physiqueBuffs?: string[];
     physiqueDebuffs?: string[];
@@ -1172,6 +1286,7 @@ export class HudManager {
     this.lastWantedLevel = state.wantedLevel;
     if (state.fat !== undefined) this.lastFat = state.fat;
     if (state.muscle !== undefined) this.lastMuscle = state.muscle;
+    if (state.gymTank !== undefined) this.lastGymTank = state.gymTank;
     if (state.physiqueLabel !== undefined) this.lastPhysiqueLabel = state.physiqueLabel;
     if (state.physiqueBuffs !== undefined) this.lastPhysiqueBuffs = state.physiqueBuffs;
     if (state.physiqueDebuffs !== undefined) this.lastPhysiqueDebuffs = state.physiqueDebuffs;
@@ -1470,7 +1585,7 @@ export class HudManager {
         <div class="physique-card gym">
           <div class="phys-head">
             <span class="phys-title">Форма бойца: <b>${this.lastPhysiqueLabel}</b></span>
-            <span class="phys-hint">Качайся — растут 3D-мышцы, сила удара (до +115%), макс HP (+50) и скорость!</span>
+            <span class="phys-hint">Тренируйся сам на тренажёрах БЕСПЛАТНО — растут 3D-мышцы (грудь, плечи, бицепсы, пресс, V-спина), сила удара (+115%) и HP (+50)!</span>
           </div>
           <div class="phys-bars">
             <div class="phys-bar-item">
@@ -1482,24 +1597,28 @@ export class HudManager {
               <div class="phys-track"><div class="phys-fill fat" style="width:${fatPct}%"></div></div>
             </div>
           </div>
-          ${modsHtml ? `<div class="phys-tags">${modsHtml}</div>` : '<div class="phys-tags"><span class="phys-tag">Нет активных бафов/дебафов — начинай тренировку!</span></div>'}
+          ${modsHtml ? `<div class="phys-tags">${modsHtml}</div>` : '<div class="phys-tags"><span class="phys-tag">Нет активных бафов/дебафов — выбирай тренажёр и качайся!</span></div>'}
         </div>
         <div class="phone-list">
-          <div class="shop-row">
-            <div><div class="shop-name">🏃 Беговая дорожка (Жиросжигание)</div><div class="shop-desc">-18% живота, +3% мышц, +15% Адреналина • Лучшее средство сбросить пузо!</div></div>
-            <button class="btn-mini btn-accent" data-int-act="gym_train" data-payload="treadmill">$20</button>
-          </div>
           <div class="shop-row" style="border-color:rgba(16,185,129,0.55)">
-            <div><div class="shop-name">🏋️ Жим штанги лёжа (Масса и Сила)</div><div class="shop-desc">+16% мышц, -8% живота • Растёт грудь/плечи, макс HP и мощь ударов!</div></div>
-            <button class="btn-mini btn-accent" data-int-act="gym_train" data-payload="bench">$25</button>
+            <div><div class="shop-name">🏋️ Жим штанги лёжа (Масса и Сила)</div><div class="shop-desc">Ложишься на скамью и сам жмёшь 3D-штангу • +Мышцы за каждый повтор, растёт грудь и плечи!</div></div>
+            <button class="btn-mini btn-accent" data-int-act="gym_train" data-payload="bench">Тренироваться</button>
           </div>
           <div class="shop-row">
-            <div><div class="shop-name">💪 Тяжёлые гантели на бицепс</div><div class="shop-desc">+12% мышц, -6% живота • Усиливает рукопашный бой и хват оружия!</div></div>
-            <button class="btn-mini btn-accent" data-int-act="gym_train" data-payload="dumbbells">$20</button>
+            <div><div class="shop-name">💪 Тяжёлые гантели на бицепс</div><div class="shop-desc">Поднимаешь парные 3D-гантели перед зеркалом • Качает бицепсы, предплечья и силу удара!</div></div>
+            <button class="btn-mini btn-accent" data-int-act="gym_train" data-payload="dumbbells">Тренироваться</button>
           </div>
           <div class="shop-row">
-            <div><div class="shop-name">🥊 Боксёрская груша (Интенсив)</div><div class="shop-desc">+14% мышц, -10% живота, +25% Адреналина • Баланс силы и выносливости!</div></div>
-            <button class="btn-mini btn-accent" data-int-act="gym_train" data-payload="boxing">$30</button>
+            <div><div class="shop-name">🏃 Беговая дорожка (Кардио)</div><div class="shop-desc">Реальный бег с контролем темпа • Быстро сжигает живот и заряжает адреналин!</div></div>
+            <button class="btn-mini btn-accent" data-int-act="gym_train" data-payload="treadmill">Тренироваться</button>
+          </div>
+          <div class="shop-row">
+            <div><div class="shop-name">🥊 Боксёрская груша (Комбо-серии)</div><div class="shop-desc">Надеваешь боксёрские перчатки и бьёшь 4-ударные серии по груше • Сила + Адреналин!</div></div>
+            <button class="btn-mini btn-accent" data-int-act="gym_train" data-payload="boxing">Тренироваться</button>
+          </div>
+          <div class="shop-row" style="border-color:rgba(56,189,248,0.45)">
+            <div><div class="shop-name">👕 Спортивная майка-борцовка (Показать мышцы в городе)</div><div class="shop-desc">${this.lastGymTank ? 'Надета — открыты накачанные плечи, бицепсы и трицепсы!' : 'Переодевает героя в спорт-майку без рукавов (бесплатно)'}</div></div>
+            <button class="btn-mini ${this.lastGymTank ? 'btn-muted' : 'btn-accent'}" data-int-act="gym_tank_toggle">${this.lastGymTank ? 'Надеть куртку' : 'Надеть майку'}</button>
           </div>
         </div>
       `;
@@ -1571,9 +1690,44 @@ export class HudManager {
         if (typeof res === 'string' && res) {
           this.interiorMessage = res;
         }
-        setTimeout(() => this.renderInterior(), 30);
+        setTimeout(() => {
+          if (this.activeInteriorBuilding) this.renderInterior();
+        }, 30);
       });
     });
+  }
+
+  public updateGymWorkoutHud(snap: GymWorkoutHudSnapshot | null): void {
+    if (!snap || !snap.active) {
+      this.gymWorkoutEl.classList.add('hidden');
+      return;
+    }
+    this.gymWorkoutEl.classList.remove('hidden');
+    this.gymTitleEl.textContent = snap.title;
+    this.gymMetricEl.textContent = `${snap.metricLabel}: ${snap.metricValue}`;
+    this.gymComboEl.textContent = `ПАМП ×${snap.combo}`;
+    this.gymComboEl.classList.toggle('hot', snap.combo >= 2);
+    this.gymFeedbackEl.textContent = snap.feedback;
+    this.gymFeedbackEl.style.color = snap.feedbackColor;
+
+    const progPct = Math.round(Math.max(0, Math.min(1, snap.progress)) * 100);
+    const stamPct = Math.round(Math.max(0, Math.min(100, snap.stamina)));
+    this.gymProgressFillEl.style.width = `${progPct}%`;
+    this.gymStaminaFillEl.style.width = `${stamPct}%`;
+    this.gymStaminaFillEl.classList.toggle('exhausted', snap.exhausted);
+
+    const mPct = Math.round(snap.muscle);
+    const fPct = Math.round(snap.fat);
+    this.gymMuscleValEl.textContent =
+      snap.muscleGained >= 0.5 ? `${mPct}% (+${snap.muscleGained.toFixed(1)}%)` : `${mPct}%`;
+    this.gymMuscleFillEl.style.width = `${mPct}%`;
+    this.gymFatValEl.textContent =
+      snap.fatBurned >= 0.5 ? `${fPct}% (-${snap.fatBurned.toFixed(1)}%)` : `${fPct}%`;
+    this.gymFatFillEl.style.width = `${fPct}%`;
+
+    this.gymPumpBtnEl.textContent = snap.exhausted ? '😮‍💨 ПЕРЕДЫШКА...' : snap.actionLabel;
+    this.gymPumpBtnEl.disabled = snap.exhausted;
+    this.gymWeightBtnEl.textContent = `⚖️ ${snap.weightLabel} [Q]`;
   }
 
   public updateHud(data: {
@@ -1592,6 +1746,7 @@ export class HudManager {
     physique?: {
       fat: number;
       muscle: number;
+      gymTank?: boolean;
       statusLabel: string;
       buffs: string[];
       debuffs: string[];
@@ -1648,6 +1803,7 @@ export class HudManager {
     if (data.physique) {
       this.lastFat = data.physique.fat;
       this.lastMuscle = data.physique.muscle;
+      if (data.physique.gymTank !== undefined) this.lastGymTank = data.physique.gymTank;
       this.lastPhysiqueLabel = data.physique.statusLabel;
       this.lastPhysiqueBuffs = data.physique.buffs;
       this.lastPhysiqueDebuffs = data.physique.debuffs;

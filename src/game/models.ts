@@ -140,7 +140,13 @@ export type IdlePose =
   | 'brace_cover'
   | 'toast_drink'
   | 'bench_sit'
-  | 'gym_workout';
+  | 'gym_workout'
+  | 'gym_bench'
+  | 'gym_dumbbells'
+  | 'gym_treadmill'
+  | 'gym_boxing';
+
+export type GymGear = 'none' | 'barbell' | 'dumbbells' | 'gloves';
 
 export interface PetDogRig {
   root: THREE.Group;
@@ -162,6 +168,9 @@ export interface CharacterRig {
   setWeapon: (w: WeaponId) => void;
   setMask: (wearing: boolean) => void;
   setPhysique: (fat: number, muscle: number) => void;
+  setGymTank?: (wearing: boolean) => void;
+  setGymGear?: (gear: GymGear) => void;
+  setBarbellWeightTier?: (tier: 0 | 1 | 2) => void;
   applyOutfit: (jacketHex: number, shirtHex: number, pantsHex: number) => void;
   resetOutfit: () => void;
   animate: (
@@ -1086,6 +1095,267 @@ function createTorsoPatchGeo(
   return geo;
 }
 
+interface AnatomicalMorphTarget {
+  geo: THREE.BufferGeometry;
+  leanPos: Float32Array;
+  buffPos: Float32Array;
+  leanNorm: Float32Array;
+  buffNorm: Float32Array;
+}
+
+function gauss(x: number, center: number, width: number): number {
+  const d = (x - center) / width;
+  return Math.exp(-d * d);
+}
+
+/**
+ * Seamless anatomical vertex displacement for muscular torso (V-taper, square athletic pecs,
+ * traps flowing cleanly into neck, broad V-lats with spine furrow, subtle lean ab definition — ZERO attached spheres!).
+ */
+function displaceTorsoMuscle(
+  x: number,
+  y: number,
+  z: number,
+  isFemale: boolean,
+  absStrength = 1.0
+): [number, number, number] {
+  const k = isFemale ? 0.36 : 1.0;
+
+  // 1. Athletic V-taper width & chest-cavity depth expansion (waist stays tight & lean!)
+  const vBand = smoothstep01(0.95, 1.32, y) * smoothstep01(1.445, 1.385, y);
+  const sideBroad = (0.21 * vBand + 0.045 * smoothstep01(0.84, 1.05, y)) * k;
+  const depthBroad = (0.14 * vBand + 0.03 * smoothstep01(0.85, 1.15, y)) * k;
+
+  let nx = x * (1 + sideBroad);
+  let ny = y;
+  let nz = z * (1 + depthBroad);
+
+  // 2. Smooth natural Trapezius slope flowing seamlessly from neck to broad shoulders!
+  const trapY = gauss(y, 1.405, 0.048);
+  const trapX = smoothstep01(0.045, 0.11, Math.abs(x)) * smoothstep01(0.21, 0.125, Math.abs(x));
+  ny += 0.022 * trapY * trapX * k;
+  nz -= 0.009 * trapY * trapX * (z < 0.02 ? 1 : 0.35) * k;
+
+  // 3. Broad, crisp athletic Pectorals (broad masculine shelf, NOT round balloons!)
+  if (z > 0.025 && !isFemale) {
+    const frontMask = smoothstep01(0.025, 0.075, z);
+    const pecY = smoothstep01(1.165, 1.21, y) * smoothstep01(1.365, 1.275, y);
+    const ax = Math.abs(x);
+    const pecLat = smoothstep01(0.008, 0.045, ax) * smoothstep01(0.205, 0.125, ax);
+    const sternumCleft = gauss(ax, 0, 0.016) * pecY * frontMask;
+    nz += (0.024 * pecY * pecLat - 0.0055 * sternumCleft) * frontMask;
+  } else if (z > 0.025 && isFemale) {
+    const frontMask = smoothstep01(0.03, 0.08, z);
+    const toneY = gauss(y, 1.24, 0.075);
+    nz += 0.007 * toneY * frontMask;
+  }
+
+  // 4. Broad V-Back: Latissimus wings + smooth shoulder-blade fullness + crisp central spine furrow!
+  if (z < -0.02) {
+    const backMask = smoothstep01(-0.02, -0.065, z);
+    const latY = smoothstep01(1.02, 1.24, y) * smoothstep01(1.40, 1.30, y);
+    const ax = Math.abs(x);
+    const latWing = smoothstep01(0.035, 0.11, ax) * smoothstep01(0.23, 0.14, ax);
+    const spineFurrow = gauss(ax, 0, 0.026) * smoothstep01(0.95, 1.15, y) * smoothstep01(1.40, 1.28, y);
+    nz -= (0.021 * latY * latWing - 0.0075 * spineFurrow) * backMask * k;
+    nx += Math.sign(x) * 0.016 * latY * latWing * backMask * k;
+  }
+
+  // 5. Subtle anatomical 6-pack abs & obliques relief baked seamlessly into the smooth abdomen surface!
+  if (z > 0.055 && absStrength > 0.01) {
+    const abMask = smoothstep01(0.055, 0.09, z) * smoothstep01(0.91, 0.96, y) * smoothstep01(1.175, 1.135, y);
+    const ax = Math.abs(x);
+    const rectus = smoothstep01(0.006, 0.024, ax) * smoothstep01(0.092, 0.056, ax);
+    const abBands = 0.55 + 0.45 * Math.cos(((y - 1.055) / 0.058) * Math.PI * 2);
+    const lineaAlba = gauss(ax, 0, 0.012);
+    const relief = (0.0052 * rectus * abBands - 0.0028 * lineaAlba) * abMask * absStrength * (isFemale ? 0.5 : 1.0);
+    nz += relief;
+  }
+
+  return [nx, ny, nz];
+}
+
+/**
+ * Seamless anatomical vertex displacement for upper arm (3-head deltoid cap, biceps brachii peak, triceps horseshoe!).
+ */
+function displaceUpperArmMuscle(
+  x: number,
+  y: number,
+  z: number,
+  side: -1 | 1,
+  isFemale: boolean
+): [number, number, number] {
+  const k = isFemale ? 0.42 : 1.0;
+  const outDir = x * side;
+
+  const deltY = gauss(y, -0.022, 0.068);
+  const deltOut = 1 + 0.44 * deltY * k;
+  const deltDepth = 1 + 0.38 * deltY * k;
+
+  const bicepY = gauss(y, -0.145, 0.064);
+  const frontW = smoothstep01(-0.01, 0.032, z);
+
+  const tricepY = gauss(y, -0.132, 0.072);
+  const backW = smoothstep01(0.01, -0.028, z);
+
+  const elbowKeep = 0.35 + 0.65 * smoothstep01(-0.268, -0.19, y);
+
+  let nx = x * (deltOut + 0.24 * Math.max(bicepY, tricepY) * elbowKeep * k);
+  let nz = z * (deltDepth + 0.2 * Math.max(bicepY, tricepY) * elbowKeep * k);
+  nx += side * 0.013 * deltY * smoothstep01(-0.02, 0.025, outDir) * k;
+  nz += 0.021 * bicepY * frontW * elbowKeep * k;
+  nz -= 0.019 * tricepY * backW * elbowKeep * k;
+  const ny = y + 0.008 * gauss(y, 0.02, 0.035) * k;
+
+  return [nx, ny, nz];
+}
+
+/**
+ * Seamless anatomical vertex displacement for athletic forearm (muscular upper brachioradialis tapering to lean wrist!).
+ */
+function displaceForearmMuscle(
+  x: number,
+  y: number,
+  z: number,
+  side: -1 | 1,
+  isFemale: boolean
+): [number, number, number] {
+  const k = isFemale ? 0.38 : 1.0;
+  // Blend smoothly from elbow joint (y=0) into brachioradialis peak (-0.078) and taper cleanly toward wrist (-0.23)
+  const upperFore = (0.38 * gauss(y, 0.0, 0.045) + gauss(y, -0.078, 0.075)) * smoothstep01(-0.228, -0.13, y);
+  const nx = x * (1 + 0.32 * upperFore * k) + side * 0.004 * upperFore * k;
+  const nz = z * (1 + 0.3 * upperFore * k) + 0.0055 * upperFore * smoothstep01(0, 0.025, z) * k;
+  return [nx, y, nz];
+}
+
+/**
+ * Seamless anatomical vertex displacement for athletic thigh (quadriceps sweep + hamstring fullness!).
+ */
+function displaceThighMuscle(
+  x: number,
+  y: number,
+  z: number,
+  side: -1 | 1,
+  isFemale: boolean
+): [number, number, number] {
+  const k = isFemale ? 0.42 : 1.0;
+  const quadY = gauss(y, -0.175, 0.125) * smoothstep01(-0.37, -0.28, y);
+  const frontW = smoothstep01(-0.02, 0.04, z);
+  const nx = x * (1 + 0.22 * quadY * k) + side * 0.008 * quadY * k;
+  const nz = z * (1 + 0.18 * quadY * k) + 0.012 * quadY * frontW * k;
+  return [nx, y, nz];
+}
+
+/**
+ * Seamless anatomical vertex displacement for athletic calf (gastrocnemius sweep tapering cleanly to ankle!).
+ */
+function displaceCalfMuscle(
+  x: number,
+  y: number,
+  z: number,
+  isFemale: boolean
+): [number, number, number] {
+  const k = isFemale ? 0.45 : 1.0;
+  const calfY = gauss(y, -0.13, 0.078) * smoothstep01(-0.32, -0.21, y);
+  const backW = smoothstep01(0.01, -0.03, z);
+  const nx = x * (1 + 0.2 * calfY * k);
+  const nz = z * (1 + 0.18 * calfY * k) - 0.013 * calfY * backW * k;
+  return [nx, y, nz];
+}
+
+function createAnatomicalMorphTarget(
+  geo: THREE.BufferGeometry,
+  displaceFn: (x: number, y: number, z: number) => [number, number, number],
+  seamRadSeg = 0,
+  seamNumRings = 0
+): AnatomicalMorphTarget {
+  const posAttr = geo.attributes.position as THREE.BufferAttribute;
+  const normAttr = geo.attributes.normal as THREE.BufferAttribute;
+  const leanPos = new Float32Array(posAttr.array);
+  const leanNorm = new Float32Array(normAttr.array);
+
+  for (let i = 0; i < posAttr.count; i++) {
+    const [nx, ny, nz] = displaceFn(posAttr.getX(i), posAttr.getY(i), posAttr.getZ(i));
+    posAttr.setXYZ(i, nx, ny, nz);
+  }
+  geo.computeVertexNormals();
+  if (seamRadSeg > 0 && seamNumRings > 0) {
+    const cols = seamRadSeg + 1;
+    const n = geo.attributes.normal;
+    for (let r = 0; r < seamNumRings; r++) {
+      const i0 = r * cols;
+      const i1 = r * cols + seamRadSeg;
+      if (i1 < n.count) {
+        let nx = n.getX(i0) + n.getX(i1);
+        let ny = n.getY(i0) + n.getY(i1);
+        let nz = n.getZ(i0) + n.getZ(i1);
+        const len = Math.hypot(nx, ny, nz);
+        if (len > 1e-6) {
+          nx /= len;
+          ny /= len;
+          nz /= len;
+          n.setXYZ(i0, nx, ny, nz);
+          n.setXYZ(i1, nx, ny, nz);
+        }
+      }
+    }
+  }
+  const buffPos = new Float32Array(posAttr.array);
+  const buffNorm = new Float32Array(normAttr.array);
+
+  (posAttr.array as Float32Array).set(leanPos);
+  (normAttr.array as Float32Array).set(leanNorm);
+  posAttr.needsUpdate = true;
+  normAttr.needsUpdate = true;
+
+  return { geo, leanPos, buffPos, leanNorm, buffNorm };
+}
+
+function applyAnatomicalMorph(target: AnatomicalMorphTarget, t: number): void {
+  const k = Math.max(0, Math.min(1.28, t));
+  const posArr = target.geo.attributes.position.array as Float32Array;
+  const normArr = target.geo.attributes.normal.array as Float32Array;
+  const { leanPos, buffPos, leanNorm, buffNorm } = target;
+  for (let i = 0; i < posArr.length; i++) {
+    posArr[i] = leanPos[i] + (buffPos[i] - leanPos[i]) * k;
+    normArr[i] = leanNorm[i] + (buffNorm[i] - leanNorm[i]) * k;
+  }
+  for (let i = 0; i < normArr.length; i += 3) {
+    const len = Math.hypot(normArr[i], normArr[i + 1], normArr[i + 2]);
+    if (len > 1e-6) {
+      normArr[i] /= len;
+      normArr[i + 1] /= len;
+      normArr[i + 2] /= len;
+    }
+  }
+  target.geo.attributes.position.needsUpdate = true;
+  target.geo.attributes.normal.needsUpdate = true;
+}
+
+function subdivideLoftRings(rings: LoftRing[], factor: number): LoftRing[] {
+  if (factor <= 1) return rings;
+  const out: LoftRing[] = [];
+  for (let i = 0; i < rings.length - 1; i++) {
+    const a = rings[i];
+    const b = rings[i + 1];
+    for (let s = 0; s < factor; s++) {
+      const f = s / factor;
+      out.push({
+        y: a.y + (b.y - a.y) * f,
+        rx: a.rx + (b.rx - a.rx) * f,
+        rz: a.rz + (b.rz - a.rz) * f,
+        xOff: (a.xOff ?? 0) + ((b.xOff ?? 0) - (a.xOff ?? 0)) * f,
+        zOff: (a.zOff ?? 0) + ((b.zOff ?? 0) - (a.zOff ?? 0)) * f,
+        chestBoost: (a.chestBoost ?? 0) + ((b.chestBoost ?? 0) - (a.chestBoost ?? 0)) * f,
+        shoulderSquare: (a.shoulderSquare ?? 0) + ((b.shoulderSquare ?? 0) - (a.shoulderSquare ?? 0)) * f,
+        backPinch: (a.backPinch ?? 0) + ((b.backPinch ?? 0) - (a.backPinch ?? 0)) * f,
+      });
+    }
+  }
+  out.push(rings[rings.length - 1]);
+  return out;
+}
+
 /**
  * Anatomically sculpted organic human head (graceful oval jawline, cheekbones, orbital eye sockets, brow & occiput!).
  */
@@ -1552,19 +1822,25 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
   const goldMat = new THREE.MeshStandardMaterial({ color: 0xf4bc3a, metalness: 0.86, roughness: 0.22 });
   const silverMat = new THREE.MeshStandardMaterial({ color: 0xd8e0ec, metalness: 0.88, roughness: 0.2 });
 
-  // Adaptive geometry LOD: silky high-detail protagonists & story heroes, lean high-FPS crowds!
-  const radSeg = highDetail ? 18 : 10;
-  const limbSeg = highDetail ? 14 : 9;
+  // Adaptive geometry LOD: silky high-detail protagonists (seamless anatomical morph meshes!), lean high-FPS crowds!
+  const radSeg = isProtag ? 24 : highDetail ? 18 : 10;
+  const limbSeg = isProtag ? 18 : highDetail ? 14 : 9;
   const sphW = highDetail ? 14 : 9;
   const sphH = highDetail ? 10 : 7;
 
-  // === 1. SCULPTED ANATOMICAL LEGS (NATURAL PROPORTIONS, TAPERED THIGH/CALF & SLEEK FOOTWEAR!) ===
+  // Seamless vertex-morph targets driven live by setPhysique(fat, muscle) & bicep-curl flex (ZERO attached balls!)
+  const torsoMorphTargets: AnatomicalMorphTarget[] = [];
+  const limbMorphTargets: AnatomicalMorphTarget[] = [];
+  const armMorphTargetsL: AnatomicalMorphTarget[] = [];
+  const armMorphTargetsR: AnatomicalMorphTarget[] = [];
+
+  // === 1. SCULPTED ANATOMICAL LEGS (NATURAL PROPORTIONS, SEAMLESS QUAD/CALF MORPH & SLEEK FOOTWEAR!) ===
   const legHipX = isFemale ? 0.086 : 0.095;
   const buildLeg = (side: -1 | 1): { leg: THREE.Group; kneeGroup: THREE.Group } => {
     const leg = new THREE.Group();
     leg.position.set(side * legHipX, 0.82, 0);
 
-    const thighRings: LoftRing[] = isFemale
+    const thighRingsBase: LoftRing[] = isFemale
       ? [
           { y: -0.38, rx: 0.047, rz: 0.049 },
           { y: -0.26, rx: 0.056, rz: 0.059, zOff: 0.002 },
@@ -1579,7 +1855,19 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
           { y: 0.0, rx: 0.078, rz: 0.081, zOff: -0.002 },
           { y: 0.045, rx: 0.062, rz: 0.065, zOff: -0.003 },
         ];
-    const thigh = new THREE.Mesh(createLoftedGeo(thighRings, limbSeg, true, true), pantsMat);
+    const thighRings = isProtag ? subdivideLoftRings(thighRingsBase, 2) : thighRingsBase;
+    const thighGeo = createLoftedGeo(thighRings, limbSeg, true, true);
+    if (isProtag) {
+      limbMorphTargets.push(
+        createAnatomicalMorphTarget(
+          thighGeo,
+          (x, y, z) => displaceThighMuscle(x, y, z, side, isFemale),
+          limbSeg,
+          thighRings.length
+        )
+      );
+    }
+    const thigh = new THREE.Mesh(thighGeo, pantsMat);
     thigh.castShadow = true;
 
     const kneeGroup = new THREE.Group();
@@ -1588,7 +1876,7 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
     const kneeCap = new THREE.Mesh(new THREE.SphereGeometry(isFemale ? 0.048 : 0.053, sphW, sphH), pantsMat);
     kneeCap.scale.set(0.96, 1.0, 1.02);
 
-    const calfRings: LoftRing[] = isFemale
+    const calfRingsBase: LoftRing[] = isFemale
       ? [
           { y: -0.355, rx: 0.036, rz: 0.039 },
           { y: -0.26, rx: 0.043, rz: 0.047, zOff: -0.004 },
@@ -1603,7 +1891,19 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
           { y: -0.03, rx: 0.052, rz: 0.054, zOff: -0.001 },
           { y: 0.0, rx: 0.05, rz: 0.052 },
         ];
-    const calf = new THREE.Mesh(createLoftedGeo(calfRings, limbSeg, true, true), pantsMat);
+    const calfRings = isProtag ? subdivideLoftRings(calfRingsBase, 2) : calfRingsBase;
+    const calfGeo = createLoftedGeo(calfRings, limbSeg, true, true);
+    if (isProtag) {
+      limbMorphTargets.push(
+        createAnatomicalMorphTarget(
+          calfGeo,
+          (x, y, z) => displaceCalfMuscle(x, y, z, isFemale),
+          limbSeg,
+          calfRings.length
+        )
+      );
+    }
+    const calf = new THREE.Mesh(calfGeo, pantsMat);
     calf.castShadow = true;
 
     // Subtle tailored trouser cuff fold right above shoe collar
@@ -1689,7 +1989,7 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
   const pelvis = new THREE.Mesh(createLoftedGeo(pelvisRings, radSeg, true, true), pantsMat);
   pelvis.castShadow = true;
 
-  const torsoRings: LoftRing[] = isFemale
+  const torsoRingsBase: LoftRing[] = isFemale
     ? [
         { y: 0.84, rx: 0.154, rz: 0.098, zOff: -0.004 },
         { y: 0.91, rx: 0.134, rz: 0.089, zOff: 0.002 },
@@ -1712,8 +2012,16 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
         { y: 1.422, rx: 0.11, rz: 0.072, zOff: -0.004 },
         { y: 1.442, rx: 0.064, rz: 0.062, zOff: -0.004 },
       ];
+  // Dense vertical loft rings for protagonists so seamless vertex-morph pecs, traps, lats & abs shade like butter!
+  const torsoRings = isProtag ? subdivideLoftRings(torsoRingsBase, 3) : torsoRingsBase;
+
+  // Playable protagonists keep their upper jacket in a toggleable group so gym tank-top mode
+  // cleanly exposes sculpted bare shoulders, traps, pecs, biceps, triceps & forearms!
+  const jacketGroup = new THREE.Group();
+  const torsoTarget: THREE.Group = isProtag ? jacketGroup : body;
 
   const chestCore = new THREE.Mesh(createLoftedGeo(torsoRings, radSeg, true, true), torsoMat);
+  chestCore.userData.seamRings = torsoRings.length;
   chestCore.castShadow = true;
 
   // Sculpted anatomically proportional neck (strong, natural height — NO giraffe neck!)
@@ -1753,8 +2061,8 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
           return [-half, half];
         },
         0.0085,
-        highDetail ? 14 : 7,
-        highDetail ? 10 : 6
+        isProtag ? 20 : highDetail ? 14 : 7,
+        isProtag ? 14 : highDetail ? 10 : 6
       ),
       accentMat
     );
@@ -1765,7 +2073,7 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
     );
     shirtNeckBand.scale.set(1.0, 1.0, 0.92);
     shirtNeckBand.position.set(0, 1.436, -0.004);
-    body.add(innerShirtPatch, shirtNeckBand);
+    torsoTarget.add(innerShirtPatch, shirtNeckBand);
 
     // Contoured folded Jacket Lapels hugging the exact chest curvature (ZERO blocky bars!)
     for (const side of [-1, 1] as const) {
@@ -1780,12 +2088,12 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
             return side < 0 ? [-(inner + width), -inner] : [inner, inner + width];
           },
           0.0145,
-          highDetail ? 12 : 5,
-          4
+          isProtag ? 18 : highDetail ? 12 : 5,
+          isProtag ? 6 : 4
         ),
         torsoMat
       );
-      body.add(lapelPatch);
+      torsoTarget.add(lapelPatch);
     }
   }
 
@@ -1838,7 +2146,7 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
       createTorsoPatchGeo(torsoRings, 1.29, 1.37, () => [Math.PI - 1.15, Math.PI + 1.15], 0.0045, 3, 10),
       jacketTrimMat
     );
-    body.add(backYoke);
+    torsoTarget.add(backYoke);
 
     // Subtle back denim pockets on pants (visible in 3rd-person view!)
     for (const side of [-1, 1] as const) {
@@ -1861,13 +2169,15 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
     }
   }
 
-  // === DYNAMIC 3D BELLY & MUSCLE BULK (SCALED TO REFINED ANATOMICAL TORSO!) ===
+  // === DYNAMIC 3D BELLY & ANATOMICAL MUSCLE SCULPTURE + SLEEVELESS GYM TANK TOP! ===
   const bellyGroup = new THREE.Group();
   bellyGroup.position.set(0, 0.99, 0.05);
+  let bellyMain: THREE.Mesh | null = null;
+  let bellyJacketWrap: THREE.Mesh | null = null;
   if (isProtag) {
-    const bellyMain = new THREE.Mesh(new THREE.SphereGeometry(0.17, 14, 10), accentMat);
+    bellyMain = new THREE.Mesh(new THREE.SphereGeometry(0.17, 14, 10), accentMat);
     bellyMain.scale.set(1.06, 0.94, 0.98);
-    const bellyJacketWrap = new THREE.Mesh(
+    bellyJacketWrap = new THREE.Mesh(
       new THREE.SphereGeometry(0.175, 14, 10, Math.PI * 0.18, Math.PI * 1.64),
       torsoMat
     );
@@ -1877,22 +2187,107 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
   }
   bellyGroup.visible = false;
 
+  // === SLEEVELESS ATHLETIC GYM TANK TOP (100% SEAMLESS ANATOMICAL MORPH — ZERO ATTACHED SPHERES!) ===
   const muscleGroup = new THREE.Group();
-  if (isProtag) {
-    const pecL = new THREE.Mesh(new THREE.SphereGeometry(0.105, 12, 10), torsoMat);
-    pecL.scale.set(1.08, 0.82, 0.76);
-    pecL.position.set(-0.085, 1.24, 0.075);
-    const pecR = pecL.clone();
-    pecR.position.x = 0.085;
-    const deltL = new THREE.Mesh(new THREE.SphereGeometry(0.078, 12, 10), torsoMat);
-    deltL.position.set(-(isFemale ? 0.185 : 0.22), 1.34, 0.0);
-    const deltR = deltL.clone();
-    deltR.position.x = isFemale ? 0.185 : 0.22;
-    muscleGroup.add(pecL, pecR, deltL, deltR);
-  }
-  muscleGroup.visible = false;
+  const gymTankGroup = new THREE.Group();
+  gymTankGroup.visible = false;
 
-  body.add(pelvis, chestCore, neck, collarPatch, hemPatch, belt, buckle, bellyGroup, muscleGroup);
+  const tankAccentHex =
+    appearance === 'viki' ? 0x05d9e8 : appearance === 'danny' ? 0xf59e0b : 0x10b981;
+  // Athletic heather-graphite compression fabric so sculpted pec shelves, V-lats & abs pop cleanly under lighting!
+  const tankMat = new THREE.MeshStandardMaterial({
+    color: appearance === 'viki' ? 0x263345 : appearance === 'danny' ? 0x38322e : 0x2d3a4b,
+    roughness: 0.56,
+    metalness: 0.08,
+  });
+  const tankTrimMat = new THREE.MeshStandardMaterial({
+    color: tankAccentHex,
+    emissive: tankAccentHex,
+    emissiveIntensity: 0.28,
+    roughness: 0.42,
+    metalness: 0.15,
+  });
+
+  if (isProtag) {
+    // Seamless bare-skin upper torso core (sculpted bare collarbone, traps, broad shoulders & upper back!)
+    const tankCore = new THREE.Mesh(createLoftedGeo(torsoRings, radSeg, true, true), skinMat);
+    tankCore.userData.seamRings = torsoRings.length;
+    tankCore.castShadow = true;
+
+    // Fitted compression tank-top body hugging waist, abs, pecs & mid-back smoothly up to chest line
+    const tankFabric = new THREE.Mesh(
+      createTorsoPatchGeo(torsoRings, 0.84, 1.32, () => [0, Math.PI * 2], 0.0068, 20, radSeg),
+      tankMat
+    );
+    tankFabric.userData.seamRings = 21;
+    tankFabric.castShadow = true;
+
+    // Symmetrical athletic shoulder straps & clean V-racerback (perfectly symmetrical from all 360°!)
+    for (const s of [-1, 1] as const) {
+      const frontStrap = new THREE.Mesh(
+        createTorsoPatchGeo(
+          torsoRings,
+          1.305,
+          1.425,
+          (t) => {
+            const c = THREE.MathUtils.lerp(0.62, 0.72, t);
+            return s < 0 ? [-(c + 0.19), -(c - 0.19)] : [c - 0.19, c + 0.19];
+          },
+          0.008,
+          7,
+          5
+        ),
+        tankMat
+      );
+      const sideStripe = new THREE.Mesh(
+        createTorsoPatchGeo(
+          torsoRings,
+          0.855,
+          1.28,
+          () => (s < 0 ? [-Math.PI * 0.55, -Math.PI * 0.45] : [Math.PI * 0.45, Math.PI * 0.55]),
+          0.0088,
+          14,
+          2
+        ),
+        tankTrimMat
+      );
+      gymTankGroup.add(frontStrap, sideStripe);
+    }
+
+    // Symmetrical athletic racerback panel cleanly bridging between shoulder blades
+    const racerBack = new THREE.Mesh(
+      createTorsoPatchGeo(
+        torsoRings,
+        1.305,
+        1.425,
+        (t) => {
+          const half = THREE.MathUtils.lerp(0.56, 0.68, t);
+          return [Math.PI - half, Math.PI + half];
+        },
+        0.008,
+        7,
+        8
+      ),
+      tankMat
+    );
+    const tankChestStripe = new THREE.Mesh(
+      createTorsoPatchGeo(torsoRings, 1.308, 1.324, () => [-0.46, 0.46], 0.009, 2, 10),
+      tankTrimMat
+    );
+    const tankHemStripe = new THREE.Mesh(
+      createTorsoPatchGeo(torsoRings, 0.842, 0.86, () => [0, Math.PI * 2], 0.0084, 1, radSeg),
+      tankTrimMat
+    );
+
+    gymTankGroup.add(tankCore, tankFabric, racerBack, tankChestStripe, tankHemStripe);
+  }
+
+  torsoTarget.add(chestCore, collarPatch, hemPatch);
+  if (isProtag) {
+    body.add(pelvis, jacketGroup, gymTankGroup, neck, belt, buckle, bellyGroup);
+  } else {
+    body.add(pelvis, neck, belt, buckle, bellyGroup, muscleGroup);
+  }
 
   if (hasHolster) {
     const holster = new THREE.Mesh(new RoundedBoxGeometry(0.055, 0.15, 0.085, 1, 0.012), leatherMat);
@@ -1936,7 +2331,7 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
     );
     const knot = new THREE.Mesh(new RoundedBoxGeometry(0.038, 0.032, 0.024, 1, 0.008), tieMat);
     knot.position.set(0, 1.388, 0.118);
-    body.add(tiePatch, knot);
+    torsoTarget.add(tiePatch, knot);
 
     if (appearance === 'danny' || appearance === 'boss') {
       // Crisp folded blazer chest pocket square hugging the left blazer chest panel!
@@ -1944,7 +2339,7 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
         createTorsoPatchGeo(torsoRings, 1.245, 1.268, () => [0.54, 0.86], 0.014, 2, 3),
         appearance === 'danny' ? goldMat : tieMat
       );
-      body.add(pocketSq);
+      torsoTarget.add(pocketSq);
     }
   }
 
@@ -1967,7 +2362,7 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
         ),
         zipMat
       );
-      body.add(zipPatch);
+      torsoTarget.add(zipPatch);
     }
     // Signature warm amber-gold back yoke racing piping + vertical tailored leather seams (heroic 3rd-person look!)
     const backStripe = new THREE.Mesh(
@@ -1990,7 +2385,7 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
         ),
         jacketTrimMat
       );
-      body.add(backSeam);
+      torsoTarget.add(backSeam);
     }
     // Delicate V-draped silver chain necklace + subtle metallic dog-tag pendant resting on his amber henley!
     const chainCurve = new THREE.CatmullRomCurve3([
@@ -2004,7 +2399,7 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
     const dogTag = new THREE.Mesh(new RoundedBoxGeometry(0.016, 0.024, 0.005, 1, 0.002), silverMat);
     dogTag.position.set(0, 1.314, 0.123);
     dogTag.rotation.x = -0.18;
-    body.add(backStripe, chain, dogTag);
+    torsoTarget.add(backStripe, chain, dogTag);
   } else if (appearance === 'viki') {
     // Razor-thin contoured glowing cyan cyber-noir piping along lapels & sleek back V-yoke!
     const cyanPipingMat = new THREE.MeshStandardMaterial({
@@ -2029,7 +2424,7 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
         ),
         cyanPipingMat
       );
-      body.add(lapelPipe);
+      torsoTarget.add(lapelPipe);
     }
     // Chic glowing cyan back shoulder-blade accent stripe (looks iconic from behind!)
     const backPipe = new THREE.Mesh(
@@ -2040,7 +2435,7 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
       createTorsoPatchGeo(torsoRings, jacketBottomY + 0.036, jacketBottomY + 0.048, () => [Math.PI - 0.7, Math.PI + 0.7], 0.0085, 1, 8),
       cyanPipingMat
     );
-    body.add(backPipe, hemPipe);
+    torsoTarget.add(backPipe, hemPipe);
   } else if (appearance === 'police' || appearance === 'gromov') {
     const badge = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.014, 6), goldMat);
     badge.rotation.x = Math.PI / 2;
@@ -2756,14 +3151,22 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
   maskGroup.visible = false;
   head.add(maskGroup);
 
-  // === 4. SCULPTED SEAMLESS ARMS & ARTICULATED HANDS (PALM + FINGERS + THUMB — ZERO FLOATING ROBOT BALLS!) ===
+  // === 4. SCULPTED SEAMLESS ARMS (VERTEX-MORPH DELTS/BICEPS/TRICEPS/FOREARMS — ZERO FLOATING BALLS!) ===
   const baseArmOffsetX = isFemale ? 0.168 : 0.198;
-  const buildArm = (side: -1 | 1): { arm: THREE.Group; elbowGroup: THREE.Group } => {
+  interface ArmMuscleRefs {
+    upperArm: THREE.Mesh;
+    elbow: THREE.Mesh;
+    forearm: THREE.Mesh;
+    cuff: THREE.Mesh | null;
+    handGrp: THREE.Group;
+  }
+
+  const buildArm = (side: -1 | 1): { arm: THREE.Group; elbowGroup: THREE.Group; refs: ArmMuscleRefs } => {
     const arm = new THREE.Group();
     arm.position.set(side * baseArmOffsetX, isFemale ? 1.325 : 1.335, 0);
 
     // Sculpted deltoid sleeve cap nestled seamlessly under the torso shoulder slope!
-    const upperRings: LoftRing[] = isFemale
+    const upperRingsBase: LoftRing[] = isFemale
       ? [
           { y: -0.25, rx: 0.036, rz: 0.038 },
           { y: -0.135, rx: 0.043, rz: 0.046 },
@@ -2778,7 +3181,19 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
           { y: 0.026, rx: 0.048, rz: 0.051, xOff: -side * 0.016 },
           { y: 0.052, rx: 0.026, rz: 0.028, xOff: -side * 0.026 },
         ];
-    const upperArm = new THREE.Mesh(createLoftedGeo(upperRings, limbSeg, true, true), torsoMat);
+    const upperRings = isProtag ? subdivideLoftRings(upperRingsBase, 3) : upperRingsBase;
+    const upperGeo = createLoftedGeo(upperRings, limbSeg, true, true);
+    if (isProtag) {
+      const mt = createAnatomicalMorphTarget(
+        upperGeo,
+        (x, y, z) => displaceUpperArmMuscle(x, y, z, side, isFemale),
+        limbSeg,
+        upperRings.length
+      );
+      if (side < 0) armMorphTargetsL.push(mt);
+      else armMorphTargetsR.push(mt);
+    }
+    const upperArm = new THREE.Mesh(upperGeo, torsoMat);
     upperArm.castShadow = true;
 
     const elbowGroup = new THREE.Group();
@@ -2787,7 +3202,7 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
     const forearmMat = appearance === 'dima' || appearance === 'beach' ? skinMat : torsoMat;
     const elbow = new THREE.Mesh(new THREE.SphereGeometry(isFemale ? 0.037 : 0.043, sphW, sphH), forearmMat);
 
-    const foreRings: LoftRing[] = isFemale
+    const foreRingsBase: LoftRing[] = isFemale
       ? [
           { y: -0.235, rx: 0.028, rz: 0.03 },
           { y: -0.15, rx: 0.033, rz: 0.036 },
@@ -2800,13 +3215,26 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
           { y: -0.065, rx: 0.046, rz: 0.049 },
           { y: 0.0, rx: 0.043, rz: 0.045 },
         ];
-    const forearm = new THREE.Mesh(createLoftedGeo(foreRings, limbSeg, true, true), forearmMat);
+    const foreRings = isProtag ? subdivideLoftRings(foreRingsBase, 2) : foreRingsBase;
+    const foreGeo = createLoftedGeo(foreRings, limbSeg, true, true);
+    if (isProtag) {
+      const mt = createAnatomicalMorphTarget(
+        foreGeo,
+        (x, y, z) => displaceForearmMuscle(x, y, z, side, isFemale),
+        limbSeg,
+        foreRings.length
+      );
+      if (side < 0) armMorphTargetsL.push(mt);
+      else armMorphTargetsR.push(mt);
+    }
+    const forearm = new THREE.Mesh(foreGeo, forearmMat);
     forearm.castShadow = true;
 
     // Sleek ribbed sleeve cuff (plus subtle luxury watch on left wrist for protagonists!)
     const cuffY = isFemale ? -0.218 : -0.226;
+    let cuff: THREE.Mesh | null = null;
     if (forearmMat !== skinMat) {
-      const cuff = new THREE.Mesh(
+      cuff = new THREE.Mesh(
         new THREE.CylinderGeometry(isFemale ? 0.031 : 0.036, isFemale ? 0.03 : 0.035, 0.03, limbSeg),
         jacketTrimMat
       );
@@ -2840,11 +3268,150 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
 
     elbowGroup.add(elbow, forearm, handGrp);
     arm.add(upperArm, elbowGroup);
-    return { arm, elbowGroup };
+    return {
+      arm,
+      elbowGroup,
+      refs: { upperArm, elbow, forearm, cuff, handGrp },
+    };
   };
 
-  const { arm: leftArm, elbowGroup: leftElbow } = buildArm(-1);
-  const { arm: rightArm, elbowGroup: rightElbow } = buildArm(1);
+  // Register seamless anatomical vertex morph on EVERY torso jacket & tank-top mesh in one clean pass!
+  if (isProtag) {
+    for (const grp of [jacketGroup, gymTankGroup]) {
+      const absWeight = grp === gymTankGroup ? 1.0 : 0.72;
+      grp.traverse((obj) => {
+        if (obj instanceof THREE.Mesh && obj.geometry instanceof THREE.BufferGeometry) {
+          // Skip small rigid jewelry pendants (dog-tag / tie knot) positioned at non-zero local offset
+          if (obj.position.lengthSq() > 0.001) return;
+          const seamRings = (obj.userData.seamRings as number | undefined) ?? 0;
+          torsoMorphTargets.push(
+            createAnatomicalMorphTarget(
+              obj.geometry,
+              (x, y, z) => displaceTorsoMuscle(x, y, z, isFemale, absWeight),
+              seamRings > 0 ? radSeg : 0,
+              seamRings
+            )
+          );
+        }
+      });
+    }
+  }
+
+  const { arm: leftArm, elbowGroup: leftElbow, refs: leftArmRefs } = buildArm(-1);
+  const { arm: rightArm, elbowGroup: rightElbow, refs: rightArmRefs } = buildArm(1);
+
+  // === INTERACTIVE 3D GYM WORKOUT GEAR (BARBELL + WEIGHT TIERS, PAIR OF DUMBBELLS, BOXING GLOVES!) ===
+  const gymBarbell = new THREE.Group();
+  const gymBarbellPlatesTier1: THREE.Mesh[] = [];
+  const gymBarbellPlatesTier2: THREE.Mesh[] = [];
+  const gymDumbbellL = new THREE.Group();
+  const gymDumbbellR = new THREE.Group();
+  const gymGloveL = new THREE.Group();
+  const gymGloveR = new THREE.Group();
+  gymBarbell.visible = false;
+  gymDumbbellL.visible = false;
+  gymDumbbellR.visible = false;
+  gymGloveL.visible = false;
+  gymGloveR.visible = false;
+
+  if (isProtag) {
+    const chromeGymMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.9, roughness: 0.16 });
+    const knurlMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.82, roughness: 0.42 });
+    const plateBlackMat = new THREE.MeshStandardMaterial({ color: 0x111827, metalness: 0.45, roughness: 0.48 });
+    const plateAccentMat = new THREE.MeshStandardMaterial({
+      color: 0x10b981,
+      emissive: 0x059669,
+      emissiveIntensity: 0.35,
+      metalness: 0.35,
+      roughness: 0.35,
+    });
+    const plateGoldMat = new THREE.MeshStandardMaterial({
+      color: 0xf59e0b,
+      emissive: 0xd97706,
+      emissiveIntensity: 0.3,
+      metalness: 0.55,
+      roughness: 0.3,
+    });
+
+    // 1. Olympic 3D Bench-Press Barbell (centered at (0,0,0), shaft along X axis!)
+    const barShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 1.76, 10), chromeGymMat);
+    barShaft.rotation.z = Math.PI / 2;
+    barShaft.castShadow = true;
+    gymBarbell.add(barShaft);
+    for (const s of [-1, 1] as const) {
+      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.24, 8), knurlMat);
+      grip.rotation.z = Math.PI / 2;
+      grip.position.x = s * 0.34;
+      const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.036, 10), chromeGymMat);
+      collar.rotation.z = Math.PI / 2;
+      collar.position.x = s * 0.56;
+      // Base 20kg inner plates (always shown on barbell)
+      const p0 = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.044, 16), plateBlackMat);
+      p0.rotation.z = Math.PI / 2;
+      p0.position.x = s * 0.61;
+      const p0Rim = new THREE.Mesh(new THREE.TorusGeometry(0.175, 0.012, 6, 16), plateAccentMat);
+      p0Rim.rotation.y = Math.PI / 2;
+      p0Rim.position.x = s * 0.633;
+      // Tier 1 middle plates (100 kg!)
+      const p1 = new THREE.Mesh(new THREE.CylinderGeometry(0.215, 0.215, 0.046, 16), plateBlackMat);
+      p1.rotation.z = Math.PI / 2;
+      p1.position.x = s * 0.675;
+      p1.visible = true;
+      gymBarbellPlatesTier1.push(p1);
+      // Tier 2 Titan outer plates (150 kg!)
+      const p2 = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.23, 0.048, 16), plateGoldMat);
+      p2.rotation.z = Math.PI / 2;
+      p2.position.x = s * 0.74;
+      p2.visible = false;
+      gymBarbellPlatesTier2.push(p2);
+      gymBarbell.add(grip, collar, p0, p0Rim, p1, p2);
+    }
+    body.add(gymBarbell);
+
+    // 2. Heavy Hex 3D Dumbbells (attached directly to left & right hands!)
+    const buildDumbbellMesh = (target: THREE.Group) => {
+      const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.24, 8), chromeGymMat);
+      handle.rotation.z = Math.PI / 2;
+      target.add(handle);
+      for (const s of [-1, 1] as const) {
+        const innerDisk = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.072, 0.048, 6), plateBlackMat);
+        innerDisk.rotation.z = Math.PI / 2;
+        innerDisk.position.x = s * 0.1;
+        const outerDisk = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.058, 0.036, 6), plateBlackMat);
+        outerDisk.rotation.z = Math.PI / 2;
+        outerDisk.position.x = s * 0.142;
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.008, 6, 12), plateAccentMat);
+        ring.rotation.y = Math.PI / 2;
+        ring.position.x = s * 0.125;
+        target.add(innerDisk, outerDisk, ring);
+      }
+      target.position.set(0, isFemale ? -0.28 : -0.292, 0.025);
+    };
+    buildDumbbellMesh(gymDumbbellL);
+    buildDumbbellMesh(gymDumbbellR);
+    leftElbow.add(gymDumbbellL);
+    rightElbow.add(gymDumbbellR);
+
+    // 3. Red Leather Boxing Gloves + White Wrist Wraps (attached over fists!)
+    const gloveMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.34, metalness: 0.1 });
+    const wrapMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.72 });
+    const buildGloveMesh = (target: THREE.Group, side: -1 | 1) => {
+      const pad = new THREE.Mesh(new THREE.SphereGeometry(0.078, 12, 10), gloveMat);
+      pad.scale.set(0.92, 1.15, 1.08);
+      pad.position.set(0, -0.015, 0.012);
+      const thumbPad = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 8), gloveMat);
+      thumbPad.position.set(-side * 0.052, 0.005, 0.038);
+      thumbPad.scale.set(0.8, 1.15, 0.9);
+      const wristWrap = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.044, 0.072, 10), wrapMat);
+      wristWrap.position.set(0, 0.068, 0);
+      target.add(pad, thumbPad, wristWrap);
+      target.position.set(0, isFemale ? -0.278 : -0.288, 0.008);
+    };
+    buildGloveMesh(gymGloveL, -1);
+    buildGloveMesh(gymGloveR, 1);
+    leftElbow.add(gymGloveL);
+    rightElbow.add(gymGloveR);
+  }
 
   const weaponMount = new THREE.Group();
   weaponMount.position.set(0, isFemale ? -0.275 : -0.285, 0.055);
@@ -2934,6 +3501,11 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
 
   let walkPhase = seed * 1.3;
   let currentWeapon: WeaponId = 'fists';
+  let currentMuscleNorm = 0.18;
+  let currentFatNorm = 0.15;
+  let lastAppliedArmMorphL = 0;
+  let lastAppliedArmMorphR = 0;
+  let gymTankActive = false;
 
   const setWeapon = (w: WeaponId) => {
     currentWeapon = w;
@@ -2981,12 +3553,33 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
     rightArm.rotation.y *= decay;
     leftElbow.rotation.x *= decay;
     rightElbow.rotation.x *= decay;
+    leftElbow.rotation.y *= decay;
+    rightElbow.rotation.y *= decay;
+    leftElbow.rotation.z *= decay;
+    rightElbow.rotation.z *= decay;
     leftLeg.rotation.z *= decay;
     rightLeg.rotation.z *= decay;
     leftKnee.rotation.x *= decay;
     rightKnee.rotation.x *= decay;
     head.rotation.x *= decay;
     head.rotation.z *= decay;
+
+    // Live seamless bicep/deltoid pump flex helper (swells vertex-morphed arm muscle smoothly during curls/presses!)
+    const setArmPumpFlex = (leftFlex: number, rightFlex: number) => {
+      if (!isProtag) return;
+      const baseMorph = currentMuscleNorm * (1.0 - currentFatNorm * 0.25);
+      const targetL = Math.min(1.25, baseMorph + leftFlex * 0.28);
+      const targetR = Math.min(1.25, baseMorph + rightFlex * 0.28);
+      if (Math.abs(targetL - lastAppliedArmMorphL) > 0.004) {
+        lastAppliedArmMorphL = targetL;
+        for (const mt of armMorphTargetsL) applyAnatomicalMorph(mt, targetL);
+      }
+      if (Math.abs(targetR - lastAppliedArmMorphR) > 0.004) {
+        lastAppliedArmMorphR = targetR;
+        for (const mt of armMorphTargetsR) applyAnatomicalMorph(mt, targetR);
+      }
+    };
+    setArmPumpFlex(0, 0);
 
     // Helper that keeps firearms pointing dead-level horizontally forward (NEVER tilted up at the sky!)
     const syncWeaponOrientation = (isAimingPose: boolean, recoilKick = 0) => {
@@ -3087,7 +3680,7 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
     }
 
     if (idlePose === 'gym_workout') {
-      // Energetic gym curl / overhead press pump animation!
+      // Energetic gym curl / overhead press pump animation (used by ambient gym NPCs!)
       const rep = (Math.sin(idlePhase * 2.4) + 1) * 0.5;
       body.rotation.x = -0.06 + rep * 0.08;
       body.position.y = -0.03 + rep * 0.04;
@@ -3100,6 +3693,184 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
       leftLeg.rotation.z = -0.1;
       rightLeg.rotation.z = 0.1;
       head.rotation.x = -0.08 * rep;
+      syncWeaponOrientation(false);
+      return;
+    }
+
+    if (idlePose === 'gym_bench') {
+      // === INTERACTIVE BENCH PRESS (SUPINE ON BENCH + ANALYTIC 2-BONE IK KEEPING HANDS LOCKED ON 3D BARBELL!) ===
+      const rep = Math.max(0, Math.min(1, actionProgress));
+      // Subtle athletic exertion micro-tremor when pressing heavy weight halfway up!
+      const strain = Math.sin(rep * Math.PI) * (0.008 + Math.min(1, recoilTimer) * 0.014);
+      const tremor = Math.sin(idlePhase * 16) * strain;
+
+      // Lie flat on narrow athletic leather bench pad (back at y=0.55, chest directly beneath rack bar!)
+      body.rotation.x = -Math.PI * 0.5;
+      body.rotation.y = 0;
+      body.rotation.z = tremor * 0.4;
+      body.position.set(0, 0.65 + Math.sin(idlePhase * 1.1) * 0.004, 0.94);
+
+      // Knees straddle outside the 42cm bench pad and both sneakers plant firmly flat on the gym floor!
+      leftLeg.rotation.set(0.55, 0, -0.48);
+      rightLeg.rotation.set(0.55, 0, 0.48);
+      leftKnee.rotation.set(1.02, 0, 0);
+      rightKnee.rotation.set(1.02, 0, 0);
+
+      // Head resting on bench pad, slight effort chin-tuck when straining
+      head.rotation.set(0.08 - rep * 0.06, 0, 0);
+
+      // Analytic 2-bone IK in shoulder-bar plane so BOTH palms stay glued to the barbell shaft at 0..1 rep!
+      const L1 = isFemale ? 0.255 : 0.265;
+      const L2 = isFemale ? 0.268 : 0.278;
+      const shoulderX = Math.abs(rightArm.position.x);
+      const shoulderY = rightArm.position.y;
+      const gripX = isFemale ? 0.31 : 0.345;
+      const barZ = 0.205 + rep * 0.315 + tremor;
+      const dx = Math.max(0.02, gripX - shoulderX);
+      const d = Math.min(L1 + L2 - 0.008, Math.hypot(dx, barZ));
+      const phi = Math.atan2(dx, barZ);
+      const cosGamma = Math.max(-1, Math.min(1, (L1 * L1 + d * d - L2 * L2) / (2 * L1 * d)));
+      const gamma = Math.acos(cosGamma);
+      const alpha = phi + gamma; // shoulder abduction flare
+      const cosInterior = Math.max(-1, Math.min(1, (L1 * L1 + L2 * L2 - d * d) / (2 * L1 * L2)));
+      const beta = Math.PI - Math.acos(cosInterior); // elbow flexion back onto bar
+
+      leftArm.rotation.set(-Math.PI * 0.5, 0, -alpha);
+      rightArm.rotation.set(-Math.PI * 0.5, 0, alpha);
+      leftElbow.rotation.set(0, 0, beta);
+      rightElbow.rotation.set(0, 0, -beta);
+
+      gymBarbell.position.set(0, shoulderY - 0.012, barZ);
+      gymBarbell.rotation.set(0, 0, tremor * 0.55);
+
+      // Pump pecs & arms dynamically under heavy press!
+      const flexAmt = 0.35 + (1 - Math.abs(rep - 0.55) * 1.4) * 0.65;
+      setArmPumpFlex(Math.max(0.2, flexAmt), Math.max(0.2, flexAmt));
+      syncWeaponOrientation(false);
+      return;
+    }
+
+    if (idlePose === 'gym_dumbbells') {
+      // === INTERACTIVE HEAVY DUMBBELL BICEP CURLS (LIVE BICEP PUMP + ATHLETIC STANCE!) ===
+      const rep = Math.max(0, Math.min(1, actionProgress));
+      const curlCurve = rep * rep * (3 - 2 * rep); // smoothstep heavy weight curve
+      const altBias = comboStep % 2 === 0 ? 1 : -1;
+      const leftCurl = Math.max(0, Math.min(1, curlCurve + (altBias > 0 ? 0.06 : -0.04) * Math.sin(rep * Math.PI)));
+      const rightCurl = Math.max(0, Math.min(1, curlCurve + (altBias < 0 ? 0.06 : -0.04) * Math.sin(rep * Math.PI)));
+
+      // Planted wide athletic curl stance with realistic slight torso brace!
+      body.position.set(0, -0.035 + curlCurve * 0.018, 0);
+      body.rotation.x = 0.05 - curlCurve * 0.13;
+      body.rotation.y = altBias * 0.05 * Math.sin(rep * Math.PI);
+      body.rotation.z = -altBias * 0.035 * Math.sin(rep * Math.PI);
+
+      leftLeg.rotation.set(-0.08, 0, -0.14);
+      rightLeg.rotation.set(-0.08, 0, 0.14);
+      leftKnee.rotation.set(0.16, 0, 0);
+      rightKnee.rotation.set(0.16, 0, 0);
+
+      // Elbows pinned tightly to ribs while forearms curl heavy dumbbells all the way to shoulders!
+      leftArm.rotation.set(-0.08 - leftCurl * 0.24, 0, -0.12 - leftCurl * 0.06);
+      rightArm.rotation.set(-0.08 - rightCurl * 0.24, 0, 0.12 + rightCurl * 0.06);
+      leftElbow.rotation.set(-0.22 - leftCurl * 2.02, 0.12 * leftCurl, 0.06 * leftCurl);
+      rightElbow.rotation.set(-0.22 - rightCurl * 2.02, -0.12 * rightCurl, -0.06 * rightCurl);
+
+      head.rotation.set(0.05 - curlCurve * 0.12, Math.sin(idlePhase * 0.35) * 0.08, 0);
+      setArmPumpFlex(leftCurl, rightCurl);
+      syncWeaponOrientation(false);
+      return;
+    }
+
+    if (idlePose === 'gym_treadmill') {
+      // === INTERACTIVE TREADMILL CARDIO RUN (DYNAMIC STRIDE DRIVEN BY REAL PACE!) ===
+      const pace = Math.max(0.15, Math.min(1.35, actionProgress));
+      walkPhase += dt * (4.2 + pace * 10.5);
+      const s = Math.sin(walkPhase);
+      const c = Math.cos(walkPhase);
+      const stride = 0.32 + pace * 0.68;
+
+      body.position.set(0, Math.abs(c) * (0.045 + pace * 0.055) - 0.02, 0);
+      body.rotation.x = 0.08 + pace * 0.14;
+      body.rotation.y = -s * (0.08 + pace * 0.08);
+      body.rotation.z = s * 0.035;
+
+      // High-knee athletic sprint stride on moving treadmill deck
+      leftLeg.rotation.set(s * stride * 0.95, 0, -0.04);
+      rightLeg.rotation.set(-s * stride * 0.95, 0, 0.04);
+      leftKnee.rotation.set(Math.max(0.12, -s * stride * 0.95 + 0.42 + pace * 0.35), 0, 0);
+      rightKnee.rotation.set(Math.max(0.12, s * stride * 0.95 + 0.42 + pace * 0.35), 0, 0);
+
+      // Bent runner arms pumping briskly opposite legs
+      leftArm.rotation.set(-s * stride * 0.9 - 0.22, 0, -0.14);
+      rightArm.rotation.set(s * stride * 0.9 - 0.22, 0, 0.14);
+      leftElbow.rotation.set(-1.28 - pace * 0.32 + s * 0.25, 0, 0.14);
+      rightElbow.rotation.set(-1.28 - pace * 0.32 - s * 0.25, 0, -0.14);
+
+      head.rotation.set(-0.08 - pace * 0.06, s * 0.04, 0);
+      setArmPumpFlex(0.25, 0.25);
+      syncWeaponOrientation(false);
+      return;
+    }
+
+    if (idlePose === 'gym_boxing') {
+      // === INTERACTIVE HEAVY PUNCHING BAG COMBO (4-STRIKE BOXING: JAB / CROSS / HOOK / UPPERCUT!) ===
+      const strike = Math.max(0, Math.min(1, actionProgress));
+      // Sharp fast extension + snappy retraction curve
+      const snap = strike > 0 ? Math.sin(Math.min(1, strike * 1.25) * Math.PI) : 0;
+      const bounce = Math.sin(idlePhase * 1.9);
+      const sway = Math.cos(idlePhase * 1.3);
+
+      // Classic orthodox boxing guard stance (left foot forward, high gloves protecting chin!)
+      body.position.set(0, -0.055 + Math.abs(bounce) * 0.025, snap * 0.065);
+      body.rotation.x = 0.1 + snap * 0.08;
+      body.rotation.y = 0.28 + sway * 0.07;
+      body.rotation.z = sway * 0.04;
+
+      leftLeg.rotation.set(-0.28, 0, -0.14);
+      rightLeg.rotation.set(0.26, 0, 0.14);
+      leftKnee.rotation.set(0.32, 0, 0);
+      rightKnee.rotation.set(0.28, 0, 0);
+
+      // Guard baseline (both gloves held high near cheekbones)
+      leftArm.rotation.set(-0.78 + bounce * 0.06, 0.22, -0.22);
+      rightArm.rotation.set(-0.72 - bounce * 0.06, -0.22, 0.22);
+      leftElbow.rotation.set(-1.52, 0, 0.28);
+      rightElbow.rotation.set(-1.58, 0, -0.28);
+      head.rotation.set(-0.08, -0.24 - sway * 0.05, 0.04);
+
+      const moveIdx = Math.abs(comboStep) % 4;
+      if (snap > 0.01) {
+        if (moveIdx === 0) {
+          // 0: Crisp Left Jab!
+          body.rotation.y -= snap * 0.42;
+          leftArm.rotation.set(-1.55 * snap + -0.78 * (1 - snap), 0.12, -0.08);
+          leftElbow.rotation.set(-1.52 * (1 - snap) - 0.08 * snap, 0, 0.06);
+          head.rotation.y = -body.rotation.y * 0.78;
+        } else if (moveIdx === 1) {
+          // 1: Heavy Right Cross with full hip torque!
+          body.rotation.y += snap * 0.72;
+          body.rotation.x += snap * 0.1;
+          rightArm.rotation.set(-1.58 * snap + -0.72 * (1 - snap), -0.1, 0.06);
+          rightElbow.rotation.set(-1.58 * (1 - snap) - 0.06 * snap, 0, -0.05);
+          head.rotation.y = -body.rotation.y * 0.78;
+        } else if (moveIdx === 2) {
+          // 2: Whipping Left Hook!
+          body.rotation.y -= snap * 0.85;
+          body.rotation.z -= snap * 0.12;
+          leftArm.rotation.set(-1.35 * snap + -0.78 * (1 - snap), -0.65 * snap, -0.78 * snap);
+          leftElbow.rotation.set(-1.42, 0.55 * snap, 0.45 * snap);
+          head.rotation.y = -body.rotation.y * 0.72;
+        } else {
+          // 3: Explosive Right Uppercut!
+          body.position.y += (strike < 0.35 ? -0.06 : 0.07) * snap;
+          body.rotation.y += snap * 0.65;
+          body.rotation.x -= snap * 0.16;
+          rightArm.rotation.set(-1.95 * snap + -0.45 * (1 - snap), -0.15, 0.24 * snap);
+          rightElbow.rotation.set(-1.48, 0, -0.25);
+          head.rotation.y = -body.rotation.y * 0.75;
+        }
+      }
+      setArmPumpFlex(0.45 + snap * 0.45, 0.45 + snap * 0.45);
       syncWeaponOrientation(false);
       return;
     }
@@ -3627,9 +4398,49 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
     maskGroup.visible = wearing;
   };
 
+  const setGymTank = (wearing: boolean) => {
+    if (!isProtag) return;
+    gymTankActive = wearing;
+    jacketGroup.visible = !wearing;
+    gymTankGroup.visible = wearing;
+
+    // Expose bare sculpted arms, delts, biceps, triceps & forearms in tank-top mode!
+    const sleeveMat = wearing ? skinMat : torsoMat;
+    for (const refs of [leftArmRefs, rightArmRefs]) {
+      refs.upperArm.material = sleeveMat;
+      refs.elbow.material = sleeveMat;
+      refs.forearm.material = sleeveMat;
+      if (refs.cuff) refs.cuff.visible = !wearing;
+    }
+
+    // Keep belly fabric matching active top
+    if (bellyMain) bellyMain.material = wearing ? tankMat : accentMat;
+    if (bellyJacketWrap) bellyJacketWrap.visible = !wearing;
+  };
+
+  const setGymGear = (gear: GymGear) => {
+    if (!isProtag) return;
+    gymBarbell.visible = gear === 'barbell';
+    gymDumbbellL.visible = gear === 'dumbbells';
+    gymDumbbellR.visible = gear === 'dumbbells';
+    gymGloveL.visible = gear === 'gloves';
+    gymGloveR.visible = gear === 'gloves';
+    // Hide bare fingers inside boxing gloves so nothing clips out of the leather pad
+    leftArmRefs.handGrp.visible = gear !== 'gloves';
+    rightArmRefs.handGrp.visible = gear !== 'gloves';
+  };
+
+  const setBarbellWeightTier = (tier: 0 | 1 | 2) => {
+    if (!isProtag) return;
+    for (const p of gymBarbellPlatesTier1) p.visible = tier >= 1;
+    for (const p of gymBarbellPlatesTier2) p.visible = tier >= 2;
+  };
+
   const setPhysique = (fat: number, muscle: number) => {
     const f = Math.max(0, Math.min(100, fat)) / 100;
     const m = Math.max(0, Math.min(100, muscle)) / 100;
+    currentFatNorm = f;
+    currentMuscleNorm = m;
 
     // 1. Growing 3D Belly (becomes noticeably round above 20% fat, huge at 80-100%!)
     if (f > 0.18) {
@@ -3641,50 +4452,81 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
       bellyGroup.visible = false;
     }
 
-    // 2. Sculpted 3D Pecs & Broad Shoulders (grows above 22% muscle!)
-    if (m > 0.22) {
-      const bm = (m - 0.22) / 0.78;
-      muscleGroup.visible = true;
-      muscleGroup.scale.set(0.75 + bm * 0.42, 0.78 + bm * 0.32, 0.72 + bm * 0.44);
-      muscleGroup.position.set(0, -0.015 * (1 - bm), 0.012 * bm);
-    } else {
-      muscleGroup.visible = false;
+    // 2. SEAMLESS ANATOMICAL VERTEX-MORPH SCULPTING (ZERO attached spheres, ZERO seams!)
+    // Smoothly sculpts pec shelves, clavicular chest, traps, V-taper lats, spine furrow, subtle lean abs,
+    // 3-head deltoids, biceps peak, triceps horseshoe, athletic forearms, quads & calves directly into the skin/cloth lofts!
+    if (isProtag) {
+      // Lean conditioning subtly enhances muscle contour when low fat; excess fat softens definition slightly
+      const morphT = m * (1.0 - f * 0.25);
+      for (const mt of torsoMorphTargets) applyAnatomicalMorph(mt, morphT);
+      for (const mt of limbMorphTargets) applyAnatomicalMorph(mt, morphT);
+      lastAppliedArmMorphL = morphT;
+      lastAppliedArmMorphR = morphT;
+      for (const mt of armMorphTargetsL) applyAnatomicalMorph(mt, morphT);
+      for (const mt of armMorphTargetsR) applyAnatomicalMorph(mt, morphT);
+
+      // Subtle overall fat girth expansion on torso while muscle width comes purely from the sculpted V-taper morph!
+      const torsoFatX = 1.0 + f * 0.09;
+      const torsoFatZ = 1.0 + f * 0.11;
+      jacketGroup.scale.set(torsoFatX, 1.0, torsoFatZ);
+      gymTankGroup.scale.set(torsoFatX, 1.0, torsoFatZ);
+
+      // Strong neck thickening & seamless elbow fullness proportional to muscularity (ZERO pinch at elbow!)
+      const neckScale = 1.0 + m * 0.13 + f * 0.08;
+      neck.scale.set(neckScale, 1.0, neckScale * 0.98);
+      const elbowScale = 1.0 + morphT * (isFemale ? 0.12 : 0.26);
+      leftArmRefs.elbow.scale.set(elbowScale, 1.0 + morphT * 0.14, elbowScale);
+      rightArmRefs.elbow.scale.set(elbowScale, 1.0 + morphT * 0.14, elbowScale);
     }
 
-    // 3. Arm & Leg girth + shoulder width scaling!
-    const armThick = 1.0 + m * 0.32 + f * 0.14;
-    leftArm.scale.set(armThick, 1.0, armThick);
-    rightArm.scale.set(armThick, 1.0, armThick);
-    const armX = baseArmOffsetX + m * 0.032 + f * 0.022;
+    // 3. Arm & Leg socket stance + fat fullness (muscle shape comes cleanly from the vertex morph!)
+    const armFat = 1.0 + f * 0.16;
+    leftArm.scale.set(armFat, 1.0, armFat);
+    rightArm.scale.set(armFat, 1.0, armFat);
+    const armX = baseArmOffsetX + m * (isFemale ? 0.028 : 0.036) + f * 0.022;
     leftArm.position.x = -armX;
     rightArm.position.x = armX;
 
-    const legThick = 1.0 + m * 0.2 + f * 0.24;
-    leftLeg.scale.set(legThick, 1.0, legThick);
-    rightLeg.scale.set(legThick, 1.0, legThick);
+    const legFat = 1.0 + f * 0.22;
+    leftLeg.scale.set(legFat, 1.0, legFat);
+    rightLeg.scale.set(legFat, 1.0, legFat);
   };
 
-  // Optimize articulated character draw calls (~78 meshes -> ~10-14 meshes) while keeping ALL joints & outfit materials live!
+  // Optimize articulated character draw calls (~78 meshes -> ~10-14 meshes) while keeping ALL joints, muscles & gym gear live!
   if (isCrowd) {
     root.traverse((o) => {
       if (o instanceof THREE.Mesh) o.castShadow = false;
     });
   }
-  // Only playable protagonists dynamically swap outfits at runtime — NPCs can vertex-color merge their clothes too!
+  // Only playable protagonists dynamically swap outfits/muscles/gym-tank at runtime — NPCs merge aggressively!
   const charDynMats = isProtag
-    ? new Set<THREE.Material>([torsoMat, accentMat, pantsMat, jacketTrimMat, collarMat])
+    ? new Set<THREE.Material>([torsoMat, accentMat, pantsMat, jacketTrimMat, collarMat, tankMat, tankTrimMat, skinMat])
     : new Set<THREE.Material>();
-  const bodySkip = new Set<THREE.Object3D>([head, leftArm, rightArm, leftLeg, rightLeg, bellyGroup, muscleGroup]);
+  const bodySkip = new Set<THREE.Object3D>([
+    head,
+    leftArm,
+    rightArm,
+    leftLeg,
+    rightLeg,
+    bellyGroup,
+    muscleGroup,
+    jacketGroup,
+    gymTankGroup,
+    gymBarbell,
+  ]);
   mergeGroupMeshesByMaterial(body, bodySkip, charDynMats);
   mergeGroupMeshesByMaterial(head, new Set<THREE.Object3D>([maskGroup]), charDynMats);
-  mergeGroupMeshesByMaterial(leftArm, new Set<THREE.Object3D>([leftElbow]), charDynMats);
-  mergeGroupMeshesByMaterial(leftElbow, new Set<THREE.Object3D>([propTablet]), charDynMats);
-  mergeGroupMeshesByMaterial(rightArm, new Set<THREE.Object3D>([rightElbow]), charDynMats);
-  mergeGroupMeshesByMaterial(rightElbow, new Set<THREE.Object3D>([weaponMount, propPhone, propDrink]), charDynMats);
-  mergeGroupMeshesByMaterial(leftLeg, new Set<THREE.Object3D>([leftKnee]), charDynMats);
-  mergeGroupMeshesByMaterial(leftKnee, undefined, charDynMats);
-  mergeGroupMeshesByMaterial(rightLeg, new Set<THREE.Object3D>([rightKnee]), charDynMats);
-  mergeGroupMeshesByMaterial(rightKnee, undefined, charDynMats);
+
+  if (!isProtag) {
+    mergeGroupMeshesByMaterial(leftArm, new Set<THREE.Object3D>([leftElbow]), charDynMats);
+    mergeGroupMeshesByMaterial(leftElbow, new Set<THREE.Object3D>([propTablet]), charDynMats);
+    mergeGroupMeshesByMaterial(rightArm, new Set<THREE.Object3D>([rightElbow]), charDynMats);
+    mergeGroupMeshesByMaterial(rightElbow, new Set<THREE.Object3D>([weaponMount, propPhone, propDrink]), charDynMats);
+    mergeGroupMeshesByMaterial(leftLeg, new Set<THREE.Object3D>([leftKnee]), charDynMats);
+    mergeGroupMeshesByMaterial(leftKnee, undefined, charDynMats);
+    mergeGroupMeshesByMaterial(rightLeg, new Set<THREE.Object3D>([rightKnee]), charDynMats);
+    mergeGroupMeshesByMaterial(rightKnee, undefined, charDynMats);
+  }
   for (const wMesh of Object.values(weaponMeshes)) {
     if (wMesh) {
       const wasVis = wMesh.visible;
@@ -3693,6 +4535,10 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
       wMesh.visible = wasVis;
     }
   }
+
+  // Keep reference so TypeScript knows gymTankActive is actively tracked
+  void currentFatNorm;
+  void gymTankActive;
 
   return {
     root,
@@ -3707,6 +4553,9 @@ export function createCharacterMesh(appearance: CharacterAppearance, seed = 0): 
     setWeapon,
     setMask,
     setPhysique,
+    setGymTank,
+    setGymGear,
+    setBarbellWeightTier,
     applyOutfit,
     resetOutfit,
     animate,

@@ -633,11 +633,11 @@ export const EN_CORE: Record<string, string> = {
   'Нажми [E] — 📦 Тайник на верстаке: Забрать боеприпасы и $300': 'Press [E] — 📦 Workbench Stash: Claim Ammo & $300',
   'Нажми [E] — 🍔 Меню фастфуда (Бургеры, Крылья XXL, Салат)': 'Press [E] — 🍔 Fast Food Menu (Burgers, XXL Wings, Salad)',
   'Нажми [E] — 🍗 Быстрый заказ: Мега-Бургер Комбо ($35 • +85 HP, +16% живота)': 'Press [E] — 🍗 Quick Order: Mega-Burger Combo ($35 • +85 HP, +16% Belly)',
-  'Нажми [E] — 📋 Меню качалки «Титан-Джим» (Статы тела, Бафы и Тренажёры)': 'Press [E] — 📋 "Titan Gym" Menu (Physique Stats, Buffs & Workouts)',
-  'Нажми [E] — 🏋️ Жим штанги ($25 • +16% мышц, -8% живота)': 'Press [E] — 🏋️ Bench Press ($25 • +16% Muscle, -8% Belly)',
-  'Нажми [E] — 🏃 Беговая дорожка ($20 • -18% живота, +3% мышц)': 'Press [E] — 🏃 Treadmill Cardio ($20 • -18% Belly, +3% Muscle)',
-  'Нажми [E] — 💪 Гантели на бицепс ($20 • +12% мышц, -6% живота)': 'Press [E] — 💪 Bicep Dumbbells ($20 • +12% Muscle, -6% Belly)',
-  'Нажми [E] — 🥊 Боксёрская груша ($30 • +14% мышц, -10% живота)': 'Press [E] — 🥊 Punching Bag ($30 • +14% Muscle, -10% Belly)',
+  'Нажми [E] — 📋 Тренер Дима «Титан-Джим» (Форма тела, Спорт-майка и Тренажёры)': 'Press [E] — 📋 Coach Dima "Titan Gym" (Physique, Tank Top & Machines)',
+  'Нажми [E] — 🏋️ Жим штанги лёжа (Интерактивный подход • +Мышцы, -Жир)': 'Press [E] — 🏋️ Bench Press (Interactive Set • +Muscle, -Fat)',
+  'Нажми [E] — 🏃 Беговая дорожка (Интерактивный бег • Сжигание жира)': 'Press [E] — 🏃 Treadmill (Interactive Run • Fat Burn)',
+  'Нажми [E] — 💪 Гантели на бицепс (Интерактивный памп • +Сила удара)': 'Press [E] — 💪 Bicep Dumbbells (Interactive Pump • +Melee Power)',
+  'Нажми [E] — 🥊 Боксёрская груша (Серии ударов • +Мышцы и Адреналин)': 'Press [E] — 🥊 Punching Bag (Combo Strikes • +Muscle & Adrenaline)',
 
   // === ENTITIES / PHYSIQUE ===
   'Груз Синдиката': 'Syndicate Cargo',

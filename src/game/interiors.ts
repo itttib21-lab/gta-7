@@ -5,6 +5,18 @@ import { BoxCollider, InteractiveBuildingDef, OutfitStyleId, VehicleType } from 
 
 export const INTERIOR_ORIGIN = { x: 1600, z: 0 };
 
+export type GymExerciseType = 'bench' | 'dumbbells' | 'treadmill' | 'boxing';
+
+export interface GymStationAnchor {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  camPos: THREE.Vector3;
+  camLook: THREE.Vector3;
+  hitPoint?: THREE.Vector3;
+}
+
 export interface InteriorStation {
   id: string;
   x: number;
@@ -46,6 +58,15 @@ export class InteriorManager {
   private alarmLight: THREE.PointLight | null = null;
   private alarmActive = false;
   private tuningCarRig: VehicleRig | null = null;
+  private gymBenchBarbellGroup: THREE.Group | null = null;
+  private gymTreadmillStripes: THREE.Mesh[] = [];
+  private gymTreadmillScroll = 0;
+  private gymTreadmillSpeed = 0;
+  private gymBagPivot: THREE.Group | null = null;
+  private gymBagAngleZ = 0;
+  private gymBagAngleX = 0;
+  private gymBagVelZ = 0;
+  private gymBagVelX = 0;
 
   public activeBuilding: InteractiveBuildingDef | null = null;
   public bounds: ActiveInteriorBounds = { minX: 1592, maxX: 1608, minZ: -8, maxZ: 8, ceilingY: 5.4 };
@@ -162,6 +183,74 @@ export class InteriorManager {
     }
   }
 
+  public setGymBenchBarbellVisible(visible: boolean): void {
+    if (this.gymBenchBarbellGroup) {
+      this.gymBenchBarbellGroup.visible = visible;
+    }
+  }
+
+  public setGymMarkersVisible(visible: boolean): void {
+    for (const s of this.stations) {
+      if (s.ringMesh) s.ringMesh.visible = visible;
+      if (s.diamondMesh) s.diamondMesh.visible = visible;
+    }
+  }
+
+  public setGymTreadmillSpeed(speed: number): void {
+    this.gymTreadmillSpeed = Math.max(0, speed);
+  }
+
+  public kickGymPunchingBag(power: number, lateralDir = 0): void {
+    // Player stands east of bag facing -X, so punches launch bag toward -X (positive rotation around Z at ceiling pivot)!
+    this.gymBagVelZ -= power * 1.45;
+    this.gymBagVelX += lateralDir * power * 0.65;
+  }
+
+  public getGymStationAnchor(type: GymExerciseType): GymStationAnchor {
+    const ox = INTERIOR_ORIGIN.x;
+    const oz = INTERIOR_ORIGIN.z;
+    if (type === 'bench') {
+      return {
+        x: ox - 6.8,
+        y: 0,
+        z: oz - 4.92,
+        yaw: 0,
+        camPos: new THREE.Vector3(ox - 4.45, 1.72, oz - 3.25),
+        camLook: new THREE.Vector3(ox - 6.8, 0.94, oz - 4.98),
+      };
+    }
+    if (type === 'dumbbells') {
+      return {
+        x: ox + 6.9,
+        y: 0,
+        z: oz - 2.4,
+        yaw: -Math.PI * 0.72,
+        camPos: new THREE.Vector3(ox + 5.15, 1.54, oz - 4.05),
+        camLook: new THREE.Vector3(ox + 6.9, 1.18, oz - 2.4),
+      };
+    }
+    if (type === 'treadmill') {
+      return {
+        x: ox + 2.6,
+        y: 0.25,
+        z: oz - 5.02,
+        yaw: Math.PI,
+        camPos: new THREE.Vector3(ox + 0.55, 1.66, oz - 3.35),
+        camLook: new THREE.Vector3(ox + 2.6, 1.24, oz - 5.05),
+      };
+    }
+    // boxing
+    return {
+      x: ox - 6.82,
+      y: 0,
+      z: oz + 0.8,
+      yaw: -Math.PI * 0.5,
+      camPos: new THREE.Vector3(ox - 5.15, 1.58, oz + 2.65),
+      camLook: new THREE.Vector3(ox - 7.35, 1.32, oz + 0.8),
+      hitPoint: new THREE.Vector3(ox - 7.46, 1.38, oz + 0.8),
+    };
+  }
+
   public resolveCollision(x: number, z: number, radius: number): { x: number; z: number } {
     let rx = THREE.MathUtils.clamp(x, this.bounds.minX + radius + 0.2, this.bounds.maxX - radius - 0.2);
     let rz = THREE.MathUtils.clamp(z, this.bounds.minZ + radius + 0.2, this.bounds.maxZ - radius - 0.2);
@@ -267,6 +356,28 @@ export class InteriorManager {
           : 0.2
         : 0;
     }
+
+    // Damped pendulum physics for interactive gym punching bag!
+    if (this.gymBagPivot) {
+      const k = 15.5; // gravity restoring stiffness for 3.4m hanging chain
+      const damp = Math.exp(-dt * 2.4);
+      this.gymBagVelZ = (this.gymBagVelZ - k * this.gymBagAngleZ * dt) * damp;
+      this.gymBagVelX = (this.gymBagVelX - k * this.gymBagAngleX * dt) * damp;
+      this.gymBagAngleZ = THREE.MathUtils.clamp(this.gymBagAngleZ + this.gymBagVelZ * dt, -0.58, 0.58);
+      this.gymBagAngleX = THREE.MathUtils.clamp(this.gymBagAngleX + this.gymBagVelX * dt, -0.42, 0.42);
+      this.gymBagPivot.rotation.z = this.gymBagAngleZ;
+      this.gymBagPivot.rotation.x = this.gymBagAngleX;
+    }
+
+    // Animated scrolling belt stripes on active gym treadmill!
+    if (this.gymTreadmillStripes.length > 0 && this.gymTreadmillSpeed > 0.05) {
+      const oz = INTERIOR_ORIGIN.z;
+      this.gymTreadmillScroll = (this.gymTreadmillScroll + dt * this.gymTreadmillSpeed * 0.48) % 2.1;
+      for (let i = 0; i < this.gymTreadmillStripes.length; i++) {
+        const offset = (this.gymTreadmillScroll + i * (2.1 / this.gymTreadmillStripes.length)) % 2.1;
+        this.gymTreadmillStripes[i].position.z = oz - 5.95 + offset;
+      }
+    }
   }
 
   private clearRoom(): void {
@@ -282,6 +393,15 @@ export class InteriorManager {
     this.rouletteWheel = null;
     this.alarmLight = null;
     this.tuningCarRig = null;
+    this.gymBenchBarbellGroup = null;
+    this.gymTreadmillStripes = [];
+    this.gymTreadmillScroll = 0;
+    this.gymTreadmillSpeed = 0;
+    this.gymBagPivot = null;
+    this.gymBagAngleZ = 0;
+    this.gymBagAngleX = 0;
+    this.gymBagVelZ = 0;
+    this.gymBagVelX = 0;
   }
 
   // ==========================================
@@ -1637,23 +1757,35 @@ export class InteriorManager {
     const leatherMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.55 });
     const bagMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.48 });
 
-    // 1. Two 3D Bench-Press Stations with Barbells & Weight Plates (West-North)
-    for (const bx of [-6.8, -3.2]) {
-      this.addPropBox(bx, -4.6, 1.1, 0.52, 2.2, 0x991b1b);
-      this.addPropBox(bx - 0.6, -5.3, 0.16, 1.45, 0.16, 0x334155, { collide: false });
-      this.addPropBox(bx + 0.6, -5.3, 0.16, 1.45, 0.16, 0x334155, { collide: false });
-      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 2.4, 10), steelMat);
+    // 1. Two 3D Olympic Bench-Press Stations (narrow 42cm padded leather bench on steel T-legs so knees & shoes plant cleanly on floor!)
+    for (let bi = 0; bi < 2; bi++) {
+      const bx = bi === 0 ? -6.8 : -3.2;
+      // Narrow athletic leather pad (width 0.42m, height 0.11m, top at y=0.55, length 1.44m from -5.64 to -4.20)
+      this.addPropBox(bx, -4.92, 0.42, 0.11, 1.44, 0x991b1b, { y: 0.44, roughness: 0.46 });
+      // Dark steel support spine + front & rear T-legs
+      this.addPropBox(bx, -4.92, 0.12, 0.08, 1.3, 0x1e293b, { y: 0.36, collide: false });
+      this.addPropBox(bx, -5.45, 0.1, 0.42, 0.1, 0x334155, { collide: false });
+      this.addPropBox(bx, -4.34, 0.1, 0.42, 0.1, 0x334155, { collide: false });
+      this.addPropBox(bx, -4.34, 0.48, 0.05, 0.1, 0x1e293b, { collide: false });
+      // Tall barbell rack uprights + chrome J-hooks
+      this.addPropBox(bx - 0.56, -5.3, 0.13, 1.48, 0.13, 0x334155, { collide: false });
+      this.addPropBox(bx + 0.56, -5.3, 0.13, 1.48, 0.13, 0x334155, { collide: false });
+      this.addPropBox(bx, -5.3, 1.18, 0.06, 0.1, 0x1e293b, { y: 0.02, collide: false });
+      const barGroup = new THREE.Group();
+      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 2.2, 10), steelMat);
       bar.rotation.z = Math.PI / 2;
       bar.position.set(ox + bx, 1.38, oz - 5.3);
-      this.group.add(bar);
+      barGroup.add(bar);
       for (const side of [-1, 1]) {
-        for (const off of [0.85, 1.0]) {
-          const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.07, 14), plateMat);
+        for (const off of [0.76, 0.91]) {
+          const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.23, 0.065, 14), plateMat);
           plate.rotation.z = Math.PI / 2;
           plate.position.set(ox + bx + side * off, 1.38, oz - 5.3);
-          this.group.add(plate);
+          barGroup.add(plate);
         }
       }
+      this.group.add(barGroup);
+      if (bi === 0) this.gymBenchBarbellGroup = barGroup;
     }
 
     // 2. Dumbbell Rack along East Wall
@@ -1671,44 +1803,83 @@ export class InteriorManager {
       this.group.add(dbBar, dbL, dbR);
     }
 
-    // 3. Two 3D Cardio Treadmills (East-North)
-    for (const tx of [2.6, 5.4]) {
+    // 3. Two 3D Cardio Treadmills with Animated Scrolling Belt Stripes & Chrome Handrails (East-North)
+    const beltStripeMat = new THREE.MeshStandardMaterial({
+      color: 0x334155,
+      emissive: 0x0f766e,
+      emissiveIntensity: 0.35,
+      roughness: 0.7,
+    });
+    for (let ti = 0; ti < 2; ti++) {
+      const tx = ti === 0 ? 2.6 : 5.4;
       this.addPropBox(tx, -5.0, 1.25, 0.22, 2.5, 0x0f172a);
       this.addPropBox(tx, -6.1, 1.25, 1.35, 0.35, 0x334155);
-      this.addPropBox(tx, -5.92, 0.85, 0.38, 0.1, 0x10b981, { y: 1.28, emissive: 0x10b981, emissiveIntensity: 0.85, collide: false });
+      this.addPropBox(tx, -5.92, 0.85, 0.38, 0.1, 0x10b981, {
+        y: 1.28,
+        emissive: 0x10b981,
+        emissiveIntensity: 0.85,
+        collide: false,
+      });
+      // Sleek chrome safety rails flanking the running deck
+      for (const s of [-1, 1] as const) {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 1.35), steelMat);
+        rail.position.set(ox + tx + s * 0.58, 1.06, oz - 5.45);
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.92, 0.06), steelMat);
+        post.position.set(ox + tx + s * 0.58, 0.62, oz - 4.82);
+        this.group.add(rail, post);
+      }
+      if (ti === 0) {
+        for (let si = 0; si < 7; si++) {
+          const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.012, 0.06), beltStripeMat);
+          stripe.position.set(ox + tx, 0.226, oz - 5.95 + si * 0.3);
+          this.group.add(stripe);
+          this.gymTreadmillStripes.push(stripe);
+        }
+      }
     }
 
-    // 4. Two Hanging Red Punching Bags (West-South)
-    for (const pz of [0.8, 3.6]) {
-      const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 2.2, 8), steelMat);
-      chain.position.set(ox - 7.8, 4.1, oz + pz);
-      const bag = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 1.65, 14), bagMat);
-      bag.position.set(ox - 7.8, 2.2, oz + pz);
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.33, 0.14, 14), leatherMat);
-      cap.position.set(ox - 7.8, 3.02, oz + pz);
-      this.group.add(chain, bag, cap);
+    // 4. Two Hanging Red Punching Bags (First bag uses live ceiling pendulum pivot for punch physics!)
+    const bagBandMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55 });
+    for (let pi = 0; pi < 2; pi++) {
+      const pz = pi === 0 ? 0.8 : 3.6;
+      const pivot = new THREE.Group();
+      pivot.position.set(ox - 7.8, 5.2, oz + pz);
+
+      const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 3.05, 8), steelMat);
+      chain.position.set(0, -1.525, 0);
+      // Center of bag at world y = 1.44 (5.2 - 3.76) with white strike band at y = 1.38 — right in the glove punch zone!
+      const bag = new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.31, 1.42, 14), bagMat);
+      bag.position.set(0, -3.76, 0);
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.14, 14), leatherMat);
+      cap.position.set(0, -3.02, 0);
+      const stripeBand = new THREE.Mesh(new THREE.CylinderGeometry(0.316, 0.316, 0.18, 14), bagBandMat);
+      stripeBand.position.set(0, -3.82, 0);
+
+      pivot.add(chain, bag, cap, stripeBand);
+      this.group.add(pivot);
+      if (pi === 0) this.gymBagPivot = pivot;
     }
 
     // Gym Coach & Lifter NPC
     this.addInteriorNpc(0, -6.2, 0, 'dima', 'wave', 12, true);
     this.addInteriorNpc(-3.2, -3.2, Math.PI, 'bodyguard', 'gym_workout', 6, false);
 
-    // 5 Interactive Gym Stations right on the equipment + Coach full menu!
+    // 5 Interactive Gym Stations (100% FREE real interactive workouts on all 4 machines + Coach hub!)
     this.addStation({
       id: 'gym_menu',
       x: ox,
       z: oz - 3.6,
       radius: 2.3,
-      prompt: 'Нажми [E] — 📋 Меню качалки «Титан-Джим» (Статы тела, Бафы и Тренажёры)',
+      prompt: 'Нажми [E] — 📋 Тренер Дима «Титан-Джим» (Форма тела, Спорт-майка и Тренажёры)',
       colorHex: 0x10b981,
       kind: 'modal',
     });
     this.addStation({
       id: 'gym_bench',
-      x: ox - 5.0,
+      x: ox - 5.6,
       z: oz - 3.0,
-      radius: 2.4,
-      prompt: 'Нажми [E] — 🏋️ Жим штанги ($25 • +16% мышц, -8% живота)',
+      radius: 2.6,
+      prompt: 'Нажми [E] — 🏋️ Жим штанги лёжа (Интерактивный подход • +Мышцы, -Жир)',
       colorHex: 0x22c55e,
       kind: 'instant',
       instantAction: 'gym_train',
@@ -1716,10 +1887,10 @@ export class InteriorManager {
     });
     this.addStation({
       id: 'gym_treadmill',
-      x: ox + 4.0,
+      x: ox + 3.4,
       z: oz - 3.0,
-      radius: 2.4,
-      prompt: 'Нажми [E] — 🏃 Беговая дорожка ($20 • -18% живота, +3% мышц)',
+      radius: 2.6,
+      prompt: 'Нажми [E] — 🏃 Беговая дорожка (Интерактивный бег • Сжигание жира)',
       colorHex: 0x38bdf8,
       kind: 'instant',
       instantAction: 'gym_train',
@@ -1727,10 +1898,10 @@ export class InteriorManager {
     });
     this.addStation({
       id: 'gym_dumbbells',
-      x: ox + 6.6,
-      z: oz - 1.5,
-      radius: 2.3,
-      prompt: 'Нажми [E] — 💪 Гантели на бицепс ($20 • +12% мышц, -6% живота)',
+      x: ox + 6.8,
+      z: oz - 1.8,
+      radius: 2.5,
+      prompt: 'Нажми [E] — 💪 Гантели на бицепс (Интерактивный памп • +Сила удара)',
       colorHex: 0xa3e635,
       kind: 'instant',
       instantAction: 'gym_train',
@@ -1738,10 +1909,10 @@ export class InteriorManager {
     });
     this.addStation({
       id: 'gym_boxing',
-      x: ox - 6.0,
-      z: oz + 2.2,
-      radius: 2.4,
-      prompt: 'Нажми [E] — 🥊 Боксёрская груша ($30 • +14% мышц, -10% живота)',
+      x: ox - 6.2,
+      z: oz + 1.4,
+      radius: 2.6,
+      prompt: 'Нажми [E] — 🥊 Боксёрская груша (Серии ударов • +Мышцы и Адреналин)',
       colorHex: 0xef4444,
       kind: 'instant',
       instantAction: 'gym_train',

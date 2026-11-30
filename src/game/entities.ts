@@ -6,6 +6,7 @@ import {
   createCharacterMesh,
   createPetDogMesh,
   createWitnessAlertMesh,
+  GymGear,
   IdlePose,
   PetDogRig,
 } from './models';
@@ -1454,11 +1455,38 @@ export class PlayerController {
   }
 
   public wearingMask = false;
+  public wearingGymTank = false;
 
   public setMask(wearing: boolean): void {
     this.wearingMask = wearing;
     for (const r of Object.values(this.rigs)) {
       r.setMask(wearing);
+    }
+  }
+
+  public setGymTank(wearing: boolean, persist = true): void {
+    if (persist) this.wearingGymTank = wearing;
+    const effective = wearing || this.wearingGymTank;
+    for (const r of Object.values(this.rigs)) {
+      r.setGymTank?.(effective);
+    }
+  }
+
+  public setGymTankVisual(wearing: boolean): void {
+    for (const r of Object.values(this.rigs)) {
+      r.setGymTank?.(wearing);
+    }
+  }
+
+  public setGymGear(gear: GymGear): void {
+    for (const r of Object.values(this.rigs)) {
+      r.setGymGear?.(gear);
+    }
+  }
+
+  public setBarbellWeightTier(tier: 0 | 1 | 2): void {
+    for (const r of Object.values(this.rigs)) {
+      r.setBarbellWeightTier?.(tier);
     }
   }
 
