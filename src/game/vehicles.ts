@@ -96,6 +96,8 @@ export class Vehicle {
   private prevSpeed = 0;
   private bodyPitch = 0;
   private bodyRoll = 0;
+  private terrainPitch = 0;
+  private terrainRoll = 0;
   private rampLaunchCd = 0;
 
   // Route AI for Boss convoy
@@ -131,8 +133,9 @@ export class Vehicle {
     this.hp = this.spec.maxHp;
     this.maxHp = this.spec.maxHp;
     this.rig = createVehicleMesh(type, this.colorHex, isTaxi);
+    this.rig.root.rotation.order = 'YXZ';
     this.rig.root.position.set(x, 0, z);
-    this.rig.root.rotation.y = yaw;
+    this.rig.root.rotation.set(0, yaw, 0);
     if (type === 'police' || type === 'swat') {
       this.sirenActive = role === 'police';
       this.policeCrewCount = type === 'swat' ? 3 : 2;
@@ -153,6 +156,25 @@ export class Vehicle {
 
   public triggerPanic(duration = 5.5): void {
     this.aiPanicTimer = Math.max(this.aiPanicTimer, duration);
+  }
+
+  /** Instantly aligns vehicle wheels & chassis pitch/roll onto the exact ground surface underneath. */
+  public snapToGround(world: CityWorld): void {
+    if (this.spec.isAquatic || this.waterlogged) return;
+    const g = world.sampleVehicleGround(
+      this.x,
+      this.z,
+      this.yaw,
+      this.spec.width * 0.5,
+      this.spec.length * 0.5
+    );
+    this.y = g.groundY;
+    this.vy = 0;
+    this.airTime = 0;
+    this.terrainPitch = g.pitch;
+    this.terrainRoll = g.roll;
+    this.rig.root.position.set(this.x, this.y, this.z);
+    this.rig.root.rotation.set(this.terrainPitch, this.yaw, this.terrainRoll);
   }
 
   public getForward(): { x: number; z: number } {
@@ -255,13 +277,14 @@ export class Vehicle {
     if (this.destroyed) {
       this.vx *= Math.pow(0.08, dt);
       this.vz *= Math.pow(0.08, dt);
-      this.y = Math.max(0, this.y - dt * 14);
+      const groundH = this.spec.isAquatic ? 0 : world.getGroundHeight(this.x, this.z);
+      this.y = Math.max(groundH, this.y - dt * 14);
       this.speed = 0;
       this.syncTransform(dt, false);
       return;
     }
 
-    // Flight (Secret Aerocar), Diving (Submarine), or Grounded Stunt Ramp / Gravity Physics
+    // Flight (Secret Aerocar) or Diving (Submarine) vertical control
     if (this.spec.canFly) {
       this.justLandedAirTime = 0;
       const climbSpeed = this.isNitroActive ? 19.5 : 14.5;
@@ -273,10 +296,15 @@ export class Vehicle {
         // Smooth anti-gravity hover hold when airborne!
         this.vy *= Math.exp(-7.5 * dt);
       }
-      const minAlt = world.isInWater(this.x, this.z) ? 1.15 : 0;
+      const groundH = world.getGroundHeight(this.x, this.z);
+      const minAlt = world.isInWater(this.x, this.z) ? Math.max(1.15, groundH) : groundH;
       this.y = THREE.MathUtils.clamp(this.y + this.vy * dt, minAlt, 88);
       if (this.y <= minAlt + 0.02 && this.vy < 0) this.vy = 0;
-      this.airTime = this.y > 0.8 ? this.airTime + dt : 0;
+      this.airTime = this.y > groundH + 0.8 ? this.airTime + dt : 0;
+      if (this.y > groundH + 0.35) {
+        this.terrainPitch = THREE.MathUtils.lerp(this.terrainPitch, 0, Math.min(1, dt * 8));
+        this.terrainRoll = THREE.MathUtils.lerp(this.terrainRoll, 0, Math.min(1, dt * 8));
+      }
     } else if (this.spec.isAquatic) {
       if (verticalInput > 0.1) {
         this.vy = THREE.MathUtils.lerp(this.vy, 5.5, Math.min(1, dt * 6));
@@ -286,40 +314,8 @@ export class Vehicle {
         this.vy *= Math.exp(-6 * dt);
       }
       this.y = THREE.MathUtils.clamp(this.y + this.vy * dt, -3.6, 0.15);
-    } else {
-      // Ground Vehicle Stunt Ramp Climbing, Lip Launch & Airborne Gravity!
-      this.justLandedAirTime = 0;
-      this.rampLaunchCd = Math.max(0, this.rampLaunchCd - dt);
-      const ramp = world.getRampInfo(this.x, this.z);
-      const groundH = ramp.onRamp ? ramp.height : 0;
-
-      if (ramp.onRamp && this.y <= groundH + 0.55) {
-        this.y = groundH;
-        const align = Math.sin(this.yaw) * ramp.dirX + Math.cos(this.yaw) * ramp.dirZ;
-        if (ramp.nearLip && align > 0.45 && this.speed > 13 && this.rampLaunchCd <= 0) {
-          this.vy = Math.min(20, this.speed * 0.44);
-          this.rampLaunchCd = 0.7;
-        } else {
-          this.vy = Math.max(0, this.vy);
-        }
-      } else if (this.y > groundH + 0.04 || this.vy > 0.1) {
-        this.vy -= 21 * dt;
-        this.y += this.vy * dt;
-        this.airTime += dt;
-        if (this.y <= groundH) {
-          this.y = groundH;
-          if (this.airTime > 0.65) {
-            this.justLandedAirTime = this.airTime;
-            particles.spawnBurst(this.x, 0.3, this.z, 0xfbbf24, 8, 6, 0.4, 8, 0.35);
-          }
-          this.vy = 0;
-          this.airTime = 0;
-        }
-      } else {
-        this.y = groundH;
-        this.vy = 0;
-        this.airTime = 0;
-      }
+      this.terrainPitch = 0;
+      this.terrainRoll = 0;
     }
 
     const fwdX = Math.sin(this.yaw);
@@ -380,7 +376,7 @@ export class Vehicle {
     const grip = (handbrake && !this.spec.canFly ? this.spec.driftGrip : this.spec.grip) * weatherGrip;
     lateralVel *= Math.exp(-grip * dt);
     this.isDrifting =
-      this.y < 0.5 &&
+      this.airTime < 0.08 &&
       !this.spec.isAquatic &&
       (handbrake || Math.abs(lateralVel) > 4.2) &&
       Math.abs(forwardVel) > 8;
@@ -477,6 +473,82 @@ export class Vehicle {
       }
     }
 
+    // Exact post-move 4-wheel ground collision, curb/bridge/pier alignment, stunt ramps & airborne gravity!
+    if (!this.spec.canFly && !this.spec.isAquatic && !this.waterlogged && this.waterSubmergeTimer <= 0) {
+      this.justLandedAirTime = 0;
+      this.rampLaunchCd = Math.max(0, this.rampLaunchCd - dt);
+      const g = world.sampleVehicleGround(
+        this.x,
+        this.z,
+        this.yaw,
+        this.spec.width * 0.5,
+        this.spec.length * 0.5
+      );
+      const groundH = g.groundY;
+
+      if (g.onRamp && this.y <= groundH + 0.55) {
+        this.y = groundH;
+        const align = Math.sin(this.yaw) * g.dirX + Math.cos(this.yaw) * g.dirZ;
+        if (g.nearLip && align > 0.45 && this.speed > 13 && this.rampLaunchCd <= 0) {
+          this.vy = Math.min(20, this.speed * 0.44);
+          this.rampLaunchCd = 0.7;
+        } else {
+          this.vy = Math.max(0, this.vy);
+        }
+        const tiltK = Math.min(1, dt * 18);
+        this.terrainPitch = THREE.MathUtils.lerp(this.terrainPitch, g.pitch, tiltK);
+        this.terrainRoll = THREE.MathUtils.lerp(this.terrainRoll, g.roll, tiltK);
+      } else if (this.y > groundH + 0.28 || this.vy > 0.1) {
+        this.vy -= 21 * dt;
+        this.y += this.vy * dt;
+        this.airTime += dt;
+        if (this.y <= groundH) {
+          this.y = groundH;
+          if (this.airTime > 0.65) {
+            this.justLandedAirTime = this.airTime;
+            particles.spawnBurst(this.x, this.y + 0.3, this.z, 0xfbbf24, 8, 6, 0.4, 8, 0.35);
+          }
+          this.vy = 0;
+          this.airTime = 0;
+          const tiltK = Math.min(1, dt * 18);
+          this.terrainPitch = THREE.MathUtils.lerp(this.terrainPitch, g.pitch, tiltK);
+          this.terrainRoll = THREE.MathUtils.lerp(this.terrainRoll, g.roll, tiltK);
+        } else {
+          this.terrainPitch = THREE.MathUtils.lerp(this.terrainPitch, 0, Math.min(1, dt * 6));
+          this.terrainRoll = THREE.MathUtils.lerp(this.terrainRoll, 0, Math.min(1, dt * 6));
+        }
+      } else {
+        // Never allow wheels to clip below ascending curbs/ramps; gently settle when stepping down small curbs
+        if (groundH >= this.y) {
+          this.y = groundH;
+        } else {
+          this.y = Math.max(groundH, this.y - dt * 4.2);
+        }
+        this.vy = 0;
+        this.airTime = 0;
+        const tiltK = Math.min(1, dt * 18);
+        this.terrainPitch = THREE.MathUtils.lerp(this.terrainPitch, g.pitch, tiltK);
+        this.terrainRoll = THREE.MathUtils.lerp(this.terrainRoll, g.roll, tiltK);
+      }
+    } else if (this.spec.canFly && !this.waterlogged) {
+      const g = world.sampleVehicleGround(
+        this.x,
+        this.z,
+        this.yaw,
+        this.spec.width * 0.5,
+        this.spec.length * 0.5
+      );
+      if (this.y < g.groundY) {
+        this.y = g.groundY;
+        if (this.vy < 0) this.vy = 0;
+      }
+      if (this.y <= g.groundY + 0.25) {
+        const tiltK = Math.min(1, dt * 14);
+        this.terrainPitch = THREE.MathUtils.lerp(this.terrainPitch, g.pitch, tiltK);
+        this.terrainRoll = THREE.MathUtils.lerp(this.terrainRoll, g.roll, tiltK);
+      }
+    }
+
     // Visual effects: hover thrusters, water wake, drift smoke, nitro flames
     this.smokeAcc += dt;
     if (this.spec.canFly && this.y > 0.6 && this.smokeAcc > 0.06) {
@@ -491,7 +563,7 @@ export class Vehicle {
       this.smokeAcc = 0;
       const rearX = this.x - newFwdX * (this.spec.length * 0.42);
       const rearZ = this.z - newFwdZ * (this.spec.length * 0.42);
-      particles.spawnSmoke(rearX, 0.25, rearZ, 0xd1d5db, 0.7, 0.5);
+      particles.spawnSmoke(rearX, this.y + 0.25, rearZ, 0xd1d5db, 0.7, 0.5);
     } else if (this.isNitroActive && this.smokeAcc > 0.04) {
       this.smokeAcc = 0;
       const rearX = this.x - newFwdX * (this.spec.length * 0.52);
@@ -1291,7 +1363,7 @@ export class Vehicle {
 
   public syncTransform(dt: number, braking: boolean, particles?: ParticleSystem): void {
     this.rig.root.position.set(this.x, this.y, this.z);
-    this.rig.root.rotation.y = this.yaw;
+    this.rig.root.rotation.set(this.terrainPitch, this.yaw, this.terrainRoll);
 
     // Smooth Hinged 3D Driver Door Animation (carjacking / entry / exit!)
     if (this.doorAutoCloseTimer > 0) {

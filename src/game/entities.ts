@@ -33,6 +33,7 @@ export class Actor {
   public isRoamingCrowd = false;
   public rig: CharacterRig;
   public x: number;
+  public y = 0;
   public z: number;
   public yaw: number;
   public hp: number;
@@ -327,13 +328,25 @@ export class Actor {
     this.walkDirZ = Math.sin(ang);
   }
 
+  public syncGround(world: CityWorld, dt?: number): void {
+    const targetY = world.getGroundHeight(this.x, this.z);
+    if (dt === undefined || Math.abs(targetY - this.y) > 0.65) {
+      this.y = targetY;
+    } else if (targetY >= this.y) {
+      this.y = targetY;
+    } else {
+      this.y = Math.max(targetY, this.y - dt * 5.5);
+    }
+    this.rig.root.position.set(this.x, this.y, this.z);
+  }
+
   public damage(amount: number, particles: ParticleSystem): boolean {
     if (!this.alive) return false;
     if (this.role === 'ally') {
       // Allies recover with tactical bandage instead of permanently dying mid-mission!
       if (this.allyRecoveryTimer > 0) return false;
       this.hp -= amount * 0.65;
-      particles.spawnBurst(this.x, 1.2, this.z, 0x38bdf8, 5, 4.0, 0.4, 9, 0.35);
+      particles.spawnBurst(this.x, this.y + 1.2, this.z, 0x38bdf8, 5, 4.0, 0.4, 9, 0.35);
       if (this.hp <= 15) {
         this.hp = 15;
         this.allyRecoveryTimer = 4.5;
@@ -341,12 +354,12 @@ export class Actor {
       return false;
     }
     this.hp -= amount;
-    particles.spawnBurst(this.x, 1.2, this.z, 0xdc2626, 6, 4.5, 0.5, 11, 0.42);
+    particles.spawnBurst(this.x, this.y + 1.2, this.z, 0xdc2626, 6, 4.5, 0.5, 11, 0.42);
     if (this.hp <= 0) {
       this.hp = 0;
       this.alive = false;
       this.rig.root.rotation.x = -Math.PI / 2;
-      this.rig.root.position.y = 0.22;
+      this.rig.root.position.y = this.y + 0.22;
       return true;
     }
     return false;
@@ -422,7 +435,7 @@ export class Actor {
       if (this.allyRecoveryTimer <= 0) {
         this.hp = Math.round(this.maxHp * 0.72);
       }
-      this.rig.root.position.set(this.x, 0, this.z);
+      this.syncGround(world, dt);
       this.rig.root.rotation.y = this.yaw;
       this.rig.animate(dt, 0, false, 0, 'brace_cover');
       return;
@@ -529,7 +542,7 @@ export class Actor {
       }
     }
 
-    this.rig.root.position.set(this.x, 0, this.z);
+    this.syncGround(world, dt);
     this.rig.root.rotation.y = this.yaw;
     this.rig.animate(dt, speed, aiming, 0, aiming ? 'idle' : speed > 0.2 ? 'idle' : 'lean_cool');
   }
@@ -565,7 +578,7 @@ export class Actor {
         this.tumbleVx *= Math.pow(0.18, dt);
         this.tumbleVz *= Math.pow(0.18, dt);
       }
-      this.rig.root.position.set(this.x, 0, this.z);
+      this.syncGround(world, dt);
       this.rig.root.rotation.y = this.yaw;
       this.rig.animate(dt, 0, false, 0, 'tumble', prog);
       return;
@@ -924,7 +937,7 @@ export class Actor {
       else if (this.activity === 'chat') idlePose = this.id % 2 === 0 ? 'talk_emphatic' : 'talk';
     }
 
-    this.rig.root.position.set(this.x, 0, this.z);
+    this.syncGround(world, dt);
     this.rig.root.rotation.y = this.yaw;
     this.rig.animate(dt, speed, aiming, 0, idlePose);
   }
@@ -937,6 +950,7 @@ export class WorldPickup {
   public kind: PickupKind;
   public mesh: THREE.Group;
   public x: number;
+  public baseY = 0;
   public z: number;
   public value: number;
   public collected = false;
@@ -1010,7 +1024,7 @@ export class WorldPickup {
 
   public update(elapsed: number): void {
     this.mesh.rotation.y = elapsed * 2.2;
-    this.mesh.position.y = 0.95 + Math.sin(elapsed * 3.5 + this.id) * 0.22;
+    this.mesh.position.y = this.baseY + 0.95 + Math.sin(elapsed * 3.5 + this.id) * 0.22;
   }
 }
 
@@ -1165,6 +1179,7 @@ export class GrenadeProjectile {
 export class PetCompanion {
   public rig: PetDogRig;
   public x: number;
+  public y = 0;
   public z: number;
   public yaw = 0;
   private biteCooldown = 0;
@@ -1249,7 +1264,13 @@ export class PetCompanion {
       speed = spd;
     }
 
-    this.rig.root.position.set(this.x, 0, this.z);
+    const targetY = customResolve ? 0 : world.getGroundHeight(this.x, this.z);
+    if (Math.abs(targetY - this.y) > 0.65 || targetY >= this.y) {
+      this.y = targetY;
+    } else {
+      this.y = Math.max(targetY, this.y - dt * 5.5);
+    }
+    this.rig.root.position.set(this.x, this.y, this.z);
     this.rig.root.rotation.y = this.yaw;
     this.rig.animate(dt, speed, elapsed);
   }
@@ -1483,7 +1504,7 @@ export class PlayerController {
     if (this.hp <= 0) {
       this.alive = false;
       this.rootGroup.rotation.x = -Math.PI / 2;
-      this.rootGroup.position.y = 0.2;
+      this.rootGroup.position.y = this.y + 0.2;
       return true;
     }
     return false;
@@ -1501,7 +1522,7 @@ export class PlayerController {
     if (!this.vehicle) return;
     const v = this.vehicle;
     // Safely land flying hovercar / bring out of ocean near pier
-    if (v.y > 1.5) v.y = 0;
+    if (v.y > 1.5) v.snapToGround(world);
     const doorPos = v.getDriverDoorWorldPos(0.88);
     if (!v.spec.isMoto) v.openDriverDoor(0.75);
     let exitPos = world.resolveCircleCollision(doorPos.x, doorPos.z, 0.55);
@@ -1510,14 +1531,15 @@ export class PlayerController {
       const land = world.findNearestLand(v.x, v.z);
       exitPos = { x: land.x, z: land.z, hit: false, normalX: 0, normalZ: 0 };
     }
+    const groundY = world.getGroundHeight(exitPos.x, exitPos.z);
     this.x = exitPos.x;
-    this.y = 0;
+    this.y = groundY;
     this.z = exitPos.z;
     this.yaw = v.yaw;
     this.vehicle = null;
     this.rootGroup.visible = true;
     this.rootGroup.rotation.set(0, this.yaw, 0);
-    this.rootGroup.position.set(this.x, 0, this.z);
+    this.rootGroup.position.set(this.x, this.y, this.z);
     this.rig.root.rotation.set(0, 0, 0);
     this.rig.body.position.set(0, 0, 0);
 
@@ -1532,10 +1554,10 @@ export class PlayerController {
     }
   }
 
-  public respawnAt(x: number, z: number): void {
+  public respawnAt(x: number, z: number, groundY = 0): void {
     this.vehicle = null;
     this.x = x;
-    this.y = 0;
+    this.y = groundY;
     this.z = z;
     this.hp = this.maxHp;
     this.armor = Math.max(this.armor, 25);
@@ -1548,7 +1570,7 @@ export class PlayerController {
     this.recoilTimer = 0;
     this.rootGroup.visible = true;
     this.rootGroup.rotation.set(0, 0, 0);
-    this.rootGroup.position.set(x, 0, z);
+    this.rootGroup.position.set(x, groundY, z);
   }
 }
 

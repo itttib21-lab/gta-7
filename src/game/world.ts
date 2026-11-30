@@ -251,9 +251,17 @@ export class CityWorld {
     halfW: number;
     halfL: number;
     height: number;
+    baseY: number;
     dirX: number;
     dirZ: number;
   }[] = [];
+
+  // O(1) High-Precision Static Ground Surface Heightmap (1m resolution, 1mm vertical precision)
+  private readonly groundMinX = -740;
+  private readonly groundMinZ = -700;
+  private readonly groundW = 1480;
+  private readonly groundH = 1280;
+  private groundGrid: Uint16Array = new Uint16Array(1480 * 1280);
   private portalRings: { ring: THREE.Mesh; beacon: THREE.Mesh }[] = [];
   public briefcaseMeshes: Map<number, THREE.Group> = new Map();
 
@@ -449,8 +457,265 @@ export class CityWorld {
     if (this.blimpGroup) mergeGroupMeshesByMaterial(this.blimpGroup, undefined, dynamicMaterials);
     if (this.wetPuddlesGroup) mergeGroupMeshesByMaterial(this.wetPuddlesGroup, undefined, dynamicMaterials);
 
+    // Build O(1) surface ground heightmap BEFORE static chunk merging so each sidewalk/road/pier/bridge/plaza has exact bounds!
+    this.buildGroundHeightMap(protectedRoots);
+
     // Spatial 460m x 460m static geometry batching + multi-material splitting + vertex-color deduplication!
     this.optimizationStats = optimizeStaticScene(this.scene, protectedRoots, dynamicMaterials, 460);
+  }
+
+  /**
+   * Rasterizes every static walkable/drivable ground surface (roads, sidewalks, plazas, piers, bridges,
+   * runways, beaches, island lawns, harbor decks) into a 1m x 1m millimeter-precision heightmap.
+   * Runs once at startup (~20ms) and powers O(1) ground collision for all vehicles, pedestrians & player!
+   */
+  private buildGroundHeightMap(protectedRoots: Set<THREE.Object3D>): void {
+    this.scene.updateMatrixWorld(true);
+    this.groundGrid.fill(0);
+
+    const grid = this.groundGrid;
+    const minX = this.groundMinX;
+    const minZ = this.groundMinZ;
+    const W = this.groundW;
+    const H = this.groundH;
+
+    // Pre-collect tall solid building colliders so interior building plinths never elevate adjacent sidewalk edges
+    const buildingColliders = this.colliders.filter((c) => c.height > 1.8 && c.tag !== 'bridge_rail');
+    const isContainedInBuilding = (b: THREE.Box3): boolean => {
+      const margin = 0.55;
+      for (let i = 0; i < buildingColliders.length; i++) {
+        const c = buildingColliders[i];
+        if (
+          b.min.x >= c.minX - margin &&
+          b.max.x <= c.maxX + margin &&
+          b.min.z >= c.minZ - margin &&
+          b.max.z <= c.maxZ + margin
+        ) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    const isProtected = (obj: THREE.Object3D): boolean => {
+      let cur: THREE.Object3D | null = obj;
+      while (cur) {
+        if (protectedRoots.has(cur) || cur.userData?.noGroundSurface) return true;
+        cur = cur.parent;
+      }
+      return false;
+    };
+
+    const box = new THREE.Box3();
+    const v0 = new THREE.Vector3();
+    const v1 = new THREE.Vector3();
+    const v2 = new THREE.Vector3();
+    const e1 = new THREE.Vector3();
+    const e2 = new THREE.Vector3();
+    const norm = new THREE.Vector3();
+
+    this.scene.traverse((o) => {
+      if (!(o instanceof THREE.Mesh) || !o.geometry || !o.visible) return;
+      if (isProtected(o)) return;
+
+      box.setFromObject(o);
+      const sx = box.max.x - box.min.x;
+      const sz = box.max.z - box.min.z;
+
+      // Ground-level surfaces (roads, sidewalks, plazas, bridges, piers, aprons, courts) up to 0.92m,
+      // PLUS broad natural terrain hills/island mounds (min span >= 12m, grounded at base) for walkable slopes up to 2.2m!
+      const isBroadTerrain = Math.min(sx, sz) >= 12.0 && box.min.y <= 0.35;
+      if (box.max.y < 0.005 || box.min.y > 0.60) return;
+      if (!isBroadTerrain && box.max.y > 0.92) return;
+
+      // Exclude thin railings, benches, lampposts, hydrants, narrow flower-bed rims
+      if (Math.min(sx, sz) < 1.8 || Math.max(sx, sz) < 2.6) return;
+
+      // Exclude raised foundation slabs & buildings that live strictly inside solid building footprints
+      if (box.max.y > 0.24 && isContainedInBuilding(box)) return;
+
+      const geo = o.geometry;
+      const pos = geo.attributes.position;
+      if (!pos) return;
+      const idx = geo.index;
+      const triCount = idx ? idx.count / 3 : pos.count / 3;
+      const mw = o.matrixWorld;
+      const maxTriY = isBroadTerrain ? 2.2 : 0.92;
+
+      for (let t = 0; t < triCount; t++) {
+        const a = idx ? idx.getX(t * 3) : t * 3;
+        const b = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
+        const c = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+        v0.fromBufferAttribute(pos, a).applyMatrix4(mw);
+        v1.fromBufferAttribute(pos, b).applyMatrix4(mw);
+        v2.fromBufferAttribute(pos, c).applyMatrix4(mw);
+
+        const triMaxY = Math.max(v0.y, v1.y, v2.y);
+        if (triMaxY < 0.005 || Math.min(v0.y, v1.y, v2.y) > maxTriY) continue;
+
+        e1.subVectors(v1, v0);
+        e2.subVectors(v2, v0);
+        norm.crossVectors(e1, e2);
+        const area2 = norm.length();
+        if (area2 < 2.0) continue; // skip tiny bevels (< 1 m^2)
+        if (norm.y / area2 < 0.68) continue; // only top-facing surfaces & gentle ramps
+
+        const xMin = Math.max(0, Math.floor(Math.min(v0.x, v1.x, v2.x) - minX));
+        const xMax = Math.min(W - 1, Math.ceil(Math.max(v0.x, v1.x, v2.x) - minX));
+        const zMin = Math.max(0, Math.floor(Math.min(v0.z, v1.z, v2.z) - minZ));
+        const zMax = Math.min(H - 1, Math.ceil(Math.max(v0.z, v1.z, v2.z) - minZ));
+
+        const denom = (v1.z - v2.z) * (v0.x - v2.x) + (v2.x - v1.x) * (v0.z - v2.z);
+        if (Math.abs(denom) < 1e-6) continue;
+        const invD = 1 / denom;
+
+        for (let gz = zMin; gz <= zMax; gz++) {
+          const pz = gz + minZ + 0.5;
+          const row = gz * W;
+          for (let gx = xMin; gx <= xMax; gx++) {
+            const px = gx + minX + 0.5;
+            const w0 = ((v1.z - v2.z) * (px - v2.x) + (v2.x - v1.x) * (pz - v2.z)) * invD;
+            if (w0 < -0.0005) continue;
+            const w1 = ((v2.z - v0.z) * (px - v2.x) + (v0.x - v2.x) * (pz - v2.z)) * invD;
+            if (w1 < -0.0005) continue;
+            const w2 = 1 - w0 - w1;
+            if (w2 < -0.0005) continue;
+            const y = w0 * v0.y + w1 * v1.y + w2 * v2.y;
+            if (y < 0.005 || y > maxTriY) continue;
+            const mm = Math.max(0, Math.min(65535, Math.round(y * 1000)));
+            if (mm > grid[row + gx]) {
+              grid[row + gx] = mm;
+            }
+          }
+        }
+      }
+    });
+  }
+
+  /**
+   * O(1) exact ground elevation lookup (meters) including sidewalks, plazas, bridges, piers,
+   * runways, islands, beaches & stunt ramps. Preserves crisp pier/bridge edges over water.
+   */
+  public getGroundHeight(x: number, z: number): number {
+    const fx = x - this.groundMinX - 0.5;
+    const fz = z - this.groundMinZ - 0.5;
+    let baseH = 0;
+
+    if (fx >= 0 && fx <= this.groundW - 1 && fz >= 0 && fz <= this.groundH - 1) {
+      const x0 = Math.max(0, Math.min(this.groundW - 2, Math.floor(fx)));
+      const z0 = Math.max(0, Math.min(this.groundH - 2, Math.floor(fz)));
+      const tx = Math.max(0, Math.min(1, fx - x0));
+      const tz = Math.max(0, Math.min(1, fz - z0));
+
+      const row0 = z0 * this.groundW;
+      const row1 = (z0 + 1) * this.groundW;
+      const h00 = this.groundGrid[row0 + x0];
+      const h10 = this.groundGrid[row0 + x0 + 1];
+      const h01 = this.groundGrid[row1 + x0];
+      const h11 = this.groundGrid[row1 + x0 + 1];
+
+      const maxH = Math.max(h00, h10, h01, h11);
+      const minH = Math.min(h00, h10, h01, h11);
+
+      if (maxH - minH > 125 && minH < 60) {
+        // Sharp step/curb (road 28mm <-> sidewalk 190mm) or pier/bridge drop-off over water (0mm <-> 715mm):
+        // use nearest cell so feet/wheels at curbs & railings never sink, while keeping smooth hills & ramps bilinear!
+        const nx = tx <= 0.5 ? x0 : x0 + 1;
+        const nz = tz <= 0.5 ? z0 : z0 + 1;
+        let nearest = this.groundGrid[nz * this.groundW + nx];
+        if (nearest === 0 && maxH > 350 && !this.isInWater(x, z)) {
+          nearest = maxH;
+        }
+        baseH = nearest * 0.001;
+      } else {
+        // Smooth bilinear interpolation across gentle slopes, beaches & pier entry ramps
+        const top = h00 * (1 - tx) + h10 * tx;
+        const bot = h01 * (1 - tx) + h11 * tx;
+        baseH = (top * (1 - tz) + bot * tz) * 0.001;
+      }
+    }
+
+    const ramp = this.getRampInfo(x, z);
+    if (ramp.onRamp && ramp.height > baseH) {
+      return ramp.height;
+    }
+    return baseH;
+  }
+
+  /**
+   * 4-wheel + center terrain sampling for vehicles: guarantees zero tire clipping on curbs,
+   * pier ramps, bridges & stunt ramps, and returns physical chassis pitch/roll angles.
+   */
+  public sampleVehicleGround(
+    x: number,
+    z: number,
+    yaw: number,
+    halfW: number,
+    halfL: number
+  ): {
+    groundY: number;
+    pitch: number;
+    roll: number;
+    onRamp: boolean;
+    nearLip: boolean;
+    dirX: number;
+    dirZ: number;
+  } {
+    const fwdX = Math.sin(yaw);
+    const fwdZ = Math.cos(yaw);
+    const rightX = Math.cos(yaw);
+    const rightZ = -Math.sin(yaw);
+
+    // Exact wheel hub offsets matching models.ts (±w*0.455 = ±halfW*0.91, ±l*0.31 = ±halfL*0.62)
+    const wX = halfW * 0.91;
+    const wZ = halfL * 0.62;
+
+    const hCenter = this.getGroundHeight(x, z);
+    const hFL = this.getGroundHeight(x + fwdX * wZ + rightX * wX, z + fwdZ * wZ + rightZ * wX);
+    const hFR = this.getGroundHeight(x + fwdX * wZ - rightX * wX, z + fwdZ * wZ - rightZ * wX);
+    const hRL = this.getGroundHeight(x - fwdX * wZ + rightX * wX, z - fwdZ * wZ + rightZ * wX);
+    const hRR = this.getGroundHeight(x - fwdX * wZ - rightX * wX, z - fwdZ * wZ - rightZ * wX);
+
+    const hFront = (hFL + hFR) * 0.5;
+    const hRear = (hRL + hRR) * 0.5;
+    const hPosX = (hFL + hRL) * 0.5;
+    const hNegX = (hFR + hRR) * 0.5;
+
+    const wheelBase = Math.max(0.8, wZ * 2);
+    const wheelTrack = Math.max(0.6, wX * 2);
+
+    // Three.js YXZ order: local +Z = forward (pitch < 0 raises nose), local +X = (rightX, rightZ) (roll > 0 raises +X side)
+    const pitch = THREE.MathUtils.clamp(-Math.atan2(hFront - hRear, wheelBase), -0.44, 0.44);
+    const roll = THREE.MathUtils.clamp(Math.atan2(hPosX - hNegX, wheelTrack), -0.18, 0.18);
+
+    const avg4 = (hFL + hFR + hRL + hRR) * 0.25;
+    const sp = Math.sin(pitch);
+    const sr = Math.sin(roll);
+    const cp = Math.cos(pitch);
+    const cr = Math.cos(roll);
+
+    // Ensure none of the 4 tires sink below ground at convex crests, sharp curbs, or steep ramp transitions
+    const liftFL = hFL - (avg4 - wZ * sp + wX * sr);
+    const liftFR = hFR - (avg4 - wZ * sp - wX * sr);
+    const liftRL = hRL - (avg4 + wZ * sp + wX * sr);
+    const liftRR = hRR - (avg4 + wZ * sp - wX * sr);
+    const liftCenter = hCenter - avg4;
+    // Wheel radius vertical compensation when chassis tilts on steep ramps/curbs (R ≈ 0.40m)
+    const tiltWheelLift = 0.4 * (1 - Math.min(cp, cr));
+    const extraLift = Math.max(0, liftFL, liftFR, liftRL, liftRR, liftCenter) + tiltWheelLift;
+
+    const ramp = this.getRampInfo(x, z);
+    const groundY = avg4 + extraLift;
+
+    return {
+      groundY,
+      pitch,
+      roll,
+      onRamp: ramp.onRamp,
+      nearLip: ramp.nearLip,
+      dirX: ramp.dirX,
+      dirZ: ramp.dirZ,
+    };
   }
 
   public setGraphicsProfile(quality: GraphicsQuality): void {
@@ -2808,10 +3073,10 @@ export class CityWorld {
     pierDeck.receiveShadow = true;
     this.scene.add(pierDeck);
 
-    // Smooth entry ramp connecting boardwalk asphalt cleanly onto wooden pier deck
-    const pierRamp = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.25, 13), pierWoodMat);
-    pierRamp.position.set(270, 0.22, 0);
-    pierRamp.rotation.z = 0.09;
+    // Smooth entry ramp connecting boardwalk asphalt (0.28m) flush onto wooden pier deck (0.715m)
+    const pierRamp = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.28, 13), pierWoodMat);
+    pierRamp.position.set(269.0, 0.36, 0);
+    pierRamp.rotation.z = 0.086;
     this.scene.add(pierRamp);
 
     // Wooden platform deck supporting the Ferris Wheel over the ocean
@@ -3201,14 +3466,14 @@ export class CityWorld {
     // Runway threshold bars, centerlines & glowing taxiway edge lights
     for (const tz of [-216, 136]) {
       for (let k = -3; k <= 3; k++) {
-        const bar = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.04, 12), whiteStripeMat);
-        bar.position.set(-424 + k * 3.8, 0.24, tz);
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.012, 12), whiteStripeMat);
+        bar.position.set(-424 + k * 3.8, 0.233, tz);
         this.scene.add(bar);
       }
     }
     for (let rz = -196; rz <= 118; rz += 22) {
-      const dash = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.04, 11), whiteStripeMat);
-      dash.position.set(-424, 0.24, rz);
+      const dash = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.012, 11), whiteStripeMat);
+      dash.position.set(-424, 0.233, rz);
       this.scene.add(dash);
     }
     const edgeLightGeo = new THREE.SphereGeometry(0.32, 6, 6);
@@ -4329,15 +4594,18 @@ export class CityWorld {
     const ramp = new THREE.Mesh(new THREE.BoxGeometry(9.5, 2.2, 14), rampMat);
     ramp.position.set(cx, 1.0, cz + 56);
     ramp.rotation.x = -0.22;
+    ramp.userData.noGroundSurface = true;
     const rampLight = new THREE.Mesh(new THREE.BoxGeometry(9.8, 0.35, 0.45), goldNeon);
     rampLight.position.set(cx, 2.35, cz + 49);
+    rampLight.userData.noGroundSurface = true;
     this.scene.add(ramp, rampLight);
     this.stuntRamps.push({
       x: cx,
       z: cz + 56,
       halfW: 5.0,
       halfL: 7.2,
-      height: 3.1,
+      height: 3.05,
+      baseY: 0.52,
       dirX: 0,
       dirZ: -1,
     });
@@ -5045,14 +5313,17 @@ export class CityWorld {
     backWall.position.set(0, height * 0.5, length * 0.5);
 
     g.add(deck, sideL, sideR, backWall);
+    g.userData.noGroundSurface = true;
     this.scene.add(g);
 
+    const deckTopOffset = 0.12 + 0.175 / Math.cos(slopeAngle);
     this.stuntRamps.push({
       x,
       z,
       halfW: width * 0.5,
       halfL: length * 0.5,
       height,
+      baseY: deckTopOffset,
       dirX,
       dirZ,
     });
@@ -5065,10 +5336,10 @@ export class CityWorld {
       // Project onto ramp forward (dirX, dirZ) and right (-dirZ, dirX)
       const fwd = dx * r.dirX + dz * r.dirZ;
       const side = dx * -r.dirZ + dz * r.dirX;
-      if (Math.abs(side) <= r.halfW + 0.5 && Math.abs(fwd) <= r.halfL + 0.6) {
+      if (Math.abs(side) <= r.halfW + 0.45 && Math.abs(fwd) <= r.halfL + 0.5) {
         const t = THREE.MathUtils.clamp((fwd + r.halfL) / (r.halfL * 2), 0, 1);
         return {
-          height: t * r.height,
+          height: r.baseY + t * r.height,
           onRamp: true,
           nearLip: t > 0.76,
           dirX: r.dirX,

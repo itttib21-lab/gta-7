@@ -481,6 +481,7 @@ export class Game {
     this.cutscenes = new CutsceneManager(this.scene);
     this.interiors = new InteriorManager(this.scene);
     this.mp = new MultiplayerManager(this.scene, {
+      getGroundHeight: (x, z) => this.world.getGroundHeight(x, z),
       onChat: (msg) => this.hud.pushChatMessage(msg),
       onToast: (text, color) => this.hud.showToast(text, color),
       onRemoteFire: (from, to, weapon) => {
@@ -557,6 +558,7 @@ export class Game {
     }
 
     this.player = new PlayerController(LANDMARKS.garageSpawn.x, LANDMARKS.garageSpawn.z);
+    this.syncPlayerGround();
     this.scene.add(this.player.rootGroup);
 
     this.hud = new HudManager(this.uiEl, {
@@ -1377,14 +1379,15 @@ export class Game {
     this.hud.setIndoorBanner(null);
 
     const safe = this.world.resolveCircleCollision(out.x, out.z, 0.6);
+    const groundY = this.world.getGroundHeight(safe.x, safe.z);
     this.player.x = safe.x;
-    this.player.y = 0;
+    this.player.y = groundY;
     this.player.z = safe.z;
     this.player.yaw = out.yaw;
-    this.player.rootGroup.position.set(safe.x, 0, safe.z);
+    this.player.rootGroup.position.set(safe.x, groundY, safe.z);
     this.player.rootGroup.rotation.set(0, out.yaw, 0);
     this.camYaw = out.yaw;
-    this.camPos.set(safe.x - Math.sin(out.yaw) * 5, 3.2, safe.z - Math.cos(out.yaw) * 5);
+    this.camPos.set(safe.x - Math.sin(out.yaw) * 5, groundY + 3.2, safe.z - Math.cos(out.yaw) * 5);
 
     if (out.vehicleId !== null) {
       const car = this.vehicles.find((v) => v.id === out.vehicleId && !v.destroyed);
@@ -1397,7 +1400,8 @@ export class Game {
     if (this.petDog) {
       this.petDog.x = this.player.x + 1.8;
       this.petDog.z = this.player.z + 1.8;
-      this.petDog.rig.root.position.set(this.petDog.x, 0, this.petDog.z);
+      this.petDog.y = this.world.getGroundHeight(this.petDog.x, this.petDog.z);
+      this.petDog.rig.root.position.set(this.petDog.x, this.petDog.y, this.petDog.z);
     }
   }
 
@@ -2120,7 +2124,7 @@ export class Game {
         const safe = this.world.resolveCircleCollision(def.startPos.x, def.startPos.z + 3, 0.7);
         this.player.x = safe.x;
         this.player.z = safe.z;
-        this.player.rootGroup.position.set(safe.x, 0, safe.z);
+        this.syncPlayerGround();
       }
     }
 
@@ -2178,7 +2182,11 @@ export class Game {
     this.player.unlockedWeapons = new Set(['fists', 'pistol']);
     this.player.ammo = { fists: 0, pistol: 90, smg: 0, rifle: 0, grenade: 0 };
     this.player.selectWeapon('fists');
-    this.player.respawnAt(LANDMARKS.garageSpawn.x, LANDMARKS.garageSpawn.z);
+    this.player.respawnAt(
+      LANDMARKS.garageSpawn.x,
+      LANDMARKS.garageSpawn.z,
+      this.world.getGroundHeight(LANDMARKS.garageSpawn.x, LANDMARKS.garageSpawn.z)
+    );
     this.player.armor = 25;
     this.camYaw = 0;
     this.world.timePreset = 'dynamic';
@@ -2200,7 +2208,11 @@ export class Game {
     this.freeRoamMode = false;
     this.sittingBench = null;
     this.loadProgress();
-    this.player.respawnAt(LANDMARKS.safehouse.x, LANDMARKS.safehouse.z);
+    this.player.respawnAt(
+      LANDMARKS.safehouse.x,
+      LANDMARKS.safehouse.z,
+      this.world.getGroundHeight(LANDMARKS.safehouse.x, LANDMARKS.safehouse.z)
+    );
     this.wantedLevel = 0;
     this.setMode('playing');
     const next = this.missions.getNextStoryMission();
@@ -2230,7 +2242,11 @@ export class Game {
     this.player.unlockWeapon('rifle', 150);
     this.player.unlockWeapon('grenade', 8);
     this.player.selectWeapon('rifle');
-    this.player.respawnAt(LANDMARKS.centralPlaza.x, LANDMARKS.centralPlaza.z);
+    this.player.respawnAt(
+      LANDMARKS.centralPlaza.x,
+      LANDMARKS.centralPlaza.z,
+      this.world.getGroundHeight(LANDMARKS.centralPlaza.x, LANDMARKS.centralPlaza.z)
+    );
     this.player.armor = 100;
     this.wantedLevel = 0;
     this.world.timePreset = 'dynamic';
@@ -2499,6 +2515,8 @@ export class Game {
   private spawnPetDog(): void {
     if (this.petDog) return;
     this.petDog = new PetCompanion(this.player.x + 2, this.player.z + 2);
+    this.petDog.y = this.interiors.isInside() ? 0 : this.world.getGroundHeight(this.petDog.x, this.petDog.z);
+    this.petDog.rig.root.position.set(this.petDog.x, this.petDog.y, this.petDog.z);
     this.scene.add(this.petDog.rig.root);
   }
 
@@ -3065,8 +3083,7 @@ export class Game {
       const sp = this.world.resolveCircleCollision(185, 112, 0.7);
       this.player.x = sp.x;
       this.player.z = sp.z;
-      this.player.y = 0;
-      this.player.rootGroup.position.set(sp.x, 0, sp.z);
+      this.syncPlayerGround();
       sm.allies = this.spawnSquadFriends(['viki', 'danny', 'dima'], sp.x, sp.z, 'side_mission');
       sm.targetCar = this.spawnVehicle('supercar', 178, 118, 0.5, 'parked', 0xa855f7);
       const guardPts = [
@@ -3109,8 +3126,7 @@ export class Game {
       const sp = this.world.resolveCircleCollision(540, 430, 0.7);
       this.player.x = sp.x;
       this.player.z = sp.z;
-      this.player.y = 0;
-      this.player.rootGroup.position.set(sp.x, 0, sp.z);
+      this.syncPlayerGround();
       sm.allies = this.spawnSquadFriends(['elena', 'viki', 'danny'], sp.x, sp.z, 'side_mission');
       sm.wave = 1;
       for (const [gx, gz] of [
@@ -3143,8 +3159,7 @@ export class Game {
       const sp = this.world.resolveCircleCollision(-348, 120, 0.7);
       this.player.x = sp.x;
       this.player.z = sp.z;
-      this.player.y = 0;
-      this.player.rootGroup.position.set(sp.x, 0, sp.z);
+      this.syncPlayerGround();
       sm.allies = this.spawnSquadFriends(['dima', 'danny'], sp.x, sp.z, 'side_mission');
       sm.targetCar = this.spawnVehicle('muscle', -344, 124, Math.PI * 0.5, 'parked', 0xf59e0b);
       sm.chaserCar = this.spawnVehicle('swat', -396, 108, Math.PI * 0.5, 'mission_target', 0x1e293b);
@@ -3818,7 +3833,9 @@ export class Game {
       this.player.x = this.sittingBench.x;
       this.player.z = this.sittingBench.z;
       this.player.yaw = this.sittingBench.yaw;
-      this.player.rootGroup.position.set(this.player.x, 0.25, this.player.z);
+      const benchGroundY = this.world.getGroundHeight(this.player.x, this.player.z);
+      this.player.y = benchGroundY;
+      this.player.rootGroup.position.set(this.player.x, benchGroundY + 0.25, this.player.z);
       this.player.rootGroup.rotation.y = this.player.yaw;
       this.player.rig.animate(dt, 0, false, 0, 'bench_sit');
 
@@ -3910,6 +3927,18 @@ export class Game {
   // ENTITY SPAWNING & CLEANUP
   // ==========================================
 
+  private syncPlayerGround(dt?: number): void {
+    const targetY = this.interiors.isInside()
+      ? 0
+      : this.world.getGroundHeight(this.player.x, this.player.z);
+    if (dt === undefined || Math.abs(targetY - this.player.y) > 0.65 || targetY >= this.player.y) {
+      this.player.y = targetY;
+    } else {
+      this.player.y = Math.max(targetY, this.player.y - dt * 5.5);
+    }
+    this.player.rootGroup.position.set(this.player.x, this.player.y, this.player.z);
+  }
+
   private spawnVehicle(
     type: VehicleType,
     x: number,
@@ -3920,6 +3949,7 @@ export class Game {
     isTaxi = false
   ): Vehicle {
     const v = new Vehicle(this.nextEntityId++, type, x, z, yaw, role, color, isTaxi);
+    v.snapToGround(this.world);
     this.vehicles.push(v);
     this.scene.add(v.rig.root);
     return v;
@@ -3948,6 +3978,7 @@ export class Game {
       appearanceOverride
     );
     a.applyDifficulty(this.getDifficultyConfig());
+    a.syncGround(this.world);
     this.actors.push(a);
     this.scene.add(a.rig.root);
     return a;
@@ -3955,6 +3986,8 @@ export class Game {
 
   private spawnPickup(kind: PickupKind, x: number, z: number, value: number, missionTag?: string): WorldPickup {
     const p = new WorldPickup(this.nextEntityId++, kind, x, z, value, missionTag);
+    p.baseY = this.world.getGroundHeight(x, z);
+    p.mesh.position.y = p.baseY + 0.9;
     this.pickups.push(p);
     this.scene.add(p.mesh);
     return p;
@@ -3962,6 +3995,7 @@ export class Game {
 
   private spawnExplosive(x: number, z: number, kind: 'barrel' | 'cargo_depot', missionTag?: string): ExplosiveProp {
     const e = new ExplosiveProp(this.nextEntityId++, x, z, kind, missionTag);
+    e.mesh.position.y = this.world.getGroundHeight(x, z);
     this.explosives.push(e);
     this.scene.add(e.mesh);
     return e;
@@ -4572,7 +4606,7 @@ export class Game {
         this.player.x += dx * step;
         this.player.z += dz * step;
         this.player.yaw += normalizeAngle(Math.atan2(dx, dz) - this.player.yaw) * Math.min(1, dt * 16);
-        this.player.rootGroup.position.set(this.player.x, 0, this.player.z);
+        this.syncPlayerGround(dt);
         this.player.rootGroup.rotation.y = this.player.yaw;
         this.player.rig.animate(dt, moveSpd, false, 0, 'idle');
       } else {
@@ -4600,7 +4634,7 @@ export class Game {
       this.player.x = doorPos.x;
       this.player.z = doorPos.z;
       this.player.yaw += normalizeAngle(doorPos.faceYaw - this.player.yaw) * Math.min(1, dt * 18);
-      this.player.rootGroup.position.set(this.player.x, 0, this.player.z);
+      this.syncPlayerGround(dt);
       this.player.rootGroup.rotation.y = this.player.yaw;
       const prog = Math.min(1, cj.timer / cj.duration);
       this.player.rig.animate(dt, 0, false, 0, 'door_open', prog);
@@ -4625,7 +4659,7 @@ export class Game {
       this.player.x = doorPos.x;
       this.player.z = doorPos.z;
       this.player.yaw = doorPos.faceYaw;
-      this.player.rootGroup.position.set(this.player.x, 0, this.player.z);
+      this.syncPlayerGround(dt);
       this.player.rootGroup.rotation.y = this.player.yaw;
       const prog = Math.min(1, cj.timer / cj.duration);
       this.player.rig.animate(dt, 0, false, 0, 'hijack', prog);
@@ -4679,8 +4713,9 @@ export class Game {
       const tz = THREE.MathUtils.lerp(cj.climbStartZ, v.z, prog);
       this.player.x = tx;
       this.player.z = tz;
+      this.player.y = THREE.MathUtils.lerp(this.world.getGroundHeight(cj.climbStartX, cj.climbStartZ), v.y, prog);
       this.player.yaw += normalizeAngle(v.yaw - this.player.yaw) * Math.min(1, dt * 12);
-      this.player.rootGroup.position.set(tx, 0, tz);
+      this.player.rootGroup.position.set(tx, this.player.y, tz);
       this.player.rootGroup.rotation.y = this.player.yaw;
       this.player.rig.animate(dt, 0, false, 0, 'climb_in', prog);
 
@@ -5318,7 +5353,7 @@ export class Game {
       if (this.world.isInWater(cx, cz)) continue;
       const safe = this.world.resolveCircleCollision(cx, cz, 0.7);
       const rig = createCctvCameraMesh();
-      rig.root.position.set(safe.x, 0, safe.z);
+      rig.root.position.set(safe.x, this.world.getGroundHeight(safe.x, safe.z), safe.z);
       rig.root.rotation.y = baseYaw;
       this.scene.add(rig.root);
       this.cctvCameras.push({
@@ -5971,9 +6006,17 @@ export class Game {
       if (this.bannerTimer <= 0) {
         const prevBannerMode = this.mode;
         if (this.mode === 'wasted') {
-          this.player.respawnAt(LANDMARKS.hospitalRespawn.x, LANDMARKS.hospitalRespawn.z);
+          this.player.respawnAt(
+            LANDMARKS.hospitalRespawn.x,
+            LANDMARKS.hospitalRespawn.z,
+            this.world.getGroundHeight(LANDMARKS.hospitalRespawn.x, LANDMARKS.hospitalRespawn.z)
+          );
         } else if (this.mode === 'busted') {
-          this.player.respawnAt(LANDMARKS.policeImpoundEntrance.x, LANDMARKS.policeImpoundEntrance.z);
+          this.player.respawnAt(
+            LANDMARKS.policeImpoundEntrance.x,
+            LANDMARKS.policeImpoundEntrance.z,
+            this.world.getGroundHeight(LANDMARKS.policeImpoundEntrance.x, LANDMARKS.policeImpoundEntrance.z)
+          );
           this.hud.showToast('Вы выпущены под залог из участка «Центурион» (-$200)', '#60a5fa');
         }
         this.hud.hideBanner();
@@ -6321,8 +6364,7 @@ export class Game {
         this.player.bailoutVx *= Math.pow(0.16, dt);
         this.player.bailoutVz *= Math.pow(0.16, dt);
       }
-      this.player.y = 0;
-      this.player.rootGroup.position.set(this.player.x, 0, this.player.z);
+      this.syncPlayerGround(dt);
       this.player.rootGroup.rotation.y = this.player.yaw;
       this.player.rig.animate(dt, 0, false, 0, 'tumble', prog);
       return;
@@ -6342,8 +6384,7 @@ export class Game {
         this.player.x = col.x;
         this.player.z = col.z;
       }
-      this.player.y = 0;
-      this.player.rootGroup.position.set(this.player.x, 0, this.player.z);
+      this.syncPlayerGround(dt);
       this.player.rootGroup.rotation.y = this.player.yaw;
       this.player.rig.animate(dt, 0, false, 0, 'roll', prog);
       return;
@@ -6452,7 +6493,7 @@ export class Game {
       pose = 'jump';
       animProg = 1 - this.player.jumpTimer / Math.max(0.01, this.player.jumpDuration);
       if (prevJump > 0 && this.player.jumpTimer === 0) {
-        this.particles.spawnSmoke(this.player.x, 0.14, this.player.z, 0xcbd5e1, 0.42, 0.22);
+        this.particles.spawnSmoke(this.player.x, this.player.y + 0.14, this.player.z, 0xcbd5e1, 0.42, 0.22);
       }
     } else if (this.player.reloadTimer > 0) {
       this.player.reloadTimer = Math.max(0, this.player.reloadTimer - dt);
@@ -6462,8 +6503,7 @@ export class Game {
       pose = 'surrender';
     }
 
-    this.player.y = 0;
-    this.player.rootGroup.position.set(this.player.x, 0, this.player.z);
+    this.syncPlayerGround(dt);
     this.player.rootGroup.rotation.y = this.player.yaw;
     const activeCombo = (this.player.comboStep + 2) % 3;
     this.player.rig.animate(
@@ -6955,7 +6995,7 @@ export class Game {
             a.walkDirX = Math.random() > 0.5 ? 1 : -1;
             a.walkDirZ = Math.random() > 0.5 ? 0 : Math.random() > 0.5 ? 1 : -1;
             if (a.walkDirZ !== 0) a.walkDirX = 0;
-            a.rig.root.position.set(a.x, 0, a.z);
+            a.syncGround(this.world);
             recycled++;
           }
         }
@@ -9327,9 +9367,9 @@ export class Game {
       const safe = this.world.resolveCircleCollision(car.x + cos * side, car.z - sin * side, 0.55);
       this.player.x = safe.x;
       this.player.z = safe.z;
-      this.player.y = Math.max(0, car.y);
+      this.player.y = Math.max(this.world.getGroundHeight(safe.x, safe.z), car.y);
     } else {
-      this.player.y = 0;
+      this.player.y = this.world.getGroundHeight(this.player.x, this.player.z);
     }
 
     this.player.rootGroup.visible = true;

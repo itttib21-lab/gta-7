@@ -103,6 +103,7 @@ export interface MultiplayerCallbacks {
   onHostCoopMissionRequest: (missionId: number, requesterName: string) => void;
   onCoopKillReward: (cash: number, label: string) => void;
   onStateChange: () => void;
+  getGroundHeight?: (x: number, z: number) => number;
 }
 
 /**
@@ -2688,7 +2689,8 @@ export class MultiplayerManager {
         const appearance = isSwat ? 'swat' : role;
         const rig = createCharacterMesh(appearance, id);
         rig.setWeapon(weapon);
-        rig.root.position.set(x, 0, z);
+        const gy = this.cb.getGroundHeight ? this.cb.getGroundHeight(x, z) : 0;
+        rig.root.position.set(x, gy, z);
         rig.root.rotation.y = yaw;
         this.worldSyncGroup.add(rig.root);
 
@@ -2846,7 +2848,8 @@ export class MultiplayerManager {
         a.z += (pz - a.z) * posAlpha;
         a.yaw = lerpAngle(a.yaw, a.tyaw, rotAlpha);
       }
-      a.rig.root.position.set(a.x, 0, a.z);
+      const gy = this.cb.getGroundHeight ? this.cb.getGroundHeight(a.x, a.z) : 0;
+      a.rig.root.position.set(a.x, gy, a.z);
       a.rig.root.rotation.y = a.yaw;
       a.rig.animate(dt, Math.hypot(a.tvx, a.tvz), a.aiming, 0, undefined, 0, 0, 0);
     }

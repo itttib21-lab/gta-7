@@ -1032,7 +1032,7 @@ export class CutsceneManager {
       for (let i = 0; i < def.actors.length; i++) {
         const a = def.actors[i];
         const rig = createCharacterMesh(mapCharToAppearance(a.id), i + 5);
-        rig.root.position.set(a.x, 0, a.z);
+        rig.root.position.set(a.x, world.getGroundHeight(a.x, a.z), a.z);
         rig.root.rotation.y = a.yaw;
         rig.setWeapon(a.weapon ?? 'fists');
         this.scene.add(rig.root);
@@ -1051,7 +1051,7 @@ export class CutsceneManager {
     if (def.cars) {
       for (const c of def.cars) {
         const rig = createVehicleMesh(c.type, c.color);
-        rig.root.position.set(c.startX, 0, c.startZ);
+        rig.root.position.set(c.startX, world.getGroundHeight(c.startX, c.startZ), c.startZ);
         rig.root.rotation.y = c.yaw;
         applyVehicleHeadlightVisuals(rig, c.headlights ? 0.92 : 0, {
           highBeam: false,
@@ -1229,8 +1229,9 @@ export class CutsceneManager {
       if (dist > 0.2) {
         const nx = THREE.MathUtils.lerp(c.startX, c.endX, totalProgress);
         const nz = THREE.MathUtils.lerp(c.startZ, c.endZ, totalProgress);
-        const bounce = Math.sin(elapsed * 9.5) * 0.018;
-        c.rig.root.position.set(nx, bounce, nz);
+        const gy = world.getGroundHeight(nx, nz);
+        const bounce = Math.abs(Math.sin(elapsed * 9.5)) * 0.015;
+        c.rig.root.position.set(nx, gy + bounce, nz);
         c.wheelSpin += dt * 11;
         for (const w of c.rig.wheels) {
           w.rotation.x = c.wheelSpin;
@@ -1288,7 +1289,7 @@ export class CutsceneManager {
       }
 
       const aiming = pose === 'aim_standoff' || pose === 'draw_weapon' || pose === 'tactical_crouch';
-      a.rig.root.position.set(a.x, 0, a.z);
+      a.rig.root.position.set(a.x, world.getGroundHeight(a.x, a.z), a.z);
       a.rig.root.rotation.y = a.yaw;
       a.rig.animate(dt, walkSpeed, aiming, 0, pose, t);
     }
