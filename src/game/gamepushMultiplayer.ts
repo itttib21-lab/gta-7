@@ -1,11 +1,13 @@
 import {
   GamePushChannelInfo,
+  GamePushChannelsAPI,
   GamePushMultiplayerMessage,
   GamePushSDK,
   gamepushSdk,
 } from './gamepushSdk';
 
 export const GP_MP_CHANNEL_TEMPLATE = 'vera_room';
+export const GP_MP_FALLBACK_TEMPLATES = ['vera_room', 'VERA_ROOM', 'room', 'lobby', 'multiplayer'];
 export const GP_MP_ROOM_TAG_PREFIX = 'room_';
 export const GP_MP_MAX_ROOM_PLAYERS = 16;
 
@@ -25,17 +27,54 @@ export interface GamePushMpEvents {
   onDisconnect: (reason: string) => void;
 }
 
-function normalizeChannelList(
-  res: { items?: GamePushChannelInfo[] } | GamePushChannelInfo[] | null | undefined
-): GamePushChannelInfo[] {
+function extractGpError(err: unknown): string {
+  if (!err) return '';
+  if (typeof err === 'string') return err;
+  if (err instanceof Error) return err.message || String(err);
+  if (typeof err === 'object') {
+    const obj = err as Record<string, unknown>;
+    const candidate = obj.message ?? obj.error ?? obj.code ?? obj.reason;
+    if (typeof candidate === 'string' && candidate.trim()) return candidate.trim();
+    if (candidate && typeof candidate === 'object') return extractGpError(candidate);
+    try {
+      const json = JSON.stringify(obj);
+      if (json && json !== '{}') return json;
+    } catch {
+      // ignore circular
+    }
+  }
+  return String(err);
+}
+
+function extractChannelInfo(raw: unknown): GamePushChannelInfo | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const nested =
+    (obj.channel && typeof obj.channel === 'object' ? (obj.channel as Record<string, unknown>) : null) ??
+    (obj.data && typeof obj.data === 'object' ? (obj.data as Record<string, unknown>) : null) ??
+    obj;
+  const idNum = Number(nested.id);
+  if (!Number.isFinite(idNum) || idNum <= 0) return null;
+  return { ...(nested as unknown as GamePushChannelInfo), id: idNum };
+}
+
+function normalizeChannelList(res: unknown): GamePushChannelInfo[] {
   if (!res) return [];
-  if (Array.isArray(res)) return res;
-  if (Array.isArray(res.items)) return res.items;
-  return [];
+  const rawArr = Array.isArray(res)
+    ? res
+    : typeof res === 'object' && Array.isArray((res as { items?: unknown[] }).items)
+    ? (res as { items: unknown[] }).items
+    : [];
+  const out: GamePushChannelInfo[] = [];
+  for (const entry of rawArr) {
+    const ch = extractChannelInfo(entry);
+    if (ch) out.push(ch);
+  }
+  return out;
 }
 
 function hasFreeCapacity(ch: GamePushChannelInfo): boolean {
-  if (!ch || typeof ch.id !== 'number') return false;
+  if (!ch || typeof ch.id !== 'number' || ch.id <= 0) return false;
   if (ch.isJoined) return true;
   if (typeof ch.capacity === 'number' && ch.capacity > 0 && typeof ch.membersCount === 'number') {
     return ch.membersCount < ch.capacity;
@@ -44,26 +83,63 @@ function hasFreeCapacity(ch: GamePushChannelInfo): boolean {
 }
 
 function isAlreadyJoinedError(err: unknown): boolean {
-  const msg = String(err instanceof Error ? err.message : err ?? '').toLowerCase();
-  return msg.includes('already') || msg.includes('member') || msg.includes('joined');
+  const msg = extractGpError(err).toLowerCase();
+  return (
+    msg.includes('already_in_channel') ||
+    msg.includes('already') ||
+    msg.includes('member') ||
+    msg.includes('joined')
+  );
+}
+
+function isTemplateMissingError(err: unknown): boolean {
+  const msg = extractGpError(err).toLowerCase();
+  return (
+    msg.includes('channel_template_not_found') ||
+    msg.includes('template_not_found') ||
+    msg.includes('empty_channel_template')
+  );
 }
 
 function roomCodeToTagSlug(roomCode: string): string {
-  return roomCode
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]/g, '')
-    .slice(0, 24) || 'santa-vera';
+  return (
+    roomCode
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]/g, '')
+      .slice(0, 24) || 'santa-vera'
+  );
+}
+
+function formatReadableGpError(rawErr: string, fallbackHint?: string): string {
+  const low = rawErr.toLowerCase();
+  if (low.includes('origin_not_allowed')) {
+    return 'Домен не разрешён в настройках проекта GamePush (добавьте этот URL в GamePush → Настройки → Разрешённые домены)';
+  }
+  if (low.includes('player_not_found')) {
+    return 'Игрок GamePush не инициализирован — откройте игру внутри платформы/песочницы GamePush';
+  }
+  if (low.includes('project_not_found')) {
+    return 'Проект GamePush не найден или неактивен (проверьте Project ID и Public Token)';
+  }
+  if (low.includes('channel_capacity_reached')) {
+    return 'Комната переполнена (достигнут лимит игроков канала GamePush)';
+  }
+  if (low.includes('access_denied')) {
+    return 'Нет доступа к каналу GamePush (убедитесь, что канал не приватный и без пароля)';
+  }
+  if (fallbackHint) return fallbackHint;
+  return rawErr || 'Ошибка подключения к GamePush';
 }
 
 /**
  * Official GamePush Realtime Multiplayer Transport (`gp.channels` + `gp.multiplayer`).
  *
  * Room resolution order:
- * 1. If `roomCode` is a numeric GamePush Channel ID (e.g. "123") -> join & connect directly to that channel.
- * 2. Search existing public channel by tags `['vera_room', 'room_<slug>']` or exact name match -> join & connect.
- * 3. Create a new room channel via template `'vera_room'` (`gp.channels.createChannel`) -> join & connect.
- * 4. Fallback if no template exists yet in GamePush dashboard -> join first available public project channel
- *    and multiplex rooms cleanly by `roomCode` tag inside messages.
+ * 1. Direct numeric GamePush Channel ID (e.g. "123" or "#123") -> fetch/join & connect directly.
+ * 2. Search existing public room channel by tags `['vera_room', 'room_<slug>']` or exact name match.
+ * 3. Create a dedicated room channel via template `'vera_room'` (with automatic minimal-payload & alias fallbacks).
+ * 4. Graceful fallback to any open public project channel, joined/owned channel, or `gp.channels.mainChatId`,
+ *    multiplexing room codes cleanly inside message payloads.
  */
 export class GamePushMultiplayerTransport {
   private readonly roomCode: string;
@@ -170,7 +246,8 @@ export class GamePushMultiplayerTransport {
       }
 
       this.connected = true;
-      const gpPlayerId = gp.player?.id != null ? `gp_${gp.player.id}` : `gp_${Math.random().toString(36).slice(2, 9)}`;
+      const gpPlayerId =
+        gp.player?.id != null ? `gp_${gp.player.id}` : `gp_${Math.random().toString(36).slice(2, 9)}`;
       const gpPlayerName = gamepushSdk.getPlayerName();
       const connectMs = Math.max(8, Math.round(performance.now() - startMs));
 
@@ -186,8 +263,8 @@ export class GamePushMultiplayerTransport {
     } catch (err) {
       if (this.disposed) return;
       this.detachSdkListeners();
-      const rawMsg = err instanceof Error ? err.message : String(err ?? 'Ошибка подключения');
-      this.events.onDisconnect(`GamePush Multiplayer: ${rawMsg}`);
+      const rawMsg = extractGpError(err);
+      this.events.onDisconnect(`GamePush Multiplayer: ${formatReadableGpError(rawMsg)}`);
     }
   }
 
@@ -218,7 +295,7 @@ export class GamePushMultiplayerTransport {
     this.disposed = true;
     this.connected = false;
     this.detachSdkListeners();
-    this.cleanupSdkSession(leaveChannel);
+    this.cleanupSdkSession(leaveChannel && this.dedicatedChannel);
   }
 
   private cleanupSdkSession(leaveChannel = true): void {
@@ -283,7 +360,7 @@ export class GamePushMultiplayerTransport {
 
     listen('error:connect', (err: unknown) => {
       if (this.disposed) return;
-      const msg = err instanceof Error ? err.message : String(err ?? 'error:connect');
+      const msg = formatReadableGpError(extractGpError(err));
       this.connected = false;
       this.detachSdkListeners();
       this.events.onDisconnect(`GamePush ошибка входа: ${msg}`);
@@ -318,18 +395,116 @@ export class GamePushMultiplayerTransport {
     this.boundHandlers = [];
   }
 
+  private async fetchChannelSafe(channels: GamePushChannelsAPI, channelId: number): Promise<GamePushChannelInfo | null> {
+    if (!channels.fetchChannel) return null;
+    try {
+      const ch = extractChannelInfo(await channels.fetchChannel({ channelId }));
+      if (ch) return ch;
+    } catch (err) {
+      const msg = extractGpError(err).toLowerCase();
+      // Some SDK builds / docs accept `{ id }` instead of `{ channelId }`
+      if (msg.includes('empty_channel_id')) {
+        try {
+          const ch2 = extractChannelInfo(await channels.fetchChannel({ id: channelId }));
+          if (ch2) return ch2;
+        } catch {
+          // rethrow original below
+        }
+      }
+      throw err;
+    }
+    return null;
+  }
+
+  private async tryCreateFromTemplate(
+    channels: GamePushChannelsAPI,
+    templateTag: string,
+    trimmedRoom: string,
+    roomTag: string
+  ): Promise<{ channel: GamePushChannelInfo | null; error: string }> {
+    if (!channels.createChannel) return { channel: null, error: '' };
+    // Attempt 1: full room metadata (works when template allows editing fields)
+    try {
+      const created = extractChannelInfo(
+        await channels.createChannel({
+          template: templateTag,
+          tags: [GP_MP_CHANNEL_TEMPLATE, roomTag],
+          name: `VERA: ${trimmedRoom}`,
+          description: `Santa Vera room ${trimmedRoom}`,
+          capacity: GP_MP_MAX_ROOM_PLAYERS,
+          private: false,
+          visible: true,
+        })
+      );
+      if (created) return { channel: created, error: '' };
+    } catch (err) {
+      const firstErr = extractGpError(err);
+      if (isTemplateMissingError(err)) {
+        return { channel: null, error: firstErr };
+      }
+      // Attempt 2: minimal call in case template locks capacity / privacy / description editing
+      try {
+        const createdMin = extractChannelInfo(
+          await channels.createChannel({
+            template: templateTag,
+            tags: [GP_MP_CHANNEL_TEMPLATE, roomTag],
+            name: `VERA: ${trimmedRoom}`,
+          })
+        );
+        if (createdMin) return { channel: createdMin, error: '' };
+      } catch {
+        // Attempt 3: bare template only (uses 100% template defaults from GamePush dashboard)
+        try {
+          const createdBare = extractChannelInfo(await channels.createChannel({ template: templateTag }));
+          if (createdBare) return { channel: createdBare, error: '' };
+        } catch (err3) {
+          return { channel: null, error: extractGpError(err3) || firstErr };
+        }
+      }
+      return { channel: null, error: firstErr };
+    }
+    return { channel: null, error: '' };
+  }
+
   private async resolveOrCreateChannel(
     gp: GamePushSDK
   ): Promise<{ channel: GamePushChannelInfo; dedicated: boolean }> {
     const channels = gp.channels!;
     const trimmed = this.roomCode.trim();
+    const numericMatch = trimmed.match(/^#?(\d+)$/);
 
-    // 1. Direct numeric GamePush Channel ID (e.g. "90" or "123")
-    if (/^\d+$/.test(trimmed) && channels.fetchChannel) {
-      const numericId = Number(trimmed);
-      const ch = await channels.fetchChannel({ channelId: numericId });
-      if (ch && typeof ch.id === 'number') {
-        return { channel: ch, dedicated: true };
+    // 1. Direct numeric GamePush Channel ID (e.g. "90", "#90", "123")
+    if (numericMatch) {
+      const numericId = Number(numericMatch[1]);
+      if (numericId > 0) {
+        try {
+          const ch = await this.fetchChannelSafe(channels, numericId);
+          if (ch) {
+            return { channel: ch, dedicated: true };
+          }
+        } catch (err) {
+          const rawErr = extractGpError(err);
+          const low = rawErr.toLowerCase();
+          if (low.includes('channel_not_found')) {
+            throw new Error(
+              `Канал #${numericId} не найден в GamePush (проверьте ID в панели GamePush → Каналы и отключите «Только в тестовой версии»).`
+            );
+          }
+          // If guestAcl blocks fetchChannel before joining, try joining directly by ID
+          if (channels.join) {
+            try {
+              await channels.join({ channelId: numericId });
+              return { channel: { id: numericId, name: `#${numericId}`, isJoined: true }, dedicated: true };
+            } catch (joinErr) {
+              if (isAlreadyJoinedError(joinErr)) {
+                return { channel: { id: numericId, name: `#${numericId}`, isJoined: true }, dedicated: true };
+              }
+              const jErr = extractGpError(joinErr);
+              throw new Error(formatReadableGpError(jErr || rawErr));
+            }
+          }
+          throw new Error(formatReadableGpError(rawErr));
+        }
       }
     }
 
@@ -345,7 +520,7 @@ export class GamePushMultiplayerTransport {
             limit: 10,
           })
         );
-        const matchByTag = byTags.find((c) => hasFreeCapacity(c) && !c.hasPassword);
+        const matchByTag = byTags.find((c) => hasFreeCapacity(c) && !c.hasPassword && !c.private);
         if (matchByTag) {
           return { channel: matchByTag, dedicated: true };
         }
@@ -365,6 +540,7 @@ export class GamePushMultiplayerTransport {
           (c) =>
             hasFreeCapacity(c) &&
             !c.hasPassword &&
+            !c.private &&
             String(c.name || '').toUpperCase().includes(trimmed.toUpperCase())
         );
         if (exactNameMatch) {
@@ -375,45 +551,71 @@ export class GamePushMultiplayerTransport {
       }
     }
 
-    // 3. Create a dedicated room channel via template 'vera_room'
-    let createErrMsg = '';
+    // 3. Create a dedicated room channel via template ('vera_room' + common fallbacks)
+    let lastCreateErr = '';
     if (channels.createChannel) {
-      try {
-        const created = await channels.createChannel({
-          template: GP_MP_CHANNEL_TEMPLATE,
-          tags: [GP_MP_CHANNEL_TEMPLATE, roomTag],
-          name: `VERA: ${trimmed}`,
-          description: `Santa Vera room ${trimmed}`,
-          capacity: GP_MP_MAX_ROOM_PLAYERS,
-          private: false,
-          visible: true,
-        });
-        if (created && typeof created.id === 'number') {
-          return { channel: created, dedicated: true };
+      for (const tplTag of GP_MP_FALLBACK_TEMPLATES) {
+        const res = await this.tryCreateFromTemplate(channels, tplTag, trimmed, roomTag);
+        if (res.channel) {
+          return { channel: res.channel, dedicated: true };
         }
-      } catch (err) {
-        createErrMsg = err instanceof Error ? err.message : String(err ?? '');
+        if (res.error) {
+          lastCreateErr = res.error;
+          // Stop early on project/origin/player errors instead of hammering templates
+          const low = res.error.toLowerCase();
+          if (
+            low.includes('origin_not_allowed') ||
+            low.includes('player_not_found') ||
+            low.includes('project_not_found') ||
+            low.includes('player_banned')
+          ) {
+            throw new Error(formatReadableGpError(res.error));
+          }
+        }
       }
     }
 
-    // 4. Graceful fallback: use any existing public project channel configured in GamePush dashboard
-    // and isolate rooms by roomCode inside our message payloads
+    // 4. Graceful fallback: use any existing public / joined / owned channel configured in GamePush dashboard
+    //    and isolate rooms cleanly by roomCode inside our message payloads
     if (channels.fetchChannels) {
+      const queries: Array<Parameters<NonNullable<GamePushChannelsAPI['fetchChannels']>>[0]> = [
+        { limit: 30 },
+        { location: 'AUTO', limit: 30 },
+        { onlyJoined: true, limit: 30 },
+        { onlyOwned: true, limit: 30 },
+      ];
+      for (const q of queries) {
+        try {
+          const list = normalizeChannelList(await channels.fetchChannels(q));
+          const candidate =
+            list.find((c) => hasFreeCapacity(c) && !c.hasPassword && !c.private) ??
+            list.find((c) => hasFreeCapacity(c) && c.isJoined);
+          if (candidate) {
+            return { channel: candidate, dedicated: false };
+          }
+        } catch {
+          // try next query
+        }
+      }
+    }
+
+    // 5. Fallback to GamePush Main Chat channel (`gp.channels.mainChatId`) if enabled in project settings
+    const mainChatId = Number(channels.mainChatId);
+    if (Number.isFinite(mainChatId) && mainChatId > 0) {
       try {
-        const anyChannels = normalizeChannelList(await channels.fetchChannels({ limit: 20 }));
-        const publicOpen = anyChannels.find((c) => hasFreeCapacity(c) && !c.hasPassword && !c.private);
-        if (publicOpen) {
-          return { channel: publicOpen, dedicated: false };
+        const mainCh = await this.fetchChannelSafe(channels, mainChatId);
+        if (mainCh && hasFreeCapacity(mainCh) && !mainCh.hasPassword) {
+          return { channel: mainCh, dedicated: false };
         }
       } catch {
-        // ignore
+        // Fallback directly to mainChatId even if guest fetchChannel is restricted
+        return { channel: { id: mainChatId, name: `Main #${mainChatId}` }, dedicated: false };
       }
     }
 
+    const detail = lastCreateErr ? ` (${lastCreateErr})` : '';
     throw new Error(
-      createErrMsg
-        ? `Не найден шаблон канала «${GP_MP_CHANNEL_TEMPLATE}» или открытый канал в панели GamePush (${createErrMsg}). Создайте в GamePush → Каналы шаблон «${GP_MP_CHANNEL_TEMPLATE}» или публичный канал с мультиплеером.`
-        : `В панели GamePush не создан канал для мультиплеера. Создайте в GamePush → Каналы шаблон «${GP_MP_CHANNEL_TEMPLATE}» (или любой публичный канал) и включите Мультиплеер.`
+      `Канал не найден в GamePush${detail}. Откройте панель GamePush → Каналы → «Добавить шаблон» с тегом «${GP_MP_CHANNEL_TEMPLATE}» (НЕ приватный, галочка «Виден в поиске», без пароля) ИЛИ создайте 1 публичный канал («Виден в поиске») / введите числовой ID канала.`
     );
   }
 }

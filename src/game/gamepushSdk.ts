@@ -9,6 +9,7 @@ export interface GamePushPlayer {
   id?: number | string;
   name?: string;
   score?: number;
+  location?: string;
   get?: (key: string) => unknown;
   set?: (key: string, value: unknown) => void;
   add?: (key: string, value: number) => void;
@@ -60,6 +61,7 @@ export interface GamePushChannelInfo {
   id: number;
   name?: string;
   description?: string;
+  location?: string;
   tags?: string[];
   capacity?: number;
   membersCount?: number;
@@ -71,11 +73,14 @@ export interface GamePushChannelInfo {
 }
 
 export interface GamePushChannelsAPI {
-  fetchChannel?: (query: { channelId: number }) => Promise<GamePushChannelInfo>;
+  isMainChatEnabled?: boolean;
+  mainChatId?: number;
+  fetchChannel?: (query: { channelId?: number; id?: number }) => Promise<GamePushChannelInfo | { channel?: GamePushChannelInfo }>;
   fetchChannels?: (filter?: {
     ids?: number[];
     tags?: string[];
     search?: string;
+    location?: string;
     onlyJoined?: boolean;
     onlyOwned?: boolean;
     limit?: number;
@@ -90,7 +95,7 @@ export interface GamePushChannelsAPI {
     private?: boolean;
     visible?: boolean;
     password?: string;
-  }) => Promise<GamePushChannelInfo>;
+  }) => Promise<GamePushChannelInfo | { channel?: GamePushChannelInfo }>;
   join?: (opts: { channelId: number; password?: string }) => Promise<unknown>;
   leave?: (opts: { channelId: number }) => Promise<unknown>;
   on?: (event: string, cb: (...args: unknown[]) => void) => void;
