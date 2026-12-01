@@ -746,6 +746,48 @@ export class Game {
     this.minimap = new MinimapRenderer(this.hud.minimapCanvas);
     this.loadSettings();
     this.loadAchievements();
+    window.addEventListener('vera-shop-action', (ev: Event) => {
+      const id = (ev as CustomEvent<{ id?: string }>).detail?.id;
+      if (!id) return;
+      const applyReward = () => {
+        if (id === 'yan_50k') {
+          this.cash += 50000;
+          this.hud.showToast('💎 Получено +50 000 $ за Яны!', '#a855f7');
+        } else if (id === 'yan_vip') {
+          this.player.armor = 200;
+          this.player.hp = this.player.maxHp;
+          this.hud.showToast('🛡️ VIP-Арсенал: Броня 200 и полное HP!', '#ec4899');
+        } else if (id === 'yan_250k') {
+          this.cash += 250000;
+          this.player.hp = this.player.maxHp;
+          this.hud.showToast('👑 Мега-пак: +250 000 $ и полное HP!', '#eab308');
+        } else if (id === 'ad_10k') {
+          this.cash += 10000;
+          this.hud.showToast('📺 Награда за рекламу: +10 000 $!', '#22c55e');
+        } else if (id === 'ad_heal') {
+          this.player.hp = this.player.maxHp;
+          this.player.armor = Math.max(this.player.armor, 100);
+          this.hud.showToast('❤️ Награда за рекламу: полное HP и Броня!', '#38bdf8');
+        } else if (id === 'ad_clear_wanted') {
+          this.wantedLevel = 0;
+          this.hud.showToast('🚔 Розыск полиции сброшен (0 ★)!', '#fb923c');
+        }
+      };
+
+      if (id.startsWith('yan_')) {
+        void yandexSdk.purchaseYandexProduct(id).then((ok) => {
+          if (ok) applyReward();
+          else this.hud.showToast('💎 Покупка за Яны доступна на платформе Яндекс Игр', '#94a3b8');
+        });
+      } else if (id.startsWith('ad_')) {
+        yandexSdk.showRewardedAd(
+          () => applyReward(),
+          (rewarded) => {
+            if (!rewarded) this.hud.showToast('📺 Просмотр рекламы отменён', '#94a3b8');
+          }
+        );
+      }
+    });
     this.campaignMinDifficulty = this.settings.difficulty;
     this.applySettings();
     this.hud.syncAchievementsCount(this.unlockedAchievements);

@@ -641,6 +641,7 @@ export class HudManager {
             <button id="btn-free-roam" class="btn-action btn-secondary">СВОБОДНАЯ ИГРА</button>
             <button id="btn-menu-ach" class="btn-action btn-ach">🏆 АЧИВКИ И 100%</button>
             <button id="btn-menu-mp" class="btn-action btn-mp">🌐 МУЛЬТИПЛЕЕР (ОНЛАЙН)</button>
+            <button id="btn-menu-shop" class="btn-action" style="background:linear-gradient(135deg,#7c3aed,#db2777);color:#fff;margin-top:6px;">💎 МАГАЗИН (ЯНЫ И РЕКЛАМА)</button>
             <button id="btn-menu-settings" class="btn-action btn-ghost">⚙ НАСТРОЙКИ / FPS</button>
           </div>
           <div class="menu-controls-grid">
@@ -941,6 +942,7 @@ export class HudManager {
     this.root.querySelector('#btn-close-phone')!.addEventListener('click', () => this.cb.onResumeGame());
 
     this.root.querySelector('#btn-menu-mp')!.addEventListener('click', () => this.cb.onOpenMultiplayer());
+    this.root.querySelector('#btn-menu-shop')?.addEventListener('click', () => this.openShopModal());
     this.root.querySelector('#btn-pause-mp')!.addEventListener('click', () => this.cb.onOpenMultiplayer());
     this.mpHudBtnEl.addEventListener('click', () => this.cb.onOpenMultiplayer());
     this.root.querySelector('#btn-close-mp')!.addEventListener('click', () => this.cb.onCloseMultiplayer());
@@ -2236,6 +2238,61 @@ export class HudManager {
         <div class="dlg-text">${line.text}</div>
       </div>
     `;
+  }
+
+  public openShopModal(): void {
+    let modal = document.getElementById('vera-shop-modal');
+    if (modal) {
+      modal.style.display = 'flex';
+      return;
+    }
+    modal = document.createElement('div');
+    modal.id = 'vera-shop-modal';
+    modal.style.cssText =
+      'position:fixed;inset:0;z-index:9999;background:rgba(8,12,24,0.86);backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;padding:16px;';
+    modal.innerHTML = `
+      <div style="width:min(540px,96vw);background:#0f172a;border:1px solid rgba(148,163,184,0.28);border-radius:16px;padding:20px;color:#f8fafc;font-family:system-ui,sans-serif;box-shadow:0 20px 50px rgba(0,0,0,0.6);">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+          <div style="font-size:18px;font-weight:800;">💎 Магазин: Яны и Бонусы за рекламу</div>
+          <button id="vera-shop-close" style="background:#1e293b;border:none;color:#cbd5e1;width:32px;height:32px;border-radius:8px;cursor:pointer;font-size:16px;">✕</button>
+        </div>
+        <div style="font-size:12px;color:#94a3b8;text-transform:uppercase;letter-spacing:0.08em;margin-bottom:8px;">Покупки за Яны (Яндекс Игры)</div>
+        <div style="display:grid;gap:8px;margin-bottom:16px;">
+          <button data-shop="yan_50k" style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-radius:10px;border:1px solid rgba(168,85,247,0.4);background:rgba(124,58,237,0.18);color:#fff;cursor:pointer;font-weight:700;">
+            <span>💵 Пакет «Старт»: +50 000 $</span><span style="background:#7c3aed;padding:4px 10px;border-radius:8px;">15 Ян</span>
+          </button>
+          <button data-shop="yan_vip" style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-radius:10px;border:1px solid rgba(236,72,153,0.4);background:rgba(219,39,119,0.18);color:#fff;cursor:pointer;font-weight:700;">
+            <span>🛡️ VIP-Арсенал: Броня 200 + Оружие</span><span style="background:#db2777;padding:4px 10px;border-radius:8px;">35 Ян</span>
+          </button>
+          <button data-shop="yan_250k" style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-radius:10px;border:1px solid rgba(250,204,21,0.45);background:rgba(234,179,8,0.16);color:#fff;cursor:pointer;font-weight:700;">
+            <span>👑 Мега-пак: +250 000 $ + Полное HP</span><span style="background:#ca8a04;padding:4px 10px;border-radius:8px;">59 Ян</span>
+          </button>
+        </div>
+        <div style="font-size:12px;color:#94a3b8;text-transform:uppercase;letter-spacing:0.08em;margin-bottom:8px;">Бесплатно за просмотр рекламы</div>
+        <div style="display:grid;gap:8px;">
+          <button data-shop="ad_10k" style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-radius:10px;border:1px solid rgba(34,197,94,0.4);background:rgba(22,163,74,0.18);color:#fff;cursor:pointer;font-weight:700;">
+            <span>📺 +10 000 $ на счёт</span><span style="background:#16a34a;padding:4px 10px;border-radius:8px;">Реклама</span>
+          </button>
+          <button data-shop="ad_heal" style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-radius:10px;border:1px solid rgba(56,189,248,0.4);background:rgba(2,132,199,0.18);color:#fff;cursor:pointer;font-weight:700;">
+            <span>❤️ Полное HP и Броня</span><span style="background:#0284c7;padding:4px 10px;border-radius:8px;">Реклама</span>
+          </button>
+          <button data-shop="ad_clear_wanted" style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-radius:10px;border:1px solid rgba(251,146,60,0.4);background:rgba(234,88,12,0.18);color:#fff;cursor:pointer;font-weight:700;">
+            <span>🚔 Сбросить розыск полиции (0 ★)</span><span style="background:#ea580c;padding:4px 10px;border-radius:8px;">Реклама</span>
+          </button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+    modal.querySelector('#vera-shop-close')?.addEventListener('click', () => {
+      modal!.style.display = 'none';
+    });
+    modal.querySelectorAll<HTMLButtonElement>('[data-shop]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.shop;
+        if (!id) return;
+        window.dispatchEvent(new CustomEvent('vera-shop-action', { detail: { id } }));
+      });
+    });
   }
 
   public showToast(text: string, color = '#38bdf8'): void {

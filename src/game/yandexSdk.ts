@@ -568,6 +568,28 @@ export class YandexGamesBridge {
     return null;
   }
 
+  public async purchaseYandexProduct(productId: string): Promise<boolean> {
+    try {
+      const ysdkAny = this.ysdk as unknown as {
+        getPayments?: (opts?: { signed?: boolean }) => Promise<{
+          purchase: (opts: { id: string }) => Promise<{ productID: string; purchaseToken?: string }>;
+          consumePurchase?: (token: string) => Promise<void>;
+        }>;
+      } | null;
+      if (ysdkAny?.getPayments) {
+        const payments = await ysdkAny.getPayments({ signed: false });
+        const purchase = await payments.purchase({ id: productId });
+        if (purchase?.purchaseToken && payments.consumePurchase) {
+          await payments.consumePurchase(purchase.purchaseToken);
+        }
+        return true;
+      }
+    } catch {
+      return false;
+    }
+    return false;
+  }
+
   public async maybeRequestReview(): Promise<void> {
     if (!this.useDirectYandexSdk && (this.isGamePushPlatform || gamepushSdk.isReady)) {
       await gamepushSdk.maybeRequestReview();
