@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <title>VERA NOIR — Санта-Вера (3D Open-World Action)</title>
+  </head>
+  <body>
+    <div id="game-mount"></div>
+    <div id="ui-root"></div>
+    <script type="module" src="/src/main.ts"></script>
+    <!-- Official GamePush Multi-CDN SDK Loader (Project ID: 34135) -->
+    <script>
+      window.GP_PROJECT_ID = '34135';
+      window.GP_PUBLIC_TOKEN = 'j5LGw1rKAxRzlb8jBJCmshyTbjdxRpNr';
+      window.__gpInitListeners = window.__gpInitListeners || [];
+      window.onGPInit = function (gp) {
+        window.__gpInstance = gp;
+        if (Array.isArray(window.__gpInitListeners)) {
+          window.__gpInitListeners.forEach(function (fn) {
+            try {
+              fn(gp);
+            } catch (e) {}
+          });
+        }
+      };
+      ((s, c, o, r, e) => {
+        var f = 0,
+          t = {},
+          p = 0,
+          m = r.length,
+          w = [],
+          j = (u) => {
+            if (f || t[u]) return;
+            f = 1;
+            t[u] = 1;
+            var d = c.createElement(o);
+            d.async = 1;
+            d.src = u + e;
+            d.onerror = () => {
+              f = 0;
+              n();
+            };
+            var a = c.getElementsByTagName(o)[0];
+            a.parentNode.insertBefore(d, a);
+          },
+          n = () => {
+            for (var k = 0; k < w.length; k++) if (!t[w[k]]) return j(w[k]);
+            if (!f) {
+              for (var i = 0; i < r.length; i++) if (!t[r[i]]) return j(r[i]);
+            }
+          },
+          q = () => {
+            ++p >= m && !f && n();
+          };
+        r.forEach((u) =>
+          s
+            .fetch(u, { method: 'HEAD' })
+            .then((x) => {
+              x && x.ok ? (w.push(u), j(u)) : q();
+            })
+            .catch(q)
+        );
+        s.setTimeout(() => {
+          f || n();
+        }, 5000);
+      })(
+        window,
+        document,
+        'script',
+        atob(
+          'aHR0cHM6Ly9ncy5lcG9uZXNoLmNvbS9zZGsvZ2FtZS1zY29yZS5qcyxodHRwczovL3MzLmdhbWVwdXNoLmNvbS9maWxlcy9ncy9zZGsvZ2FtZS1zY29yZS5qcyxodHRwczovL3MzLWV1LmdhbWVwdXNoLmNvbS9zZGsvZ2FtZS1zY29yZS5qcyxodHRwczovL2dhbWVwdXNoLmNvbS9zZGsvZ2FtZS1zY29yZS5qcw=='
+        ).split(','),
+        '?projectId=34135&publicToken=j5LGw1rKAxRzlb8jBJCmshyTbjdxRpNr&callback=onGPInit'
+      );
+    </script>
+  </body>
+</html>
