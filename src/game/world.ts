@@ -7094,6 +7094,10 @@ export class CityWorld {
     if (x >= -1150 && x <= -780 && z >= 680 && z <= 1020) return true;
     // 22. East Harbor Industrial District (780..1150, 120..480)
     if (x >= 780 && x <= 1150 && z >= 120 && z <= 480) return true;
+    // 23. Grand Factory Complex (780..1150, -420..-120)
+    if (x >= 780 && x <= 1150 && z >= -420 && z <= -120) return true;
+    // 24. Huge District: WHY CITY (-1650..-1120, -480..480)
+    if (x >= -1650 && x <= -1120 && z >= -480 && z <= 480) return true;
     return false;
   }
 
@@ -8048,6 +8052,58 @@ export class CityWorld {
     for (let i = 0; i < 3; i++) {
       addBuilding(850 + i * 110, 200, 42, 14, 30, warehouseMat);
       addBuilding(850 + i * 110, 400, 36, 12, 26, i === 1 ? accentMat : warehouseMat);
+    }
+
+    // 4. Grand Factory Complex (780..1150, -420..-120)
+    addGround(965, -270, 370, 300, concreteMat);
+    addGround(965, -270, 340, 16, roadMat);
+    // Main factory hall + smokestacks + silos
+    addBuilding(920, -270, 90, 18, 55, warehouseMat);
+    addBuilding(1030, -270, 65, 14, 45, warehouseMat);
+    for (const sx of [890, 920, 950]) {
+      const stack = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 3.0, 38, 12), warehouseMat);
+      stack.position.set(sx, 28, -285);
+      stack.castShadow = true;
+      this.scene.add(stack);
+      const beacon = new THREE.Mesh(
+        new THREE.SphereGeometry(1.1, 8, 8),
+        new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 1.8 })
+      );
+      beacon.position.set(sx, 47.5, -285);
+      this.scene.add(beacon);
+    }
+    for (const tx of [1010, 1035, 1060]) {
+      const silo = new THREE.Mesh(new THREE.CylinderGeometry(7, 7, 22, 16), hotelMat);
+      silo.position.set(tx, 11.5, -210);
+      silo.castShadow = true;
+      this.scene.add(silo);
+      this.colliders.push({ minX: tx - 7, maxX: tx + 7, minZ: -217, maxZ: -203, height: 22 });
+    }
+
+    // 5. Huge District: WHY CITY (-1650..-1120, -480..480)
+    addGround(-1385, 0, 530, 960, concreteMat);
+    for (const rz of [-320, -160, 0, 160, 320]) {
+      addGround(-1385, rz, 500, 18, roadMat);
+    }
+    for (const rx of [-1520, -1385, -1250]) {
+      addGround(rx, 0, 18, 920, roadMat);
+    }
+    const whyNeonMat = new THREE.MeshStandardMaterial({
+      color: 0xa855f7,
+      emissive: 0x9333ea,
+      emissiveIntensity: 0.9,
+      roughness: 0.25,
+    });
+    for (let row = 0; row < 4; row++) {
+      for (let col = 0; col < 3; col++) {
+        const bx = -1580 + col * 135;
+        const bz = -390 + row * 240;
+        const h = 38 + ((row + col) % 3) * 26;
+        addBuilding(bx, bz, 44, h, 44, (row + col) % 2 === 0 ? glassMat : hotelMat);
+        const crown = new THREE.Mesh(new THREE.BoxGeometry(45, 2.2, 45), whyNeonMat);
+        crown.position.set(bx, h + 1.5, bz);
+        this.scene.add(crown);
+      }
     }
   }
 

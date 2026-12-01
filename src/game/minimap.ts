@@ -77,6 +77,12 @@ export class MinimapRenderer {
     ctx.fillRect(toX(-1150), toY(680), 370 * scale, 340 * scale);
     ctx.fillStyle = '#475569';
     ctx.fillRect(toX(780), toY(120), 370 * scale, 360 * scale);
+    // Grand Factory Complex (780..1150, -420..-120)
+    ctx.fillStyle = '#64748b';
+    ctx.fillRect(toX(780), toY(-420), 370 * scale, 300 * scale);
+    // Huge District: WHY CITY (-1650..-1120, -480..480)
+    ctx.fillStyle = '#312e81';
+    ctx.fillRect(toX(-1650), toY(-480), 530 * scale, 960 * scale);
 
     // Grand Trans-Island Railway Loop (-620..620 x -620..760) & 6 Stations
     ctx.strokeStyle = '#e11d48';
