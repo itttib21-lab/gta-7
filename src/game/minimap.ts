@@ -7,7 +7,7 @@ export class MinimapRenderer {
   private staticMapCanvas: HTMLCanvasElement | null = null;
   private bakedFootprintCount = -1;
   private readonly mapScale = 0.52;
-  private readonly mapWorldHalf = 760;
+  private readonly mapWorldHalf = 1220;
 
   constructor(private canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext('2d')!;
@@ -38,6 +38,51 @@ export class MinimapRenderer {
     // Base ocean backdrop
     ctx.fillStyle = '#0a253b';
     ctx.fillRect(0, 0, dim, dim);
+
+    // Outer Archipelago Islands (Desert Village, Crescent Atoll, Emerald Pine, Basalt Spire, Twin Coral, Starlight Cove)
+    const drawCircle = (wx: number, wz: number, r: number, color: string) => {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(toX(wx), toY(wz), r * scale, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    // Desert Village Island (-180, 820)
+    drawCircle(-180, 820, 108, '#c89b62');
+    drawCircle(-255, 800, 62, '#c89b62');
+    drawCircle(-105, 845, 58, '#c89b62');
+    // Crescent Atoll (-930, -240)
+    drawCircle(-930, -240, 82, '#c9b37e');
+    drawCircle(-898, -250, 36, '#0a253b');
+    // Emerald Pine Island (80, -920)
+    ctx.fillStyle = '#1e5631';
+    ctx.beginPath();
+    ctx.ellipse(toX(80), toY(-920), 105 * scale, 54 * scale, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Basalt Spire Island (960, -160)
+    ctx.fillStyle = '#475569';
+    ctx.beginPath();
+    ctx.ellipse(toX(960), toY(-160), 64 * scale, 86 * scale, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Twin Coral Islets (-860, 440)
+    drawCircle(-895, 430, 42, '#c9b37e');
+    drawCircle(-820, 455, 36, '#c9b37e');
+    // Starlight Cove Island (900, 620)
+    drawCircle(900, 620, 68, '#c9b37e');
+    drawCircle(955, 645, 44, '#1f4232');
+
+    // City Railway Loop (±264) & 5 Stations
+    ctx.strokeStyle = '#e11d48';
+    ctx.lineWidth = Math.max(1.5, 2.5 * scale);
+    ctx.strokeRect(toX(-264), toY(-264), 528 * scale, 528 * scale);
+    for (const [sx, sz] of [
+      [0, 264],
+      [264, 0],
+      [0, -264],
+      [-264, 0],
+      [-264, 150],
+    ]) {
+      drawCircle(sx, sz, 7, '#facc15');
+    }
 
     // Expanded Western & Northern Green Landmass (Steel City, Airport, Raceway, Serra-Alta, San Valley & Vera Studios!)
     ctx.fillStyle = '#1c3b2c';

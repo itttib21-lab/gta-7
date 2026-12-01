@@ -347,6 +347,7 @@ export class Game {
 
   // World Interactivity state (ATMs, Vending, Gas, Scenic Benches, NPC Talk, Lights, Camera)
   private atmCooldowns: Map<string, number> = new Map();
+  private isRidingTrain = false;
   private sittingBench: StreetInteractableDef | null = null;
   private sittingHealTimer = 0;
   private npcTalkCooldown = 0;
@@ -4249,6 +4250,33 @@ export class Game {
           return;
         }
         return;
+      }
+
+      // Train boarding / exiting with [E]
+      if (code === 'KeyE' && !this.player.vehicle) {
+        if (this.isRidingTrain) {
+          this.isRidingTrain = false;
+          const info = this.world.getTrainRideInfo(this.player.x, this.player.z);
+          this.player.y = this.world.getGroundHeight(this.player.x, this.player.z);
+          this.hud.showToast(
+            info.stationName
+              ? `🚆 Вы вышли на станции «${info.stationName}»`
+              : '🚆 Вы сошли с поезда!'
+          );
+          e.preventDefault();
+          return;
+        }
+        const trainInfo = this.world.getTrainRideInfo(this.player.x, this.player.z);
+        if (trainInfo.nearTrain) {
+          this.isRidingTrain = true;
+          this.hud.showToast(
+            trainInfo.stationName
+              ? `🚆 Вы сели в поезд (станция «${trainInfo.stationName}»). [E] — выйти`
+              : '🚆 Вы сели в поезд! Нажмите [E], чтобы выйти.'
+          );
+          e.preventDefault();
+          return;
+        }
       }
 
       // Context-sensitive E / G for Buildings, Street Props (ATM/Vending/Gas/Bench/Payphone), NPCs & Interiors!

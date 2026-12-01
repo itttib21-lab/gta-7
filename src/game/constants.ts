@@ -27,17 +27,17 @@ export const BLOCK_SIZE = 54;
 export const LANE_OFFSET = 3.8;
 
 export const WORLD_BOUNDS = {
-  minX: -725,
-  maxX: 735,
-  minZ: -690,
-  maxZ: 565,
+  minX: -1200,
+  maxX: 1200,
+  minZ: -1150,
+  maxZ: 1150,
 };
 
 export const OCEAN_BOUNDS = {
-  minX: -760,
-  maxX: 900,
-  minZ: -710,
-  maxZ: 790,
+  minX: -1260,
+  maxX: 1260,
+  minZ: -1210,
+  maxZ: 1210,
 };
 
 export const LANDMARKS = {
@@ -69,6 +69,12 @@ export const LANDMARKS = {
   pierBoat: { x: 368, z: 16 },
   marina: { x: 345, z: 165 },
   lighthouseIsland: { x: 435, z: -85 },
+  desertIsland: { x: -180, z: 820 },
+  crescentAtoll: { x: -930, z: -240 },
+  emeraldPineIsland: { x: 80, z: -920 },
+  basaltSpireIsland: { x: 960, z: -160 },
+  twinCoralIslets: { x: -860, z: 440 },
+  starlightCoveIsland: { x: 900, z: 620 },
   docksEntry: { x: 0, z: 265 },
   docksHelipad: { x: 95, z: 295 },
   // === EXPANDED WORLD LANDMARKS ===

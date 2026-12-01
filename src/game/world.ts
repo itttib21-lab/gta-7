@@ -247,6 +247,17 @@ export class CityWorld {
   public payNSprayRing!: THREE.Mesh;
   public nightFactor = 0;
 
+  // === Railway & Passenger Train State ===
+  private trainCars: THREE.Group[] = [];
+  private trainTrackPoints: THREE.Vector3[] = [];
+  private trainTrackLengths: number[] = [];
+  private trainTotalLength = 0;
+  private trainDist = 0;
+  private trainSpeed = 0;
+  private trainStopTimer = 0;
+  private trainLastStationIdx = -1;
+  private trainStations: { name: string; x: number; z: number; dist: number }[] = [];
+
   private sunLight!: THREE.DirectionalLight;
   private hemiLight!: THREE.HemisphereLight;
   private ambientLight!: THREE.AmbientLight;
@@ -3362,7 +3373,7 @@ export class CityWorld {
     this.scene.add(foam, southFoam);
 
     // 3) Vast Sparkling Turquoise Vice-City GLSL Shader Ocean (animated ripples, Fresnel sky reflection & sun glint!)
-    const waterGeo = new THREE.PlaneGeometry(2500, 2400, 64, 64);
+    const waterGeo = new THREE.PlaneGeometry(3400, 3400, 64, 64);
     waterGeo.rotateX(-Math.PI / 2);
     this.waterMat = new THREE.ShaderMaterial({
       uniforms: {
@@ -3458,7 +3469,7 @@ export class CityWorld {
       `,
     });
     this.waterMesh = new THREE.Mesh(waterGeo, this.waterMat);
-    this.waterMesh.position.set(220, -0.56, 60);
+    this.waterMesh.position.set(0, -0.56, 0);
     this.scene.add(this.waterMesh);
 
     // 4) Grand Wooden Sunset Pier extending flush from Boardwalk out into Ocean at z = 0 (x: 271..406)
@@ -4175,6 +4186,8 @@ export class CityWorld {
     this.buildVicePointNorthDistrict();
     this.buildVeraStudiosDistrict();
     this.buildHighwayDirectionGantries();
+    this.buildOuterArchipelago();
+    this.buildRailwayAndTrain();
   }
 
   /** Helper: Decorative animated water fountain with turquoise basin & pulsing water jet */
@@ -6571,6 +6584,7 @@ export class CityWorld {
       // Smooth continuous 24h cycle (~12 minutes per full Santa Vera day!)
       this.timeOfDay = (this.timeOfDay + dt * 0.034) % 24;
     }
+    this.updateTrain(dt);
     this.lightingAccum += dt;
     if (this.lightingAccum >= 0.085) {
       this.lightingAccum = 0;
@@ -7054,6 +7068,26 @@ export class CityWorld {
     if (x >= 262 && x <= 430 && z >= 405.5 && z <= 424.5) return true;
     if (x >= 602.5 && x <= 621.5 && z >= 76 && z <= 294) return true;
     if (x >= 537.5 && x <= 550.5 && z >= 478 && z <= 514.5) return true;
+    // 14. Desert Village Island (-180, 820) — irregular 3-lobe desert landmass + north dock
+    if ((x + 180) * (x + 180) + (z - 820) * (z - 820) <= 108 * 108) return true;
+    if ((x + 255) * (x + 255) + (z - 800) * (z - 800) <= 62 * 62) return true;
+    if ((x + 105) * (x + 105) + (z - 845) * (z - 845) <= 58 * 58) return true;
+    if (x >= -186 && x <= -174 && z >= 695 && z <= 720) return true;
+    // 15. Crescent Atoll Island (-930, -240) — crescent with inner lagoon
+    const cdx = x + 930;
+    const cdz = z + 240;
+    if (cdx * cdx + cdz * cdz <= 82 * 82 && (cdx - 32) * (cdx - 32) + (cdz + 10) * (cdz + 10) >= 36 * 36) return true;
+    // 16. Emerald Pine Island (80, -920) — elongated forest island
+    if (((x - 80) / 105) * ((x - 80) / 105) + ((z + 920) / 54) * ((z + 920) / 54) <= 1) return true;
+    // 17. Basalt Spire Island (960, -160) — volcanic rock island
+    if (((x - 960) / 64) * ((x - 960) / 64) + ((z + 160) / 86) * ((z + 160) / 86) <= 1) return true;
+    // 18. Twin Coral Islets (-860, 440) — two sandy islets + sandbar
+    if ((x + 895) * (x + 895) + (z - 430) * (z - 430) <= 42 * 42) return true;
+    if ((x + 820) * (x + 820) + (z - 455) * (z - 455) <= 36 * 36) return true;
+    if (x >= -862 && x <= -846 && z >= 432 && z <= 452) return true;
+    // 19. Starlight Cove Island (900, 620) — multi-lobed tropical island
+    if ((x - 900) * (x - 900) + (z - 620) * (z - 620) <= 68 * 68) return true;
+    if ((x - 955) * (x - 955) + (z - 645) * (z - 645) <= 44 * 44) return true;
     return false;
   }
 
@@ -7770,5 +7804,425 @@ export class CityWorld {
     const h = Math.floor(this.timeOfDay) % 24;
     const m = Math.floor((this.timeOfDay - Math.floor(this.timeOfDay)) * 60);
     return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}`;
+  }
+
+  /**
+   * Builds 6 diverse outer islands of varying shapes & sizes around Santa Vera,
+   * including the quiet Desert Village Island (-180, 820) with ordinary built houses.
+   */
+  private buildOuterArchipelago(): void {
+    const sandMat = new THREE.MeshStandardMaterial({ color: 0xe2c792, roughness: 0.92 });
+    const desertSandMat = new THREE.MeshStandardMaterial({ color: 0xd9b382, roughness: 0.94 });
+    const desertRockMat = new THREE.MeshStandardMaterial({ color: 0xb07d56, roughness: 0.9 });
+    const grassMat = new THREE.MeshStandardMaterial({ color: 0x3f7d3a, roughness: 0.9 });
+    const basaltMat = new THREE.MeshStandardMaterial({ color: 0x3b424c, roughness: 0.88 });
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x7c5333, roughness: 0.85 });
+    const adobeMat = new THREE.MeshStandardMaterial({ color: 0xe8d5b7, roughness: 0.86 });
+    const timberHouseMat = new THREE.MeshStandardMaterial({ color: 0xc99c6b, roughness: 0.84 });
+    const roofTileMat = new THREE.MeshStandardMaterial({ color: 0xa44a32, roughness: 0.78 });
+    const roofShingleMat = new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.82 });
+    const winLitMat = new THREE.MeshStandardMaterial({
+      color: 0xfef08a,
+      emissive: 0xfbbf24,
+      emissiveIntensity: 0.35,
+      roughness: 0.3,
+    });
+    const cactusMat = new THREE.MeshStandardMaterial({ color: 0x3b7a3e, roughness: 0.85 });
+    const pineMat = new THREE.MeshStandardMaterial({ color: 0x1e5631, roughness: 0.88 });
+
+    const addCylinderIsland = (x: number, z: number, rx: number, rz: number, h: number, mat: THREE.Material) => {
+      const geo = new THREE.CylinderGeometry(1, 1.06, h, 28);
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.scale.set(rx, 1, rz);
+      mesh.position.set(x, h * 0.5 - 0.55, z);
+      mesh.receiveShadow = true;
+      this.scene.add(mesh);
+    };
+
+    const addCactus = (x: number, z: number, scale = 1) => {
+      const g = new THREE.Group();
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.28 * scale, 0.32 * scale, 3.2 * scale, 8), cactusMat);
+      trunk.position.y = 1.6 * scale;
+      g.add(trunk);
+      const arm1 = new THREE.Mesh(new THREE.CylinderGeometry(0.2 * scale, 0.22 * scale, 1.3 * scale, 7), cactusMat);
+      arm1.position.set(0.45 * scale, 2.0 * scale, 0);
+      arm1.rotation.z = -0.5;
+      g.add(arm1);
+      const arm2 = new THREE.Mesh(new THREE.CylinderGeometry(0.18 * scale, 0.2 * scale, 1.1 * scale, 7), cactusMat);
+      arm2.position.set(-0.42 * scale, 1.7 * scale, 0);
+      arm2.rotation.z = 0.55;
+      g.add(arm2);
+      g.position.set(x, 0.25, z);
+      this.scene.add(g);
+    };
+
+    const addPineTree = (x: number, z: number, scale = 1) => {
+      const g = new THREE.Group();
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.25 * scale, 0.38 * scale, 2.2 * scale, 7), woodMat);
+      trunk.position.y = 1.1 * scale;
+      g.add(trunk);
+      for (let i = 0; i < 3; i++) {
+        const cone = new THREE.Mesh(
+          new THREE.ConeGeometry((2.1 - i * 0.45) * scale, (2.8 - i * 0.3) * scale, 8),
+          pineMat
+        );
+        cone.position.y = (2.6 + i * 1.45) * scale;
+        cone.castShadow = true;
+        g.add(cone);
+      }
+      g.position.set(x, 0.25, z);
+      this.scene.add(g);
+    };
+
+    const addOrdinaryHouse = (x: number, z: number, yaw: number, w: number, d: number, h: number, useAdobe: boolean) => {
+      const g = new THREE.Group();
+      const wallMat = useAdobe ? adobeMat : timberHouseMat;
+      const roofMat = useAdobe ? roofTileMat : roofShingleMat;
+
+      const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
+      body.position.y = h * 0.5;
+      body.castShadow = true;
+      body.receiveShadow = true;
+      g.add(body);
+
+      // Pitched roof
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.76, 2.6, 4), roofMat);
+      roof.position.y = h + 1.3;
+      roof.rotation.y = Math.PI * 0.25;
+      roof.castShadow = true;
+      g.add(roof);
+
+      // Front porch
+      const porch = new THREE.Mesh(new THREE.BoxGeometry(w * 0.65, 0.3, 2.2), woodMat);
+      porch.position.set(0, 0.15, d * 0.5 + 1.1);
+      g.add(porch);
+
+      // Door & windows
+      const door = new THREE.Mesh(new THREE.BoxGeometry(1.2, 2.2, 0.15), woodMat);
+      door.position.set(0, 1.1, d * 0.5 + 0.05);
+      g.add(door);
+
+      const win1 = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.1, 0.15), winLitMat);
+      win1.position.set(-w * 0.28, h * 0.55, d * 0.5 + 0.05);
+      g.add(win1);
+
+      const win2 = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.1, 0.15), winLitMat);
+      win2.position.set(w * 0.28, h * 0.55, d * 0.5 + 0.05);
+      g.add(win2);
+
+      g.position.set(x, 0.35, z);
+      g.rotation.y = yaw;
+      this.scene.add(g);
+      const r = Math.max(w, d) * 0.52;
+      this.colliders.push({ minX: x - r, maxX: x + r, minZ: z - r, maxZ: z + r, height: h + 1.5 });
+    };
+
+    // 1. DESERT VILLAGE ISLAND (-180, 820) — quiet desert island with ordinary built houses
+    addCylinderIsland(-180, 820, 108, 108, 0.9, desertSandMat);
+    addCylinderIsland(-255, 800, 62, 62, 0.85, desertSandMat);
+    addCylinderIsland(-105, 845, 58, 58, 0.85, desertSandMat);
+    // Gentle desert dunes
+    addCylinderIsland(-230, 855, 24, 18, 2.6, desertRockMat);
+    addCylinderIsland(-120, 775, 20, 15, 2.2, desertRockMat);
+    // Wooden boat dock on north shore
+    const desertDock = new THREE.Mesh(new THREE.BoxGeometry(12, 0.45, 25), woodMat);
+    desertDock.position.set(-180, 0.42, 707.5);
+    desertDock.receiveShadow = true;
+    this.scene.add(desertDock);
+
+    // 6 Ordinary 1-2 story houses spaced out naturally (not crowded!)
+    addOrdinaryHouse(-215, 780, 0.25, 9.5, 7.5, 4.2, true);
+    addOrdinaryHouse(-155, 785, -0.3, 10.5, 8.0, 4.4, false);
+    addOrdinaryHouse(-245, 815, 1.1, 8.5, 7.0, 3.8, true);
+    addOrdinaryHouse(-175, 845, Math.PI - 0.15, 11.0, 8.2, 4.6, false);
+    addOrdinaryHouse(-120, 835, -1.2, 9.0, 7.2, 4.0, true);
+    addOrdinaryHouse(-205, 885, 0.4, 8.8, 7.4, 4.0, true);
+
+    // Scattered cacti & desert rocks
+    const cactusCoords: [number, number, number][] = [
+      [-270, 790, 1.1], [-260, 835, 0.9], [-225, 750, 1.2], [-140, 755, 1.0],
+      [-95, 860, 1.15], [-150, 895, 0.95], [-235, 890, 1.05], [-115, 810, 0.85],
+    ];
+    for (const [cx, cz, cs] of cactusCoords) addCactus(cx, cz, cs);
+
+    // 2. CRESCENT ATOLL ISLAND (-930, -240)
+    for (let i = 0; i < 11; i++) {
+      const a = Math.PI * 0.35 + (i / 10) * Math.PI * 1.3;
+      const ix = -930 + Math.cos(a) * 58;
+      const iz = -240 + Math.sin(a) * 58;
+      addCylinderIsland(ix, iz, 25, 25, 0.95, sandMat);
+      if (i % 2 === 0) addPineTree(ix, iz, 0.9);
+    }
+
+    // 3. EMERALD PINE ISLAND (80, -920)
+    addCylinderIsland(80, -920, 105, 54, 1.0, grassMat);
+    addOrdinaryHouse(80, -920, 0, 9.0, 7.0, 4.0, false);
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      const px = 80 + Math.cos(a) * (42 + (i % 3) * 18);
+      const pz = -920 + Math.sin(a) * (20 + (i % 2) * 12);
+      addPineTree(px, pz, 0.9 + (i % 3) * 0.25);
+    }
+
+    // 4. BASALT SPIRE ISLAND (960, -160)
+    addCylinderIsland(960, -160, 64, 86, 1.2, basaltMat);
+    addCylinderIsland(960, -160, 32, 40, 6.5, basaltMat);
+    const tower = new THREE.Mesh(new THREE.CylinderGeometry(4.5, 6.0, 16, 8), basaltMat);
+    tower.position.set(960, 11, -160);
+    tower.castShadow = true;
+    this.scene.add(tower);
+    this.colliders.push({ minX: 955, maxX: 965, minZ: -165, maxZ: -155, height: 18 });
+
+    // 5. TWIN CORAL ISLETS (-860, 440)
+    addCylinderIsland(-895, 430, 42, 42, 0.85, sandMat);
+    addCylinderIsland(-820, 455, 36, 36, 0.85, sandMat);
+    const sandbar = new THREE.Mesh(new THREE.BoxGeometry(20, 0.5, 20), sandMat);
+    sandbar.position.set(-854, 0.05, 442);
+    this.scene.add(sandbar);
+    addCactus(-900, 425, 0.9);
+    addPineTree(-820, 455, 1.0);
+
+    // 6. STARLIGHT COVE ISLAND (900, 620)
+    addCylinderIsland(900, 620, 68, 68, 0.95, sandMat);
+    addCylinderIsland(955, 645, 44, 44, 0.9, grassMat);
+    addOrdinaryHouse(950, 645, -0.8, 8.5, 7.0, 3.8, true);
+    addPineTree(890, 600, 1.1);
+    addPineTree(915, 640, 1.0);
+  }
+
+  /**
+   * Builds a closed-loop city railway with 5 passenger stations & an animated 4-car train.
+   */
+  private buildRailwayAndTrain(): void {
+    const R = 264;
+    const pts: THREE.Vector3[] = [
+      new THREE.Vector3(-R, 0.3, R),
+      new THREE.Vector3(R, 0.3, R),
+      new THREE.Vector3(R, 0.3, -R),
+      new THREE.Vector3(-R, 0.3, -R),
+    ];
+    this.trainTrackPoints = pts;
+    this.trainTrackLengths = [];
+    let total = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i];
+      const b = pts[(i + 1) % pts.length];
+      const len = a.distanceTo(b);
+      this.trainTrackLengths.push(len);
+      total += len;
+    }
+    this.trainTotalLength = total;
+
+    const ballastMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.95 });
+    const railMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.75, roughness: 0.3 });
+    const sleeperMat = new THREE.MeshStandardMaterial({ color: 0x5c4033, roughness: 0.9 });
+    const platformMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.85 });
+    const yellowEdgeMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.5 });
+    const canopyMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.55 });
+
+    // Build straight track segments + sleepers
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i];
+      const b = pts[(i + 1) % pts.length];
+      const len = this.trainTrackLengths[i];
+      const mid = new THREE.Vector3().addVectors(a, b).multiplyScalar(0.5);
+      const yaw = Math.atan2(b.x - a.x, b.z - a.z);
+
+      const segGroup = new THREE.Group();
+      const bed = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.32, len), ballastMat);
+      bed.position.y = 0.16;
+      bed.receiveShadow = true;
+      segGroup.add(bed);
+
+      const railL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.18, len), railMat);
+      railL.position.set(-0.9, 0.38, 0);
+      segGroup.add(railL);
+
+      const railR = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.18, len), railMat);
+      railR.position.set(0.9, 0.38, 0);
+      segGroup.add(railR);
+
+      const sleeperCount = Math.floor(len / 4);
+      for (let s = 0; s < sleeperCount; s++) {
+        const sl = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.12, 0.35), sleeperMat);
+        sl.position.set(0, 0.32, -len * 0.5 + s * 4 + 2);
+        segGroup.add(sl);
+      }
+
+      segGroup.position.copy(mid);
+      segGroup.rotation.y = yaw;
+      this.scene.add(segGroup);
+    }
+
+    // 5 Train Stations along the loop
+    const stationDefs = [
+      { name: 'Центральный Юг', x: 0, z: R, dist: R, yaw: 0 },
+      { name: 'Сол-Бич', x: R, z: 0, dist: R * 3, yaw: Math.PI * 0.5 },
+      { name: 'Северный Вокзал', x: 0, z: -R, dist: R * 5, yaw: Math.PI },
+      { name: 'Аэропорт SVX', x: -R, z: 0, dist: R * 7, yaw: -Math.PI * 0.5 },
+      { name: 'Западный Парк', x: -R, z: 150, dist: R * 7 + 150, yaw: -Math.PI * 0.5 },
+    ];
+    this.trainStations = stationDefs.map((s) => ({ name: s.name, x: s.x, z: s.z, dist: s.dist }));
+
+    for (const st of stationDefs) {
+      const sg = new THREE.Group();
+      const plat = new THREE.Mesh(new THREE.BoxGeometry(26, 0.9, 5.2), platformMat);
+      plat.position.set(0, 0.45, 5.2);
+      plat.receiveShadow = true;
+      sg.add(plat);
+
+      const edge = new THREE.Mesh(new THREE.BoxGeometry(26, 0.08, 0.45), yellowEdgeMat);
+      edge.position.set(0, 0.92, 2.8);
+      sg.add(edge);
+
+      const canopy = new THREE.Mesh(new THREE.BoxGeometry(22, 0.25, 4.4), canopyMat);
+      canopy.position.set(0, 4.2, 5.2);
+      canopy.castShadow = true;
+      sg.add(canopy);
+
+      for (const px of [-8, 0, 8]) {
+        const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 3.4, 8), railMat);
+        pillar.position.set(px, 2.5, 5.2);
+        sg.add(pillar);
+      }
+
+      sg.position.set(st.x, 0, st.z);
+      sg.rotation.y = st.yaw;
+      this.scene.add(sg);
+    }
+
+    // 4-Car Passenger Train (Locomotive + 3 Cars)
+    const trainBodyMat = new THREE.MeshStandardMaterial({ color: 0xe11d48, metalness: 0.45, roughness: 0.35 });
+    const trainTrimMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, metalness: 0.25, roughness: 0.4 });
+    const trainWinMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.45,
+      roughness: 0.2,
+    });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
+
+    this.trainCars = [];
+    for (let c = 0; c < 4; c++) {
+      const car = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.BoxGeometry(3.1, 3.2, 13.5), c === 0 ? trainBodyMat : trainTrimMat);
+      body.position.y = 2.2;
+      body.castShadow = true;
+      car.add(body);
+
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(3.16, 0.55, 13.52), trainBodyMat);
+      stripe.position.y = 1.65;
+      car.add(stripe);
+
+      const win = new THREE.Mesh(new THREE.BoxGeometry(3.18, 1.05, 11.2), trainWinMat);
+      win.position.y = 2.65;
+      car.add(win);
+
+      const bogie1 = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.55, 2.2), darkMat);
+      bogie1.position.set(0, 0.5, 4.2);
+      car.add(bogie1);
+
+      const bogie2 = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.55, 2.2), darkMat);
+      bogie2.position.set(0, 0.5, -4.2);
+      car.add(bogie2);
+
+      if (c === 0) {
+        const headlight = new THREE.Mesh(
+          new THREE.BoxGeometry(1.8, 0.4, 0.2),
+          new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfef08a, emissiveIntensity: 1.5 })
+        );
+        headlight.position.set(0, 1.4, 6.8);
+        car.add(headlight);
+      }
+
+      this.scene.add(car);
+      this.trainCars.push(car);
+    }
+    this.trainDist = R;
+    this.trainSpeed = 18;
+    this.updateTrain(0.016);
+  }
+
+  private sampleTrainTrack(dist: number): { x: number; y: number; z: number; yaw: number } {
+    if (this.trainTotalLength <= 0 || this.trainTrackPoints.length === 0) {
+      return { x: 0, y: 0.3, z: 264, yaw: 0 };
+    }
+    let d = ((dist % this.trainTotalLength) + this.trainTotalLength) % this.trainTotalLength;
+    for (let i = 0; i < this.trainTrackPoints.length; i++) {
+      const segLen = this.trainTrackLengths[i];
+      if (d <= segLen || i === this.trainTrackPoints.length - 1) {
+        const a = this.trainTrackPoints[i];
+        const b = this.trainTrackPoints[(i + 1) % this.trainTrackPoints.length];
+        const t = segLen > 0 ? d / segLen : 0;
+        return {
+          x: a.x + (b.x - a.x) * t,
+          y: a.y + (b.y - a.y) * t,
+          z: a.z + (b.z - a.z) * t,
+          yaw: Math.atan2(b.x - a.x, b.z - a.z),
+        };
+      }
+      d -= segLen;
+    }
+    return { x: 0, y: 0.3, z: 264, yaw: 0 };
+  }
+
+  private updateTrain(dt: number): void {
+    if (this.trainCars.length === 0 || this.trainTotalLength <= 0) return;
+
+    if (this.trainStopTimer > 0) {
+      this.trainStopTimer -= dt;
+      this.trainSpeed = 0;
+    } else {
+      // Check if approaching a station
+      let nearStationIdx = -1;
+      for (let i = 0; i < this.trainStations.length; i++) {
+        const st = this.trainStations[i];
+        const diff = Math.abs(
+          ((this.trainDist - st.dist + this.trainTotalLength * 1.5) % this.trainTotalLength) -
+            this.trainTotalLength * 0.5
+        );
+        if (diff < 2.2 && i !== this.trainLastStationIdx) {
+          nearStationIdx = i;
+          break;
+        }
+      }
+      if (nearStationIdx >= 0) {
+        this.trainStopTimer = 5.5;
+        this.trainLastStationIdx = nearStationIdx;
+        this.trainSpeed = 0;
+      } else {
+        this.trainSpeed = Math.min(24, this.trainSpeed + dt * 10);
+        this.trainDist = (this.trainDist + this.trainSpeed * dt) % this.trainTotalLength;
+      }
+    }
+
+    for (let c = 0; c < this.trainCars.length; c++) {
+      const pose = this.sampleTrainTrack(this.trainDist - c * 14.8);
+      this.trainCars[c].position.set(pose.x, pose.y, pose.z);
+      this.trainCars[c].rotation.y = pose.yaw;
+    }
+  }
+
+  public getTrainRideInfo(px: number, pz: number): {
+    nearTrain: boolean;
+    carPos: { x: number; y: number; z: number; yaw: number };
+    stationName: string | null;
+    isStopped: boolean;
+  } {
+    if (this.trainCars.length === 0) {
+      return { nearTrain: false, carPos: { x: 0, y: 2, z: 264, yaw: 0 }, stationName: null, isStopped: false };
+    }
+    const car1 = this.trainCars[1] ?? this.trainCars[0];
+    const dist = Math.hypot(px - car1.position.x, pz - car1.position.z);
+    const stName =
+      this.trainLastStationIdx >= 0 && this.trainStopTimer > 0
+        ? this.trainStations[this.trainLastStationIdx]?.name ?? null
+        : null;
+    return {
+      nearTrain: dist < 14,
+      carPos: { x: car1.position.x, y: car1.position.y + 1.4, z: car1.position.z, yaw: car1.rotation.y },
+      stationName: stName,
+      isStopped: this.trainStopTimer > 0,
+    };
   }
 }
