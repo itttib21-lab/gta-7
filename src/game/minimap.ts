@@ -70,18 +70,19 @@ export class MinimapRenderer {
     drawCircle(900, 620, 68, '#c9b37e');
     drawCircle(955, 645, 44, '#1f4232');
 
-    // City Railway Loop (±264) & 5 Stations
+    // Grand Trans-Island Railway Loop (-620..620 x -620..760) & 6 Stations
     ctx.strokeStyle = '#e11d48';
-    ctx.lineWidth = Math.max(1.5, 2.5 * scale);
-    ctx.strokeRect(toX(-264), toY(-264), 528 * scale, 528 * scale);
+    ctx.lineWidth = Math.max(1.5, 3.0 * scale);
+    ctx.strokeRect(toX(-620), toY(-620), 1240 * scale, 1380 * scale);
     for (const [sx, sz] of [
-      [0, 264],
-      [264, 0],
-      [0, -264],
-      [-264, 0],
-      [-264, 150],
+      [-180, 760],
+      [620, 380],
+      [620, -100],
+      [0, -620],
+      [-620, 0],
+      [-620, 440],
     ]) {
-      drawCircle(sx, sz, 7, '#facc15');
+      drawCircle(sx, sz, 9, '#facc15');
     }
 
     // Expanded Western & Northern Green Landmass (Steel City, Airport, Raceway, Serra-Alta, San Valley & Vera Studios!)

@@ -8191,13 +8191,13 @@ export class CityWorld {
         this.trainLastStationIdx = nearStationIdx;
         this.trainSpeed = 0;
       } else {
-        this.trainSpeed = Math.min(24, this.trainSpeed + dt * 10);
+        this.trainSpeed = Math.min(32, this.trainSpeed + dt * 12);
         this.trainDist = (this.trainDist + this.trainSpeed * dt) % this.trainTotalLength;
       }
     }
 
     for (let c = 0; c < this.trainCars.length; c++) {
-      const pose = this.sampleTrainTrack(this.trainDist - c * 14.8);
+      const pose = this.sampleTrainTrack(this.trainDist - c * 19.0);
       this.trainCars[c].position.set(pose.x, pose.y, pose.z);
       this.trainCars[c].rotation.y = pose.yaw;
     }
