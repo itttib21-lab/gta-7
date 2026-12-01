@@ -9557,6 +9557,12 @@ export class Game {
   }
 
   private applySettings(rerenderUi = false): void {
+    const farMap: Record<string, number> = { near: 350, medium: 650, far: 1100, ultra: 1800 };
+    const nextFar = farMap[this.settings.drawDistance ?? 'far'] ?? 1100;
+    if (this.camera && this.camera.far !== nextFar) {
+      this.camera.far = nextFar;
+      this.camera.updateProjectionMatrix();
+    }
     // 1. Audio mixer buses
     this.audio.applyAudioSettings({
       masterVolume: this.settings.masterVolume,

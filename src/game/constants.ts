@@ -27,17 +27,17 @@ export const BLOCK_SIZE = 54;
 export const LANE_OFFSET = 3.8;
 
 export const WORLD_BOUNDS = {
-  minX: -1600,
-  maxX: 1600,
-  minZ: -1600,
-  maxZ: 1600,
+  minX: -2400,
+  maxX: 2400,
+  minZ: -2400,
+  maxZ: 2400,
 };
 
 export const OCEAN_BOUNDS = {
-  minX: -1680,
-  maxX: 1680,
-  minZ: -1680,
-  maxZ: 1680,
+  minX: -2500,
+  maxX: 2500,
+  minZ: -2500,
+  maxZ: 2500,
 };
 
 export const LANDMARKS = {

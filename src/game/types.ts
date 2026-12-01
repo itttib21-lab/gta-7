@@ -386,6 +386,7 @@ export interface CompletionBreakdown {
 }
 
 export interface GameSettings {
+  drawDistance?: 'near' | 'medium' | 'far' | 'ultra';
   // Audio mixer (0..100)
   masterVolume: number;
   sfxVolume: number;
