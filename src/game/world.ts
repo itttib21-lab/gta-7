@@ -3373,7 +3373,7 @@ export class CityWorld {
     this.scene.add(foam, southFoam);
 
     // 3) Vast Sparkling Turquoise Vice-City GLSL Shader Ocean (animated ripples, Fresnel sky reflection & sun glint!)
-    const waterGeo = new THREE.PlaneGeometry(3400, 3400, 64, 64);
+    const waterGeo = new THREE.PlaneGeometry(4400, 4400, 64, 64);
     waterGeo.rotateX(-Math.PI / 2);
     this.waterMat = new THREE.ShaderMaterial({
       uniforms: {

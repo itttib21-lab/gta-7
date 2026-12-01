@@ -7,7 +7,7 @@ export class MinimapRenderer {
   private staticMapCanvas: HTMLCanvasElement | null = null;
   private bakedFootprintCount = -1;
   private readonly mapScale = 0.52;
-  private readonly mapWorldHalf = 1220;
+  private readonly mapWorldHalf = 1620;
 
   constructor(private canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext('2d')!;
