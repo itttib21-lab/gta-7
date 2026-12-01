@@ -7098,6 +7098,8 @@ export class CityWorld {
     if (x >= 780 && x <= 1150 && z >= -420 && z <= -120) return true;
     // 24. Huge District: WHY CITY (-1650..-1120, -480..480)
     if (x >= -1650 && x <= -1120 && z >= -480 && z <= 480) return true;
+    // 25. Small District: Lyudin Dvor (-540..-360, -920..-740)
+    if (x >= -540 && x <= -360 && z >= -920 && z <= -740) return true;
     return false;
   }
 
@@ -8105,6 +8107,14 @@ export class CityWorld {
         this.scene.add(crown);
       }
     }
+
+    // 6. Small Cozy District: Lyudin Dvor (-540..-360, -920..-740)
+    addGround(-450, -830, 180, 180, grassMat);
+    addGround(-450, -830, 150, 12, roadMat);
+    addBuilding(-500, -880, 22, 9, 18, hotelMat);
+    addBuilding(-400, -880, 22, 10, 18, hotelMat);
+    addBuilding(-500, -780, 22, 8, 18, accentMat);
+    addBuilding(-400, -780, 22, 9, 18, hotelMat);
   }
 
   /**

@@ -83,6 +83,9 @@ export class MinimapRenderer {
     // Huge District: WHY CITY (-1650..-1120, -480..480)
     ctx.fillStyle = '#312e81';
     ctx.fillRect(toX(-1650), toY(-480), 530 * scale, 960 * scale);
+    // Small District: Lyudin Dvor (-540..-360, -920..-740)
+    ctx.fillStyle = '#2d6a4f';
+    ctx.fillRect(toX(-540), toY(-920), 180 * scale, 180 * scale);
 
     // Grand Trans-Island Railway Loop (-620..620 x -620..760) & 6 Stations
     ctx.strokeStyle = '#e11d48';
