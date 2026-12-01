@@ -7102,6 +7102,10 @@ export class CityWorld {
     if (x >= -540 && x <= -360 && z >= -920 && z <= -740) return true;
     // 26. Paris City (1280..1820, -520..420)
     if (x >= 1280 && x <= 1820 && z >= -520 && z <= 420) return true;
+    // 27. Big City: Moscow City (-550..550, -1750..-1150)
+    if (x >= -550 && x <= 550 && z >= -1750 && z <= -1150) return true;
+    // 28. British City (1180..1820, 580..1220)
+    if (x >= 1180 && x <= 1820 && z >= 580 && z <= 1220) return true;
     return false;
   }
 
@@ -8148,6 +8152,35 @@ export class CityWorld {
     for (const pz of [-380, -220, 80, 310]) {
       addBuilding(1400, pz, 46, 20, 34, parisStoneMat);
       addBuilding(1700, pz, 46, 20, 34, parisStoneMat);
+    }
+
+    // 8. Big City: Moscow City (-550..550, -1750..-1150)
+    addGround(0, -1450, 1100, 600, concreteMat);
+    for (const mz of [-1620, -1450, -1280]) addGround(0, mz, 1060, 22, roadMat);
+    for (const mx of [-360, 0, 360]) addGround(mx, -1450, 22, 560, roadMat);
+    const moscowHeights = [75, 115, 95, 130, 85, 105];
+    for (let i = 0; i < 6; i++) {
+      const mx = -420 + i * 168;
+      addBuilding(mx, -1540, 48, moscowHeights[i], 48, glassMat);
+      addBuilding(mx, -1360, 44, moscowHeights[(i + 2) % 6] * 0.75, 44, i % 2 === 0 ? accentMat : glassMat);
+    }
+
+    // 9. British City (1180..1820, 580..1220)
+    addGround(1500, 900, 640, 640, concreteMat);
+    addGround(1500, 900, 600, 20, roadMat);
+    addGround(1500, 900, 20, 600, roadMat);
+    const brickMat = new THREE.MeshStandardMaterial({ color: 0x993d2b, roughness: 0.85 });
+    // Big Ben Clock Tower at (1500, 900)
+    addBuilding(1500, 900, 16, 78, 16, parisStoneMat);
+    const clockFace = new THREE.Mesh(
+      new THREE.BoxGeometry(16.6, 10, 16.6),
+      new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfacc15, emissiveIntensity: 0.8 })
+    );
+    clockFace.position.set(1500, 64, 900);
+    this.scene.add(clockFace);
+    for (const bz of [700, 1100]) {
+      addBuilding(1320, bz, 48, 22, 36, brickMat);
+      addBuilding(1680, bz, 48, 22, 36, brickMat);
     }
   }
 

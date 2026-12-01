@@ -89,6 +89,12 @@ export class MinimapRenderer {
     // Paris City (1280..1820, -520..420)
     ctx.fillStyle = '#d4c5a9';
     ctx.fillRect(toX(1280), toY(-520), 540 * scale, 940 * scale);
+    // Big City: Moscow City (-550..550, -1750..-1150)
+    ctx.fillStyle = '#1e3a8a';
+    ctx.fillRect(toX(-550), toY(-1750), 1100 * scale, 600 * scale);
+    // British City (1180..1820, 580..1220)
+    ctx.fillStyle = '#7f1d1d';
+    ctx.fillRect(toX(1180), toY(580), 640 * scale, 640 * scale);
 
     // Grand Trans-Island Railway Loop (-620..620 x -620..760) & 6 Stations
     ctx.strokeStyle = '#e11d48';
