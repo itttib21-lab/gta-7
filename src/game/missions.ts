@@ -161,6 +161,24 @@ export class MissionManager {
       case 15:
         this.setupMission15(host);
         break;
+      case 16:
+        this.setupMission16(host);
+        break;
+      case 17:
+        this.setupMission17(host);
+        break;
+      case 18:
+        this.setupMission18(host);
+        break;
+      case 19:
+        this.setupMission19(host);
+        break;
+      case 20:
+        this.setupMission20(host);
+        break;
+      case 21:
+        this.setupMission21(host);
+        break;
     }
 
     this.applyMissionDifficulty(def.id, host);
@@ -852,6 +870,24 @@ export class MissionManager {
       case 15:
         this.updateMission15(host);
         break;
+      case 16:
+        this.updateMission16(host);
+        break;
+      case 17:
+        this.updateMission17(host);
+        break;
+      case 18:
+        this.updateMission18(host);
+        break;
+      case 19:
+        this.updateMission19(host);
+        break;
+      case 20:
+        this.updateMission20(host);
+        break;
+      case 21:
+        this.updateMission21(host);
+        break;
     }
   }
 
@@ -1410,5 +1446,198 @@ export class MissionManager {
       bossHpRatio,
       markers: this.markers,
     };
+  }
+
+  // ==================== ACT V: SPECIAL OPERATIONS (M16–M21) ====================
+  private setupMission16(host: MissionHost): void {
+    this.stage = 0;
+    this.objectiveText = '1/3: Доберись до станции «Пустынный остров» (-180, 760)';
+    this.subText = 'Следуй по жёлтому маркеру. Там тебя ждёт бронепоезд «Эклипса».';
+    this.markers = [{ x: -180, z: 760, radius: 8, color: 0xfacc15, type: 'goto', label: 'Станция Пустынный остров' }];
+  }
+
+  private updateMission16(host: MissionHost): void {
+    if (this.stage === 0) {
+      if (this.distToAnyPlayer(host, -180, 760) < 16) {
+        this.stage = 1;
+        this.objectiveText = '2/3: Зачисти охрану поезда (5 бойцов)';
+        this.subText = 'Уничтожь всех охранников на платформе, чтобы захватить состав!';
+        for (let i = 0; i < 5; i++) {
+          this.missionActors.push(host.spawnActor('syndicate', -195 + i * 8, 750 + (i % 2) * 8, 'rifle', 110, 'm16'));
+        }
+        this.markers = [];
+      }
+    } else if (this.stage === 1) {
+      const alive = this.missionActors.filter((a) => a.hp > 0);
+      this.objectiveText = `2/3: Зачисти охрану поезда (осталось ${alive.length})`;
+      if (alive.length === 0) {
+        this.stage = 2;
+        this.objectiveText = '3/3: Доберись до станции «Аэропорт SVX» (-620, 0)';
+        this.subText = 'Сядь в поезд [E] или прорвись к станции «Аэропорт SVX»!';
+        this.markers = [{ x: -620, z: 0, radius: 10, color: 0x22c55e, type: 'goto', label: 'Станция Аэропорт SVX' }];
+      }
+    } else if (this.stage === 2) {
+      if (this.distToAnyPlayer(host, -620, 0) < 18) {
+        this.completeActiveMission(host);
+      }
+    }
+  }
+
+  private setupMission17(host: MissionHost): void {
+    this.stage = 0;
+    this.objectiveText = '1/3: Прорвись к ангару Аэропорта SVX (-580, -20)';
+    this.subText = 'Доберись до взлётной полосы по жёлтому маркеру.';
+    this.markers = [{ x: -580, z: -20, radius: 8, color: 0xfacc15, type: 'goto', label: 'Ангар SVX' }];
+  }
+
+  private updateMission17(host: MissionHost): void {
+    if (this.stage === 0) {
+      if (this.distToAnyPlayer(host, -580, -20) < 16) {
+        this.stage = 1;
+        this.objectiveText = '2/3: Ликвидируй спецназ у самолёта (6 бойцов)';
+        this.subText = 'Зачисти охрану ангара, чтобы освободить взлётную полосу!';
+        for (let i = 0; i < 6; i++) {
+          this.missionActors.push(host.spawnActor('syndicate', -600 + (i % 3) * 10, -40 - Math.floor(i / 3) * 12, 'rifle', 120, 'm17'));
+        }
+        this.markers = [];
+      }
+    } else if (this.stage === 1) {
+      const alive = this.missionActors.filter((a) => a.hp > 0);
+      this.objectiveText = `2/3: Ликвидируй спецназ у самолёта (осталось ${alive.length})`;
+      if (alive.length === 0) {
+        this.stage = 2;
+        this.objectiveText = '3/3: Захвати самолёт на полосе (-610, -140)';
+        this.subText = 'Беги к зелёному маркеру на взлётной полосе для взлёта!';
+        this.markers = [{ x: -610, z: -140, radius: 10, color: 0x22c55e, type: 'goto', label: 'Точка взлёта' }];
+      }
+    } else if (this.stage === 2) {
+      if (this.distToAnyPlayer(host, -610, -140) < 16) {
+        this.completeActiveMission(host);
+      }
+    }
+  }
+
+  private setupMission18(host: MissionHost): void {
+    this.stage = 0;
+    this.objectiveText = '1/3: Подойди к Центральному Банку (-70, -120)';
+    this.subText = 'Доберись до входа в банк, чтобы начать взлом хранилища.';
+    this.markers = [{ x: -70, z: -120, radius: 6, color: 0xfacc15, type: 'goto', label: 'Центральный Банк' }];
+  }
+
+  private updateMission18(host: MissionHost): void {
+    if (this.stage === 0) {
+      if (this.distToAnyPlayer(host, -70, -120) < 12) {
+        this.stage = 1;
+        this.objectiveText = '2/3: Уничтожь охрану банка (6 бойцов)';
+        this.subText = 'Тревога! Ликвидируй охрану и забери золото!';
+        for (let i = 0; i < 6; i++) {
+          this.missionActors.push(host.spawnActor('police', -85 + (i % 3) * 14, -125 - Math.floor(i / 3) * 10, 'rifle', 115, 'm18'));
+        }
+        this.markers = [];
+      }
+    } else if (this.stage === 1) {
+      const alive = this.missionActors.filter((a) => a.hp > 0);
+      this.objectiveText = `2/3: Уничтожь охрану банка (осталось ${alive.length})`;
+      if (alive.length === 0) {
+        this.stage = 2;
+        this.objectiveText = '3/3: Скройся с золотом на убежище (-140, 158)';
+        this.subText = 'Оторвись от полиции и доберись до зелёного маркера!';
+        this.markers = [{ x: -140, z: 158, radius: 8, color: 0x22c55e, type: 'goto', label: 'Убежище' }];
+      }
+    } else if (this.stage === 2) {
+      if (this.distToAnyPlayer(host, -140, 158) < 14) {
+        this.completeActiveMission(host);
+      }
+    }
+  }
+
+  private setupMission19(host: MissionHost): void {
+    this.stage = 0;
+    this.objectiveText = '1/3: Проникни в штаб «Эклипса» (0, -70) и заложи C4';
+    this.subText = 'Подойди к основанию небоскрёба по жёлтому маркеру.';
+    this.markers = [{ x: 0, z: -70, radius: 7, color: 0xfacc15, type: 'goto', label: 'Закладка C4' }];
+  }
+
+  private updateMission19(host: MissionHost): void {
+    if (this.stage === 0) {
+      if (this.distToAnyPlayer(host, 0, -70) < 12) {
+        this.stage = 1;
+        this.objectiveText = '2/3: Отбейся от наёмников (5 бойцов)';
+        this.subText = 'Заряды C4 установлены! Прорвись через охрану на выход!';
+        for (let i = 0; i < 5; i++) {
+          this.missionActors.push(host.spawnActor('syndicate', -15 + i * 8, -55, 'rifle', 120, 'm19'));
+        }
+        this.markers = [];
+      }
+    } else if (this.stage === 1) {
+      const alive = this.missionActors.filter((a) => a.hp > 0);
+      this.objectiveText = `2/3: Отбейся от наёмников (осталось ${alive.length})`;
+      if (alive.length === 0) {
+        this.stage = 2;
+        this.objectiveText = '3/3: Отойди на безопасную дистанцию (85, -160) для подрыва!';
+        this.subText = 'Беги к зелёному маркеру, чтобы активировать детонатор!';
+        this.markers = [{ x: 85, z: -160, radius: 8, color: 0x22c55e, type: 'goto', label: 'Точка подрыва' }];
+      }
+    } else if (this.stage === 2) {
+      if (this.distToAnyPlayer(host, 85, -160) < 14) {
+        this.completeActiveMission(host);
+      }
+    }
+  }
+
+  private setupMission20(host: MissionHost): void {
+    this.stage = 0;
+    this.objectiveText = '1/2: Прибудь к вилле босса на острове Старфиш (520, 380)';
+    this.subText = 'Доберись до острова Старфиш по мосту или на катере.';
+    this.markers = [{ x: 520, z: 380, radius: 10, color: 0xfacc15, type: 'goto', label: 'Вилла босса' }];
+  }
+
+  private updateMission20(host: MissionHost): void {
+    if (this.stage === 0) {
+      if (this.distToAnyPlayer(host, 520, 380) < 18) {
+        this.stage = 1;
+        this.objectiveText = '2/2: Устрани дона Корлеоне-Вера и его охрану!';
+        this.subText = 'Ликвидируй всех телохранителей и самого босса мафии!';
+        for (let i = 0; i < 5; i++) {
+          this.missionActors.push(host.spawnActor('syndicate', 505 + i * 8, 365, 'rifle', 130, 'm20'));
+        }
+        this.bossActor = host.spawnActor('boss', 520, 355, 'rifle', 450, 'm20_boss');
+        this.missionActors.push(this.bossActor);
+        this.markers = [];
+      }
+    } else if (this.stage === 1) {
+      const alive = this.missionActors.filter((a) => a.hp > 0);
+      this.objectiveText = `2/2: Устрани босса мафии и охрану (осталось ${alive.length})`;
+      if (alive.length === 0) {
+        this.completeActiveMission(host);
+      }
+    }
+  }
+
+  private setupMission21(host: MissionHost): void {
+    this.stage = 0;
+    this.objectiveText = '1/2: Прибудь на Пустынный остров (-180, 820)';
+    this.subText = 'Мирные жители под атакой! Доберись до острова на поезде или катере.';
+    this.markers = [{ x: -180, z: 820, radius: 12, color: 0xfacc15, type: 'goto', label: 'Пустынный остров' }];
+  }
+
+  private updateMission21(host: MissionHost): void {
+    if (this.stage === 0) {
+      if (this.distToAnyPlayer(host, -180, 820) < 25) {
+        this.stage = 1;
+        this.objectiveText = '2/2: Защити дома жителей — уничтожь наёмников (7 бойцов)';
+        this.subText = 'Ликвидируй всех наёмников на Пустынном острове!';
+        for (let i = 0; i < 7; i++) {
+          this.missionActors.push(host.spawnActor('syndicate', -220 + i * 14, 800 + (i % 2) * 25, 'rifle', 120, 'm21'));
+        }
+        this.markers = [];
+      }
+    } else if (this.stage === 1) {
+      const alive = this.missionActors.filter((a) => a.hp > 0);
+      this.objectiveText = `2/2: Уничтожь наёмников на острове (осталось ${alive.length})`;
+      if (alive.length === 0) {
+        this.completeActiveMission(host);
+      }
+    }
   }
 }
