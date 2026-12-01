@@ -7108,6 +7108,8 @@ export class CityWorld {
     if (x >= 1180 && x <= 1820 && z >= 580 && z <= 1220) return true;
     // 29. Old USA San Andreas District (-1750..-1150, -1350..-750)
     if (x >= -1750 && x <= -1150 && z >= -1350 && z <= -750) return true;
+    // 30. Secret Zombie Bio-Lab (780..1080, -860..-560)
+    if (x >= 780 && x <= 1080 && z >= -860 && z <= -560) return true;
     return false;
   }
 
@@ -8193,6 +8195,52 @@ export class CityWorld {
     for (let i = 0; i < 4; i++) {
       addBuilding(-1640 + i * 125, -1180, 26, 8, 20, i % 2 === 0 ? groveGreenMat : hotelMat);
       addBuilding(-1640 + i * 125, -920, 26, 8, 20, i % 2 === 1 ? groveGreenMat : hotelMat);
+    }
+
+    // Legendary Carl "CJ" Johnson Easter Egg Statue at Grove Street (-1450, -1050)
+    const cjGroup = new THREE.Group();
+    const cjPedestal = new THREE.Mesh(new THREE.BoxGeometry(4.5, 1.4, 4.5), concreteMat);
+    cjPedestal.position.y = 0.7;
+    cjGroup.add(cjPedestal);
+    const cjJeans = new THREE.Mesh(
+      new THREE.BoxGeometry(1.1, 1.6, 0.7),
+      new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.8 })
+    );
+    cjJeans.position.y = 2.2;
+    cjGroup.add(cjJeans);
+    const cjTank = new THREE.Mesh(
+      new THREE.BoxGeometry(1.2, 1.4, 0.75),
+      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7 })
+    );
+    cjTank.position.y = 3.7;
+    cjGroup.add(cjTank);
+    const cjHead = new THREE.Mesh(
+      new THREE.BoxGeometry(0.75, 0.8, 0.75),
+      new THREE.MeshStandardMaterial({ color: 0x6b4226, roughness: 0.75 })
+    );
+    cjHead.position.y = 4.85;
+    cjGroup.add(cjHead);
+    const cjBandana = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.25, 0.8), groveGreenMat);
+    cjBandana.position.y = 5.2;
+    cjGroup.add(cjBandana);
+    cjGroup.position.set(-1450, 0.4, -1050);
+    this.scene.add(cjGroup);
+
+    // 11. Secret Zombie Bio-Lab (780..1080, -860..-560)
+    addGround(930, -710, 300, 300, concreteMat);
+    addGround(930, -710, 260, 14, roadMat);
+    addBuilding(930, -740, 75, 18, 48, warehouseMat);
+    const bioGlowMat = new THREE.MeshStandardMaterial({
+      color: 0x22c55e,
+      emissive: 0x16a34a,
+      emissiveIntensity: 1.4,
+      roughness: 0.2,
+    });
+    for (const bx of [880, 915, 950, 985]) {
+      const pod = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 11, 12), bioGlowMat);
+      pod.position.set(bx, 6.0, -660);
+      this.scene.add(pod);
+      this.colliders.push({ minX: bx - 3.2, maxX: bx + 3.2, minZ: -663.2, maxZ: -656.8, height: 12 });
     }
   }
 

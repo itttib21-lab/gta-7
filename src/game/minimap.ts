@@ -98,6 +98,9 @@ export class MinimapRenderer {
     // Old USA San Andreas District (-1750..-1150, -1350..-750)
     ctx.fillStyle = '#166534';
     ctx.fillRect(toX(-1750), toY(-1350), 600 * scale, 600 * scale);
+    // Secret Zombie Bio-Lab (780..1080, -860..-560)
+    ctx.fillStyle = '#14532d';
+    ctx.fillRect(toX(780), toY(-860), 300 * scale, 300 * scale);
 
     // Grand Trans-Island Railway Loop (-620..620 x -620..760) & 6 Stations
     ctx.strokeStyle = '#e11d48';
