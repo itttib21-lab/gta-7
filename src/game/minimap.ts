@@ -70,6 +70,14 @@ export class MinimapRenderer {
     drawCircle(900, 620, 68, '#c9b37e');
     drawCircle(955, 645, 44, '#1f4232');
 
+    // 3 New Major Districts: North Tech Valley, El Mirador Resort Island, East Harbor Industrial
+    ctx.fillStyle = '#1f4232';
+    ctx.fillRect(toX(-1050), toY(-980), 370 * scale, 340 * scale);
+    ctx.fillStyle = '#c9b37e';
+    ctx.fillRect(toX(-1150), toY(680), 370 * scale, 340 * scale);
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(toX(780), toY(120), 370 * scale, 360 * scale);
+
     // Grand Trans-Island Railway Loop (-620..620 x -620..760) & 6 Stations
     ctx.strokeStyle = '#e11d48';
     ctx.lineWidth = Math.max(1.5, 3.0 * scale);

@@ -7088,6 +7088,12 @@ export class CityWorld {
     // 19. Starlight Cove Island (900, 620) — multi-lobed tropical island
     if ((x - 900) * (x - 900) + (z - 620) * (z - 620) <= 68 * 68) return true;
     if ((x - 955) * (x - 955) + (z - 645) * (z - 645) <= 44 * 44) return true;
+    // 20. North Tech Valley District (-1050..-680, -980..-640)
+    if (x >= -1050 && x <= -680 && z >= -980 && z <= -640) return true;
+    // 21. El Mirador Resort Island (-1150..-780, 680..1020)
+    if (x >= -1150 && x <= -780 && z >= 680 && z <= 1020) return true;
+    // 22. East Harbor Industrial District (780..1150, 120..480)
+    if (x >= 780 && x <= 1150 && z >= 120 && z <= 480) return true;
     return false;
   }
 
@@ -7988,6 +7994,61 @@ export class CityWorld {
     addOrdinaryHouse(950, 645, -0.8, 8.5, 7.0, 3.8, true);
     addPineTree(890, 600, 1.1);
     addPineTree(915, 640, 1.0);
+  }
+
+  /**
+   * Builds 3 large new districts/territories: North Tech Valley, El Mirador Resort Island, and East Harbor Industrial.
+   */
+  private buildExtraDistricts(): void {
+    const grassMat = new THREE.MeshStandardMaterial({ color: 0x2f6b3c, roughness: 0.9 });
+    const sandMat = new THREE.MeshStandardMaterial({ color: 0xe2c792, roughness: 0.92 });
+    const concreteMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.88 });
+    const roadMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.82 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.7, roughness: 0.18 });
+    const hotelMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.65 });
+    const warehouseMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.78 });
+    const accentMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.55 });
+
+    const addGround = (x: number, z: number, w: number, d: number, mat: THREE.Material) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, 1.0, d), mat);
+      m.position.set(x, -0.1, z);
+      m.receiveShadow = true;
+      this.scene.add(m);
+    };
+
+    const addBuilding = (x: number, z: number, w: number, h: number, d: number, mat: THREE.Material) => {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      b.position.set(x, h * 0.5 + 0.35, z);
+      b.castShadow = true;
+      b.receiveShadow = true;
+      this.scene.add(b);
+      this.colliders.push({ minX: x - w * 0.5, maxX: x + w * 0.5, minZ: z - d * 0.5, maxZ: z + d * 0.5, height: h + 0.5 });
+    };
+
+    // 1. North Tech Valley (-1050..-680, -980..-640)
+    addGround(-865, -810, 370, 340, grassMat);
+    addGround(-865, -810, 340, 18, roadMat);
+    addGround(-865, -810, 18, 310, roadMat);
+    for (let i = 0; i < 4; i++) {
+      addBuilding(-980 + i * 75, -900, 28, 34 + (i % 2) * 18, 28, glassMat);
+      addBuilding(-980 + i * 75, -720, 26, 28 + ((i + 1) % 2) * 20, 26, glassMat);
+    }
+
+    // 2. El Mirador Resort Island (-1150..-780, 680..1020)
+    addGround(-965, 850, 370, 340, sandMat);
+    addGround(-965, 850, 330, 16, roadMat);
+    for (let i = 0; i < 3; i++) {
+      addBuilding(-1070 + i * 105, 760, 34, 24 + i * 6, 26, hotelMat);
+      addBuilding(-1070 + i * 105, 940, 28, 16 + i * 4, 24, hotelMat);
+    }
+
+    // 3. East Harbor Industrial (780..1150, 120..480)
+    addGround(965, 300, 370, 360, concreteMat);
+    addGround(965, 300, 340, 18, roadMat);
+    for (let i = 0; i < 3; i++) {
+      addBuilding(850 + i * 110, 200, 42, 14, 30, warehouseMat);
+      addBuilding(850 + i * 110, 400, 36, 12, 26, i === 1 ? accentMat : warehouseMat);
+    }
   }
 
   /**
