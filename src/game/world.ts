@@ -7100,6 +7100,8 @@ export class CityWorld {
     if (x >= -1650 && x <= -1120 && z >= -480 && z <= 480) return true;
     // 25. Small District: Lyudin Dvor (-540..-360, -920..-740)
     if (x >= -540 && x <= -360 && z >= -920 && z <= -740) return true;
+    // 26. Paris City (1280..1820, -520..420)
+    if (x >= 1280 && x <= 1820 && z >= -520 && z <= 420) return true;
     return false;
   }
 
@@ -8115,6 +8117,38 @@ export class CityWorld {
     addBuilding(-400, -880, 22, 10, 18, hotelMat);
     addBuilding(-500, -780, 22, 8, 18, accentMat);
     addBuilding(-400, -780, 22, 9, 18, hotelMat);
+
+    // 7. Paris City (1280..1820, -520..420)
+    addGround(1550, -50, 540, 940, concreteMat);
+    addGround(1550, -50, 24, 900, roadMat);
+    addGround(1550, -50, 500, 20, roadMat);
+    addGround(1550, 180, 500, 18, roadMat);
+    const parisStoneMat = new THREE.MeshStandardMaterial({ color: 0xf1e7d0, roughness: 0.72 });
+    const eiffelMat = new THREE.MeshStandardMaterial({ color: 0x92704e, metalness: 0.65, roughness: 0.35 });
+    // Eiffel Tower at (1550, -50)
+    const eiffelBase = new THREE.Mesh(new THREE.CylinderGeometry(10, 22, 42, 4), eiffelMat);
+    eiffelBase.position.set(1550, 21.5, -50);
+    eiffelBase.rotation.y = Math.PI * 0.25;
+    eiffelBase.castShadow = true;
+    this.scene.add(eiffelBase);
+    const eiffelMid = new THREE.Mesh(new THREE.CylinderGeometry(4, 10, 44, 4), eiffelMat);
+    eiffelMid.position.set(1550, 64, -50);
+    eiffelMid.rotation.y = Math.PI * 0.25;
+    this.scene.add(eiffelMid);
+    const eiffelSpire = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 3.5, 32, 4), eiffelMat);
+    eiffelSpire.position.set(1550, 102, -50);
+    eiffelSpire.rotation.y = Math.PI * 0.25;
+    this.scene.add(eiffelSpire);
+    this.colliders.push({ minX: 1534, maxX: 1566, minZ: -66, maxZ: -34, height: 120 });
+    // Arc de Triomphe at (1550, 180)
+    addBuilding(1538, 180, 8, 22, 14, parisStoneMat);
+    addBuilding(1562, 180, 8, 22, 14, parisStoneMat);
+    addBuilding(1550, 180, 32, 8, 14, parisStoneMat);
+    // Haussmannian Paris boulevards
+    for (const pz of [-380, -220, 80, 310]) {
+      addBuilding(1400, pz, 46, 20, 34, parisStoneMat);
+      addBuilding(1700, pz, 46, 20, 34, parisStoneMat);
+    }
   }
 
   /**

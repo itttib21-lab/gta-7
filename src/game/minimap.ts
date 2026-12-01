@@ -86,6 +86,9 @@ export class MinimapRenderer {
     // Small District: Lyudin Dvor (-540..-360, -920..-740)
     ctx.fillStyle = '#2d6a4f';
     ctx.fillRect(toX(-540), toY(-920), 180 * scale, 180 * scale);
+    // Paris City (1280..1820, -520..420)
+    ctx.fillStyle = '#d4c5a9';
+    ctx.fillRect(toX(1280), toY(-520), 540 * scale, 940 * scale);
 
     // Grand Trans-Island Railway Loop (-620..620 x -620..760) & 6 Stations
     ctx.strokeStyle = '#e11d48';
