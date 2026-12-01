@@ -6301,6 +6301,12 @@ export class Game {
     const focusX = insideRoom ? this.interiors.returnPos.x : this.player.x;
     const focusZ = insideRoom ? this.interiors.returnPos.z : this.player.z;
     this.world.update(worldDt, this.elapsed, focusX, focusZ);
+    if (this.isRidingTrain && !this.player.vehicle) {
+      const info = this.world.getTrainRideInfo(this.player.x, this.player.z);
+      this.player.x = info.carPos.x;
+      this.player.y = info.carPos.y;
+      this.player.z = info.carPos.z;
+    }
     this.updateCamera(realDt);
 
     const nearPolice = insideRoom ? 0 : this.getClosestPoliceProximity();
