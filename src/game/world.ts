@@ -7106,6 +7106,8 @@ export class CityWorld {
     if (x >= -550 && x <= 550 && z >= -1750 && z <= -1150) return true;
     // 28. British City (1180..1820, 580..1220)
     if (x >= 1180 && x <= 1820 && z >= 580 && z <= 1220) return true;
+    // 29. Old USA San Andreas District (-1750..-1150, -1350..-750)
+    if (x >= -1750 && x <= -1150 && z >= -1350 && z <= -750) return true;
     return false;
   }
 
@@ -8181,6 +8183,16 @@ export class CityWorld {
     for (const bz of [700, 1100]) {
       addBuilding(1320, bz, 48, 22, 36, brickMat);
       addBuilding(1680, bz, 48, 22, 36, brickMat);
+    }
+
+    // 10. Old USA San Andreas District (-1750..-1150, -1350..-750)
+    addGround(-1450, -1050, 600, 600, grassMat);
+    addGround(-1450, -1050, 540, 18, roadMat);
+    addGround(-1450, -1050, 18, 540, roadMat);
+    const groveGreenMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.78 });
+    for (let i = 0; i < 4; i++) {
+      addBuilding(-1640 + i * 125, -1180, 26, 8, 20, i % 2 === 0 ? groveGreenMat : hotelMat);
+      addBuilding(-1640 + i * 125, -920, 26, 8, 20, i % 2 === 1 ? groveGreenMat : hotelMat);
     }
   }
 

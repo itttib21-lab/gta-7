@@ -95,6 +95,9 @@ export class MinimapRenderer {
     // British City (1180..1820, 580..1220)
     ctx.fillStyle = '#7f1d1d';
     ctx.fillRect(toX(1180), toY(580), 640 * scale, 640 * scale);
+    // Old USA San Andreas District (-1750..-1150, -1350..-750)
+    ctx.fillStyle = '#166534';
+    ctx.fillRect(toX(-1750), toY(-1350), 600 * scale, 600 * scale);
 
     // Grand Trans-Island Railway Loop (-620..620 x -620..760) & 6 Stations
     ctx.strokeStyle = '#e11d48';
