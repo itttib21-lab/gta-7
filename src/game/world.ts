@@ -248,6 +248,7 @@ export class CityWorld {
   public nightFactor = 0;
 
   // === Railway & Passenger Train State ===
+  private animals: { group: THREE.Group; homeX: number; homeZ: number; angle: number; speed: number; radius: number }[] = [];
   private trainCars: THREE.Group[] = [];
   private trainTrackPoints: THREE.Vector3[] = [];
   private trainTrackLengths: number[] = [];
@@ -4188,6 +4189,7 @@ export class CityWorld {
     this.buildHighwayDirectionGantries();
     this.buildOuterArchipelago();
     this.buildRailwayAndTrain();
+    this.buildWildlifeAnimals();
   }
 
   /** Helper: Decorative animated water fountain with turquoise basin & pulsing water jet */
@@ -6585,6 +6587,7 @@ export class CityWorld {
       this.timeOfDay = (this.timeOfDay + dt * 0.034) % 24;
     }
     this.updateTrain(dt);
+    this.updateAnimals(dt);
     this.lightingAccum += dt;
     if (this.lightingAccum >= 0.085) {
       this.lightingAccum = 0;
@@ -8241,6 +8244,82 @@ export class CityWorld {
       pod.position.set(bx, 6.0, -660);
       this.scene.add(pod);
       this.colliders.push({ minX: bx - 3.2, maxX: bx + 3.2, minZ: -663.2, maxZ: -656.8, height: 12 });
+    }
+  }
+
+  /**
+   * Spawns animated 3D animals (dogs, cats, bears, wolves, deer) across districts & islands.
+   */
+  private buildWildlifeAnimals(): void {
+    const spawnAnimal = (
+      kind: 'dog' | 'cat' | 'bear' | 'wolf' | 'deer',
+      homeX: number,
+      homeZ: number,
+      radius: number,
+      speed: number
+    ) => {
+      const g = new THREE.Group();
+      const colorMap = {
+        dog: 0xb45309,
+        cat: 0xf97316,
+        bear: 0x451a03,
+        wolf: 0x64748b,
+        deer: 0x92400e,
+      };
+      const scaleMap = { dog: 1.0, cat: 0.65, bear: 1.85, wolf: 1.15, deer: 1.35 };
+      const s = scaleMap[kind];
+      const mat = new THREE.MeshStandardMaterial({ color: colorMap[kind], roughness: 0.85 });
+
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.55 * s, 0.45 * s, 1.05 * s), mat);
+      body.position.y = 0.55 * s;
+      body.castShadow = true;
+      g.add(body);
+
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.42 * s, 0.4 * s, 0.45 * s), mat);
+      head.position.set(0, 0.78 * s, 0.62 * s);
+      g.add(head);
+
+      const tail = new THREE.Mesh(new THREE.BoxGeometry(0.12 * s, 0.12 * s, 0.42 * s), mat);
+      tail.position.set(0, 0.65 * s, -0.65 * s);
+      tail.rotation.x = 0.45;
+      g.add(tail);
+
+      for (const lx of [-0.18 * s, 0.18 * s]) {
+        for (const lz of [-0.35 * s, 0.35 * s]) {
+          const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14 * s, 0.42 * s, 0.14 * s), mat);
+          leg.position.set(lx, 0.21 * s, lz);
+          g.add(leg);
+        }
+      }
+
+      g.position.set(homeX + radius, 0.35, homeZ);
+      this.scene.add(g);
+      this.animals.push({ group: g, homeX, homeZ, angle: Math.random() * Math.PI * 2, speed, radius });
+    };
+
+    // Dogs in Central Plaza, Grove Street & Lyudin Dvor
+    spawnAnimal('dog', 0, 16, 12, 0.45);
+    spawnAnimal('dog', -1450, -1050, 18, 0.5);
+    spawnAnimal('dog', -450, -830, 14, 0.42);
+    // Cats in Paris, Lyudin Dvor & Desert Island
+    spawnAnimal('cat', 1550, -30, 10, 0.55);
+    spawnAnimal('cat', -440, -820, 8, 0.6);
+    spawnAnimal('cat', -180, 820, 14, 0.5);
+    // Bears on Emerald Pine Island & North Hills
+    spawnAnimal('bear', 80, -920, 22, 0.25);
+    spawnAnimal('bear', -300, -450, 18, 0.22);
+    // Wolves & Deer
+    spawnAnimal('wolf', 90, -900, 26, 0.4);
+    spawnAnimal('deer', 900, 620, 20, 0.38);
+  }
+
+  private updateAnimals(dt: number): void {
+    for (const a of this.animals) {
+      a.angle += a.speed * dt;
+      const nx = a.homeX + Math.cos(a.angle) * a.radius;
+      const nz = a.homeZ + Math.sin(a.angle) * a.radius;
+      a.group.position.set(nx, 0.35 + Math.abs(Math.sin(a.angle * 8)) * 0.08, nz);
+      a.group.rotation.y = -a.angle;
     }
   }
 
